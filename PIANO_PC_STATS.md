@@ -15,7 +15,7 @@
 | Autenticazione | Bearer token opzionale nella v1, configurabile con `WidgetOption(kind: OptionKind.secret)` e attivabile con `install.ps1 -GenerateToken`. È una difesa aggiuntiva, non un vault: l’editor lo maschera, ma HomeCanvas lo salva come qualsiasi altra opzione. HTTPS e firewall ristretto all’IP del pannello restano obbligatori. |
 | Privilegi | Il servizio prova a funzionare con un account virtuale dedicato e privilegi minimi, non `LocalSystem`. La temperatura CPU è un requisito funzionale: se PawnIO non è accessibile con i privilegi minimi, si sospende il piano e si chiede all’utente come procedere; non si cambia l’ambito né si eleva il servizio senza consenso. |
 | PawnIO | Driver installato separatamente, con consenso esplicito e verifica dell’artefatto. A runtime, se manca o non funziona, il servizio può restituire `temp: null` senza interrompere le altre metriche; tuttavia, prima di procedere oltre la Fase 0, l’utente deve decidere se accettare questa limitazione o autorizzare una soluzione con privilegi strettamente necessari. |
-| Pubblicazione | Repo personale pubblico come libreria HomeCanvas di terze parti. Nessuna PR al catalogo ufficiale o pubblicazione senza approvazione esplicita. |
+| Pubblicazione | Il repository `PFMonitor` resta privato durante l’implementazione, con layout monorepo. Al termine, dopo approvazione esplicita dell’utente, verrà reso pubblico come libreria HomeCanvas di terze parti e verrà aperta una PR per integrare il widget nel catalogo ufficiale. Nessuna pubblicazione o PR al catalogo prima di allora. |
 
 HTTPS è scelto per proteggere traffico e token sulla LAN. Non è corretto presentarlo come vincolo generale del catalogo per gli indirizzi locali: il controllo corrente di `catalogue.py` rifiuta HTTP verso host pubblici ma accetta indirizzi privati/locali; il widget ufficiale Servers usa Glances in rete locale. Per questa API il piano mantiene comunque HTTPS e rifiuta certificati non attendibili. HomeCanvas include `OptionKind.secret`: maschera il valore nell’editor, ma non lo cifra nel file di configurazione. Il client dell’app supporta Dio, timeout configurabili e redirect disabilitabili.
 
@@ -145,7 +145,7 @@ Fonti:
 
 ### Compatibilità e distribuzione
 
-Il widget va costruito contro il `app-ref` e la versione Flutter fissati dal repository HomeCanvas-Widgets; `minApp` indica la versione realmente testata, almeno 2.1.0 per l’opzione secret, non un generico “2.x”. Il repository `homecanvas-pc-stats` deve essere pubblico e derivare dal template corrente della libreria personale, mantenendo `tools/`, `.github/workflows/check.yml`, `app-ref`, `.flutter-version`, `templates/` e i test necessari. La cartella e il tipo usano il nome distintivo `dms1e4_pc_stats` per ridurre collisioni future. La libreria viene pubblicata e aggiunta al pannello solo dopo approvazione dell’utente; HomeCanvas la presenta come non verificata e l’add-on Dart richiede che l’interruttore venga attivato fisicamente sul pannello. L’upload come Custom widget resta utile per una prova locale.
+Il widget va costruito contro il `app-ref` e la versione Flutter fissati dal repository HomeCanvas-Widgets; `minApp` indica la versione realmente testata, almeno 2.1.0 per l’opzione secret, non un generico “2.x”. Il repository `PFMonitor` resta privato durante l’implementazione e usa un layout monorepo; la parte widget deriva dal template corrente della libreria personale, mantenendo `tools/`, `.github/workflows/check.yml`, `app-ref`, `.flutter-version`, `templates/` e i test necessari. La cartella e il tipo usano il nome distintivo `dms1e4_pc_stats` per ridurre collisioni future. Al termine dell’implementazione, dopo approvazione esplicita dell’utente, il repository verrà reso pubblico e verrà aperta una PR per integrare il widget nel catalogo ufficiale HomeCanvas; la libreria viene aggiunta al pannello dopo tale approvazione. HomeCanvas la presenta come non verificata e l’add-on Dart richiede che l’interruttore venga attivato fisicamente sul pannello. L’upload come Custom widget resta utile per una prova locale.
 
 Fonte:
 
@@ -201,6 +201,8 @@ README.md
 LICENSE
 ```
 
+`PFMonitor` è un monorepo: host, widget, strumenti e template della libreria HomeCanvas convivono nella stessa radice. Il repository resta privato durante tutte le fasi; solo al termine dell’implementazione, dopo approvazione esplicita dell’utente, verrà reso pubblico e verrà aperta una PR per integrare il widget nel catalogo ufficiale HomeCanvas. Ogni fase procede su un branch dedicato creato da `main` aggiornato e tramite PR verso `main`, con check CI richiesti verdi ed evidenze sanificate.
+
 La release include sorgenti, ZIP dell’host, versione, SHA-256, avvisi LHM e documentazione del certificato, del firewall, del driver e degli aggiornamenti. Il checksum rileva corruzioni ma non sostituisce la fiducia nella provenienza. Nessun aggiornamento automatico e nessun rilascio o PR al catalogo ufficiale senza approvazione.
 
 | Fase | Attività | Stima |
@@ -211,6 +213,6 @@ La release include sorgenti, ZIP dell’host, versione, SHA-256, avvisi LHM e do
 | 3 | Servizio, certificati, installer/uninstaller e firewall | 1 giorno |
 | 4 | UI, cache, test HomeCanvas, screenshot e controlli catalogo | 0,5–1 giorno |
 | 5 | Prova sul Pi, sleep/wake e durata | 2–4 h più soak |
-| 6 | README e release; eventuale PR al catalogo solo previa approvazione | 2–4 h |
+| 6 | README e pacchetto privato, verifica finale. Dopo approvazione esplicita: repository pubblico e PR al catalogo ufficiale | 2–4 h |
 
-**Stima realistica:** circa 3–5 giorni di lavoro effettivo, oltre alla prova di durata e ai tempi di verifica sul PC/Pi. La Fase 0 è la prima attività: se il trust TLS standard del Pi non funziona o il widget non supera i controlli HomeCanvas, il progetto si ferma per rivedere la soluzione prima di investire nel servizio completo. Se la temperatura CPU non è disponibile con i privilegi minimi, il progetto si ferma in attesa della decisione dell’utente; non si procede automaticamente con una metrica mancante o con privilegi maggiori.
+**Stima realistica:** circa 3–5 giorni di lavoro effettivo, oltre alla prova di durata e ai tempi di verifica sul PC/Pi. La Fase 0 è la prima attività: se il trust TLS standard del Pi non funziona o il widget non supera i controlli HomeCanvas, il progetto si ferma per rivedere la soluzione prima di investire nel servizio completo. Se la temperatura CPU non è disponibile con i privilegi minimi, il progetto si ferma in attesa della decisione dell’utente; non si procede automaticamente con una metrica mancante o con privilegi maggiori. `PFMonitor` resta privato e con layout monorepo per tutta l’implementazione; solo al termine, dopo approvazione esplicita dell’utente, verrà reso pubblico e verrà aperta la PR per il catalogo ufficiale HomeCanvas.

@@ -6,4 +6,5 @@
 - Non introdurre fallback HTTP, bypass della verifica TLS, regole firewall aperte alla subnet, port forwarding o `LocalSystem` come soluzione automatica. Non disabilitare HVCI o la blocklist dei driver.
 - Il servizio espone solo `GET /v1/stats` e `GET /v1/health`; niente controllo remoto, cloud o storico. Il widget usa il client HTTP di HomeCanvas, non effettua richieste in `build`, disabilita i redirect e interroga solo quando è visibile.
 - Il token del widget è mascherato nell’editor ma salvato in chiaro da HomeCanvas: non inserirlo in log, screenshot, test registrati o repository. Non committare nemmeno chiavi private o altri segreti.
-- Questo repository GitHub deve restare privato. Pubblicazione, release o invio al catalogo HomeCanvas richiedono approvazione esplicita dell’utente.
+- Questo repository GitHub (`PFMonitor`) resta privato durante l’implementazione e usa un layout monorepo. Solo al termine, dopo approvazione esplicita dell’utente, verrà reso pubblico e verrà aperta una PR per integrare il widget nel catalogo ufficiale HomeCanvas. Fino ad allora niente cambio di visibilità, release pubbliche o PR al catalogo.
+- Procedere per branch dedicati creati da `main` aggiornato e PR verso `main` (`Refs #N`, `Closes #N` solo a fase completa); fare merge solo con criteri soddisfatti e check CI richiesti verdi, senza bypassare i gate.
