@@ -1,0 +1,216 @@
+# Piano definitivo — Widget HomeCanvas “PC stats”
+
+**Revisione:** 17/12/2026 — revisione delle obiezioni  
+**Esito:** realizzabile. HTTPS con verifica TLS standard resta la scelta di sicurezza del progetto, non un requisito generale del catalogo per gli host locali. La Fase 0 deve dimostrare che il client HomeCanvas sul Pi si fida della CA installata nel trust store Linux. Niente eccezioni che accettino certificati non validi.
+
+## 1. Decisioni di progetto
+
+| Area | Decisione |
+|---|---|
+| Funzione | Un tile per un PC Windows: CPU %, temperatura CPU, GPU %, temperatura GPU. Nessun controllo remoto, storico o cloud. |
+| Widget | Add-on Dart `dms1e4_pc_stats`, categoria Home lab, permission `network`; usa `httpClient()` di HomeCanvas, non effettua richieste in `build`. Nome visualizzato: “PC stats”. |
+| Host | Servizio Windows C# su .NET 10 LTS, con LibreHardwareMonitorLib e API HTTPS minimale. |
+| Trasporto | HTTPS obbligatorio sulla LAN; il certificato deve essere attendibile dal Raspberry Pi. Nessun fallback HTTP e nessun bypass della verifica dei certificati. |
+| Firewall | Regola in ingresso limitata al profilo privato, alla porta e **all’IP riservato del pannello**. Nessuna apertura all’intera subnet come fallback. Nessun port forwarding dal router. |
+| Autenticazione | Bearer token opzionale nella v1, configurabile con `WidgetOption(kind: OptionKind.secret)` e attivabile con `install.ps1 -GenerateToken`. È una difesa aggiuntiva, non un vault: l’editor lo maschera, ma HomeCanvas lo salva come qualsiasi altra opzione. HTTPS e firewall ristretto all’IP del pannello restano obbligatori. |
+| Privilegi | Il servizio prova a funzionare con un account virtuale dedicato e privilegi minimi, non `LocalSystem`. La temperatura CPU è un requisito funzionale: se PawnIO non è accessibile con i privilegi minimi, si sospende il piano e si chiede all’utente come procedere; non si cambia l’ambito né si eleva il servizio senza consenso. |
+| PawnIO | Driver installato separatamente, con consenso esplicito e verifica dell’artefatto. A runtime, se manca o non funziona, il servizio può restituire `temp: null` senza interrompere le altre metriche; tuttavia, prima di procedere oltre la Fase 0, l’utente deve decidere se accettare questa limitazione o autorizzare una soluzione con privilegi strettamente necessari. |
+| Pubblicazione | Repo personale pubblico come libreria HomeCanvas di terze parti. Nessuna PR al catalogo ufficiale o pubblicazione senza approvazione esplicita. |
+
+HTTPS è scelto per proteggere traffico e token sulla LAN. Non è corretto presentarlo come vincolo generale del catalogo per gli indirizzi locali: il controllo corrente di `catalogue.py` rifiuta HTTP verso host pubblici ma accetta indirizzi privati/locali; il widget ufficiale Servers usa Glances in rete locale. Per questa API il piano mantiene comunque HTTPS e rifiuta certificati non attendibili. HomeCanvas include `OptionKind.secret`: maschera il valore nell’editor, ma non lo cifra nel file di configurazione. Il client dell’app supporta Dio, timeout configurabili e redirect disabilitabili.
+
+Fonti:
+
+- [Regole per gli add-on HomeCanvas](https://github.com/vwillcox/HomeCanvas-Widgets/blob/main/CONTRIBUTING.md)
+- [Controllo corrente del catalogo](https://github.com/vwillcox/HomeCanvas-Widgets/blob/main/tools/catalogue.py)
+- [Widget Servers](https://github.com/vwillcox/HomeCanvas-Widgets/tree/main/widgets/servers)
+- [Client HTTP HomeCanvas](https://raw.githubusercontent.com/vwillcox/HomeCanvas/main/lib/services/http_client.dart)
+- [Descrizione dei widget HomeCanvas](https://raw.githubusercontent.com/vwillcox/HomeCanvas/main/lib/dashboard/widgets/README.md)
+- [Definizione di `OptionKind.secret`](https://github.com/vwillcox/HomeCanvas/blob/main/lib/dashboard/widget_registry.dart)
+
+## 2. Fase preliminare obbligatoria: fattibilità sul sistema reale
+
+Prima di costruire il servizio completo si prova, sul PC Windows e sul Raspberry Pi target, quanto segue:
+
+1. .NET 10 e LibreHardwareMonitorLib leggono le metriche disponibili sul PC.
+2. Temperatura CPU con PawnIO, HVCI/Integrità della memoria attiva e account di servizio non amministratore. La temperatura CPU è una delle quattro metriche richieste: se non è leggibile con i privilegi minimi, interrompere la fase e chiedere all’utente se accettare la metrica mancante o approvare una soluzione con i privilegi strettamente necessari.
+3. Utilizzo e temperatura GPU; fallback GPU via PDH quando LHM non espone l’utilizzo.
+4. Certificato HTTPS valido per l’indirizzo usato dal widget, attendibile dal trust store Linux del Pi e accettato da Dio senza callback che ignorino gli errori TLS.
+5. Regola Windows Firewall raggiungibile dal Pi ma non da un altro host della LAN.
+6. L’host rispetta, o si avvicina, al budget di memoria e CPU misurato.
+
+**Certificati:** in v1 si usa un indirizzo IPv4 locale con prenotazione DHCP. Il certificato del server deve includere quell’IP nei Subject Alternative Names. Una CA locale firma il certificato server; sul Pi si installa solo il certificato pubblico della CA. La chiave privata del certificato server resta accessibile al servizio; la chiave privata della CA non viene usata dal servizio. L’installazione della CA nel trust store richiede accesso amministrativo al Pi: la esegue l’utente, non chi opera soltanto dall’editor HomeCanvas. Dopo l’installazione si aggiornano i certificati e si riavvia HomeCanvas. Documentare scadenza, rinnovo e rotazione della CA e del certificato server. Se Flutter/Dart sul Pi non riconosce la CA dal trust store di sistema, la Fase 0 si ferma: niente downgrade a HTTP o TLS disabilitato.
+
+**Gate di fattibilità:** non si avvia la Fase 1 finché i test TLS e di isolamento firewall non funzionano. La temperatura CPU è anche un gate funzionale. Se fallisce con i privilegi minimi, fermarsi e chiedere all’utente una decisione prima di proseguire.
+
+## 3. Architettura e protocollo
+
+```text
+HomeCanvas sul Raspberry Pi
+  widget Dart → HTTPS /v1/stats
+                  ↓
+PC Windows
+  servizio C# → campionamento CPU / GPU / temperature
+```
+
+- Il pannello interroga il PC direttamente; l’host non usa cloud, broker o telemetria.
+- Il servizio accetta solo `GET /v1/stats` e `GET /v1/health`, non espone comandi di controllo. Se il token è configurato, entrambi richiedono `Authorization: Bearer`; altrimenti l’accesso è limitato dal firewall all’IP del pannello.
+- Il listener non accetta HTTP. In v1 gli indirizzi sono IPv4 privati, con porta predefinita `8765`. HTTPS è una scelta deliberata di sicurezza per la LAN, non un requisito generale del catalogo per host privati.
+- Il client disabilita i redirect; usa solo il percorso fisso previsto. L’input non accetta credenziali, query o percorsi arbitrari.
+- L’endpoint health restituisce solo stato e versione, senza hostname né dati hardware.
+- Le richieste concorrenti condividono il campionamento in corso; limiti a connessioni e richieste evitano che il polling o richieste ripetute facciano proliferare i campioni.
+- Timeout widget: connessione 2 s, risposta 4 s.
+
+### Contratto JSON, schema 1
+
+```json
+{
+  "schema": 1,
+  "host": "DESKTOP-PC",
+  "time": "2026-12-16T22:30:00Z",
+  "cpu": { "name": "AMD Ryzen 7 5800X", "usage": 12.4, "temp": 54.0 },
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 4070",
+    "usage": 33.0,
+    "temp": 61.0,
+    "tempKind": "core"
+  },
+  "issues": []
+}
+```
+
+- `time` è UTC e indica il momento del campionamento.
+- Percentuali e temperature sono numeriche e validate; valori non validi o non disponibili diventano `null`.
+- `tempKind` distingue almeno core e hotspot: non sono temperature intercambiabili.
+- Gli errori delle singole metriche non invalidano l’intera risposta. `issues` usa codici brevi e documentati.
+- Schema non supportato, risposta inattesa, TLS non valido e host irraggiungibile sono mostrati separatamente dal widget.
+
+## 4. Host Windows
+
+### Stack e distribuzione
+
+- Core con logica pura `net10.0`, testabile su Linux; host `net10.0-windows`.
+- `.NET 10 LTS` è una scelta valida: al 17/12/2026 la policy Microsoft indica supporto fino al 14/11/2028. .NET 8 è fuori supporto dal 10/11/2026. La distribuzione self-contained, però, non riceve automaticamente le patch del runtime: ogni aggiornamento di sicurezza deve produrre e installare un nuovo pacchetto.
+- Fissare una versione stabile esatta di LibreHardwareMonitorLib e aggiornarla deliberatamente, senza wildcard. La documentazione LHM corrente elenca .NET 10 e l’uso di PawnIO; la compatibilità va comunque provata sull’hardware target.
+- Pubblicazione self-contained single-file per `win-x64`, Workstation GC e ReadyToRun. Niente trimming o NativeAOT nella prima versione: si considerano solo dopo misure e test di compatibilità.
+- La CI esegue test Core su Ubuntu e build/test host su Windows. Le action GitHub vanno fissate a commit. I job di verifica hanno permessi in sola lettura; solo il job che pubblica l’indice `catalogue` riceve `contents: write`, limitato al branch previsto.
+
+Fonti:
+
+- [Policy ufficiale di supporto .NET](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core)
+- [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+- [PawnIO in LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/wiki/PawnIO)
+
+### Campionamento
+
+- **CPU:** `GetSystemTimes` con delta tra campioni; il primo dato dopo avvio, inattività o ripresa da sleep serve da baseline e non produce una percentuale artificiale. La documentazione Microsoft specifica che oltre 64 processori la funzione riporta solo il gruppo del processore primario: il caso va documentato o rilevato come non supportato.
+- **GPU:** prima si usa il sensore LHM disponibile. Se manca, PDH `GPU Engine` filtrato per il LUID identificato tramite DXGI. Si aggregano i processi per singolo engine fisico e si espone il massimo utilizzo tra gli engine dell’adattatore, non una somma indiscriminata di schede o tipi di engine. Se LUID o GPU non sono identificabili, `usage` è `null`.
+- **Temperatura CPU:** sensori LHM con PawnIO, in ordine di preferenza package, Tctl/Tdie e media core; fallback alla core più calda.
+- **Temperatura GPU:** core preferito, hotspot solo se il tipo viene indicato nel JSON; se manca il sensore, `null`.
+- Le letture sono serializzate: una sola routine può aggiornare i sensori per volta. Gli errori CPU non devono interrompere la raccolta GPU e viceversa.
+- Un campione freddo può richiedere due letture distanziate circa 300–500 ms. Per richieste successive si riusa una cache breve. Il servizio non campiona a vuoto: dopo circa 15 s senza richieste sospende gli aggiornamenti; il primo campione dopo una pausa ricalcola la baseline.
+
+Fonte:
+
+- [Documentazione Microsoft di `GetSystemTimes`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes)
+
+### Installazione e sicurezza
+
+- Servizio Windows senza GUI. Modalità CLI `--once`, `--version` e `--rotate-token`; la rotazione richiede privilegi amministrativi e non ristampa mai il token precedente.
+- Account virtuale dedicato, service SID e ACL minime. `LocalSystem` non è il default. Se il servizio non riesce a leggere una metrica con privilegi minimi, può restituire `null`; per la temperatura CPU, però, questo risultato attiva il gate di Fase 0 e richiede una decisione dell’utente prima di continuare.
+- `install.ps1` richiede elevazione solo per servizio, firewall e configurazione del certificato; richiede IP del pannello e porta. Non scarica né installa PawnIO automaticamente.
+- PawnIO si installa separatamente, con conferma esplicita. Verificare firma, publisher e versione dell’installer specifico; non disabilitare HVCI o la blocklist driver. L’esatta licenza e ridistribuzione dell’artefatto ufficiale vanno verificate prima di includerlo nel pacchetto: sorgenti e binari non vanno trattati come automaticamente equivalenti.
+- Con `-GenerateToken`, generare un token casuale ad alta entropia. Il token in chiaro viene mostrato una sola volta sulla console dell’installazione, non passato come argomento di processo, scritto nei log o salvato in un file sul PC Windows. Sul PC si conserva soltanto il suo hash, protetto da ACL. `HomeCanvasPcStats.exe --rotate-token` invalida il token precedente, ne genera uno nuovo, aggiorna atomicamente l’hash e mostra il nuovo valore una sola volta; richiede privilegi amministrativi. Il confronto è a tempo costante. Dopo la rotazione l’utente deve aggiornare l’opzione secret nel widget. La copia del token nelle opzioni HomeCanvas resta in chiaro nel file di configurazione del Pi, anche se il browser la maschera.
+- Configurazione, hash del token (se abilitato) e chiave del certificato in `%ProgramData%\HomeCanvasPcStats\`, ACL limitate ad amministratori e account del servizio. Nessun dato di polling scritto su disco; errori critici nell’Event Log, senza segreti.
+- Firewall: solo TCP, programma del servizio, porta scelta, profilo privato e IP esatto del pannello. L’installer deve essere idempotente e l’uninstaller rimuovere soltanto le proprie regole e il proprio servizio.
+- Nessun endpoint o listener esposto su profilo pubblico. Non configurare port forwarding sul router.
+
+Fonti:
+
+- [PawnIO e licenza sorgente](https://github.com/namazso/PawnIO)
+- [Raccomandazioni Microsoft per regole firewall](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules)
+
+## 5. Widget HomeCanvas
+
+- Add-on `dms1e4_pc_stats`, categoria Home lab, icona 🖥️, dimensione predefinita 3×3, minima 2×2, `fitsItself: true`. `dms1e4_pc_stats` è l’identificatore stabile di cartella e tipo; il nome visualizzato è “PC stats”.
+- `addon.json` dichiara `permissions: ["network"]`. Il widget usa il client HomeCanvas con timeout 2/4 s e `followRedirects: false`.
+- Opzioni: `address` (HTTPS con IP privato e porta), `name` (etichetta facoltativa), `refresh` (2/3/5/10 s, default 2) e `token` (`OptionKind.secret`, vuoto se il servizio non richiede autenticazione). La configurazione del token è facoltativa e coerente con `install.ps1 -GenerateToken`.
+- Il campo `secret` è mascherato solo nell’interfaccia: HomeCanvas lo salva nella configurazione senza cifrarlo. Non inserire mai il token in screenshot, log, test registrati o repository. Aggiungere una nota nel README sul fatto che il token è difesa in profondità e sulla fiducia richiesta al codice Dart installato.
+- **Nessuna tastiera del Raspberry Pi richiesta:** installazione e configurazione del tile si eseguono da un PC o telefono collegato alla stessa rete. L’utente apre l’editor HomeCanvas nel browser di quel dispositivo, aggiunge il tile e inserisce o incolla indirizzo e token nelle sue impostazioni; non deve digitare sul kiosk. Se si usa la CA locale, la sua installazione amministrativa sul Pi non è eseguibile dall’editor: si fornisce uno script e una procedura da eseguire via SSH da un altro computer, che installano la CA nel trust store, aggiornano i certificati e riavviano HomeCanvas. Il nome dell’unità di servizio e i passaggi esatti si verificano nella Fase 0. La console Windows mostra una sola volta indirizzo e token per la configurazione; non salva un riepilogo contenente il token.
+- Polling solo quando visibile, con fetch immediato alla riapparizione. Nessuna richiesta in `build`.
+- Cache in memoria, LRU fino a 16 destinazioni, ultimo dato valido per 30 s. Dati vecchi sono attenuati e accompagnati dalla loro età; non sono presentati come aggiornati.
+- Stati: configurazione mancante, lettura iniziale, dati validi, singola metrica assente, errore TLS, host non raggiungibile, schema inatteso. Un errore non cancella l’ultimo dato buono.
+- Layout a 2×2, 3×2 e 4×3 con tema HomeCanvas; test con testo ingrandito e overflow.
+- Le soglie colore sono indicative e basate sul tema; non si applica una soglia identica a core e hotspot.
+
+### Compatibilità e distribuzione
+
+Il widget va costruito contro il `app-ref` e la versione Flutter fissati dal repository HomeCanvas-Widgets; `minApp` indica la versione realmente testata, almeno 2.1.0 per l’opzione secret, non un generico “2.x”. Il repository `homecanvas-pc-stats` deve essere pubblico e derivare dal template corrente della libreria personale, mantenendo `tools/`, `.github/workflows/check.yml`, `app-ref`, `.flutter-version`, `templates/` e i test necessari. La cartella e il tipo usano il nome distintivo `dms1e4_pc_stats` per ridurre collisioni future. La libreria viene pubblicata e aggiunta al pannello solo dopo approvazione dell’utente; HomeCanvas la presenta come non verificata e l’add-on Dart richiede che l’interruttore venga attivato fisicamente sul pannello. L’upload come Custom widget resta utile per una prova locale.
+
+Fonte:
+
+- [Librerie di terze parti HomeCanvas](https://raw.githubusercontent.com/vwillcox/HomeCanvas-Widgets/main/docs/your-own-library.md)
+
+## 6. Test e criteri di accettazione
+
+### Host
+
+- Unit test per delta CPU, reset della baseline, parsing PDH/LUID, aggregazione GPU, selezione sensori e JSON con null.
+- Test autenticazione: token assente quando richiesto, token errato, token valido, rotazione e confronto a tempo costante; verifica che log ed errori non contengano il token.
+- Test Windows reale: servizio, TLS, firewall, account non amministratore, sospensione/ripresa, driver presente e assente, HVCI attivo, PC senza GPU dedicata.
+- Verificare che un host LAN diverso dal Pi non raggiunga l’API; verificare che una CA sconosciuta o un certificato con SAN errato venga rifiutato. Verificare separatamente il comportamento con token abilitato e senza token.
+- Confrontare le letture con Task Manager e HWiNFO; documentare che i risultati dipendono da hardware e driver.
+- Misurare working set, CPU, traffico, tempi a freddo e comportamento a riposo. Obiettivo: massimo 40 MB e media CPU sotto 0,5% al polling a 2 s, circa zero CPU senza richieste. Sono obiettivi da misurare, non promesse.
+
+### Widget e integrazione
+
+- `flutter analyze`, test Flutter e controlli `catalogue.py check`/build sull’`app-ref` fissato.
+- Fake host HTTPS per testare risposta completa, null, JSON invalido, schema sconosciuto, timeout, errore TLS, offline, token valido/errato, recupero, cache e limiti LRU.
+- Test di polling solo visibile, cambio indirizzo, layout e messaggi.
+- Sul Pi: prima upload Custom widget, poi prova anche attraverso la libreria personale; verificare build e resa live. Nessuna modifica a pagine esistenti: usare una pagina di test.
+- Prova di durata consigliata 12–24 h, includendo almeno uno sleep/wake del PC.
+
+**Criteri bloccanti:** niente accettazione indiscriminata dei certificati, firewall esatto verificato, nessun accesso da host LAN non autorizzato, nessun errore di build o overflow. HTTPS è richiesto dal progetto anche se il controllo del catalogo ammette HTTP verso host privati. La temperatura CPU non può essere dichiarata mancante senza una decisione esplicita dell’utente, perché fa parte delle quattro metriche richieste.
+
+## 7. Repository, release e fasi
+
+Struttura prevista:
+
+```text
+host/
+  HomeCanvasPcStats.Core/
+  HomeCanvasPcStats/
+  HomeCanvasPcStats.Tests/
+  install.ps1
+  uninstall.ps1
+  build.ps1
+widgets/dms1e4_pc_stats/
+  addon.json
+  dms1e4_pc_stats.dart
+  test/
+  screenshot.png
+tools/                       # strumenti e controlli della libreria HomeCanvas
+  fake_host.py
+  install-panel-ca.sh        # installazione CA sul Pi, eseguibile via SSH
+.github/workflows/check.yml  # verifica e pubblicazione dell'indice catalogue
+app-ref
+.flutter-version
+templates/
+docs/api.md
+README.md
+LICENSE
+```
+
+La release include sorgenti, ZIP dell’host, versione, SHA-256, avvisi LHM e documentazione del certificato, del firewall, del driver e degli aggiornamenti. Il checksum rileva corruzioni ma non sostituisce la fiducia nella provenienza. Nessun aggiornamento automatico e nessun rilascio o PR al catalogo ufficiale senza approvazione.
+
+| Fase | Attività | Stima |
+|---|---|---:|
+| 0 | Sensori, account minimo, TLS e firewall su PC/Pi reali. Se la temperatura CPU fallisce con privilegi minimi, fermarsi e chiedere all’utente | 2–4 h |
+| 1 | Contratto API, fake host HTTPS, scheletro widget e test parser | 3–5 h |
+| 2 | Core host, campionamento, GPU/PDH e test | 1–2 giorni |
+| 3 | Servizio, certificati, installer/uninstaller e firewall | 1 giorno |
+| 4 | UI, cache, test HomeCanvas, screenshot e controlli catalogo | 0,5–1 giorno |
+| 5 | Prova sul Pi, sleep/wake e durata | 2–4 h più soak |
+| 6 | README e release; eventuale PR al catalogo solo previa approvazione | 2–4 h |
+
+**Stima realistica:** circa 3–5 giorni di lavoro effettivo, oltre alla prova di durata e ai tempi di verifica sul PC/Pi. La Fase 0 è la prima attività: se il trust TLS standard del Pi non funziona o il widget non supera i controlli HomeCanvas, il progetto si ferma per rivedere la soluzione prima di investire nel servizio completo. Se la temperatura CPU non è disponibile con i privilegi minimi, il progetto si ferma in attesa della decisione dell’utente; non si procede automaticamente con una metrica mancante o con privilegi maggiori.
