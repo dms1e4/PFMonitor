@@ -1,0 +1,162 @@
+# Checks for PFMonitor: a personal HomeCanvas library laid out as a monorepo
+# (host Windows in host/, widget Dart in widgets/, tools and templates from
+# the HomeCanvas-Widgets library layout).
+#
+#   safety         checks the catalogue tools and the fake host, then reads
+#                  every add-on for what it should not do. Runs nothing an
+#                  add-on contains.
+#   compatibility  builds every add-on into the pinned HomeCanvas app-ref,
+#                  has the analyser read it and runs the add-on tests.
+#   core           builds and tests HomeCanvasPcStats.Core (net10.0) on Ubuntu.
+#   host           builds the Windows host (net10.0-windows) and runs its
+#                  tests on Windows.
+#   publish        on main only, after every check passed: writes the index
+#                  panels read to the `catalogue` branch. Only this job has
+#                  contents: write.
+#
+# Pull requests run read-only checks. Actions are pinned to full commit SHAs.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  safety:
+    name: Safety and tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The checks check themselves
+        run: python3 tools/test_catalogue.py
+      - name: The fake host serves the contract
+        run: python3 tools/test_fake_host.py
+      - name: Read every add-on
+        run: python3 tools/catalogue.py check
+
+  compatibility:
+    name: Widget compatibility (HomeCanvas app-ref)
+    needs: safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: catalogue
+          persist-credentials: false
+      - name: Which HomeCanvas, and which Flutter
+        id: which
+        run: |
+          echo "app=$(cat catalogue/app-ref)" >> "$GITHUB_OUTPUT"
+          echo "flutter=$(cat catalogue/.flutter-version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: vwillcox/HomeCanvas
+          ref: ${{ steps.which.outputs.app }}
+          path: app
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ steps.which.outputs.flutter }}
+          channel: stable
+          cache: true
+      - name: Hold each add-on to the app it says it needs
+        run: python3 catalogue/tools/catalogue.py check --app app
+      - name: Build the add-ons into the app
+        working-directory: app
+        env:
+          HOMECANVAS_ADDONS: ${{ github.workspace }}/catalogue/widgets
+          HOMECANVAS_ADDON_TESTS: "1"
+          HOMECANVAS_WIDGETS: ${{ runner.temp }}/widgets-src
+          HOMECANVAS_WIDGET_STATE: ${{ runner.temp }}/widget-state
+        run: |
+          bash scripts/widget-build.sh generate
+          flutter pub get
+      - name: Have the analyser read them
+        working-directory: app
+        run: |
+          # A library need have no tests of its own.
+          tests=""; [ -d test/addons ] && tests="test/addons"
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings \
+            lib/dashboard/widgets/custom $tests
+      - name: Run their tests
+        working-directory: app
+        run: |
+          tests=""; [ -d test/addons ] && tests="test/addons"
+          flutter test --no-pub $tests test/editor_schema_test.dart
+
+  core:
+    name: Core tests (Ubuntu)
+    needs: safety
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Test Core (net10.0)
+        run: dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Release --nologo
+
+  host:
+    name: Host build and tests (Windows)
+    needs: safety
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Build host (net10.0-windows)
+        run: dotnet build host/HomeCanvasPcStats/HomeCanvasPcStats.csproj -c Release --nologo
+      - name: Test host skeleton (Windows)
+        run: dotnet test host/HomeCanvasPcStats.Host.Tests/HomeCanvasPcStats.Host.Tests.csproj -c Release --nologo
+      - name: Test Core on Windows
+        run: dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Release --nologo
+
+  publish:
+    name: Publish the catalogue
+    needs: [safety, compatibility, core, host]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Write the index
+        run: python3 tools/catalogue.py index --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/index.json"
+      - name: Put it on the catalogue branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code origin refs/heads/catalogue >/dev/null; then
+            git worktree add -B catalogue "$RUNNER_TEMP/pub" origin/catalogue
+          else
+            git worktree add --detach "$RUNNER_TEMP/pub"
+            git -C "$RUNNER_TEMP/pub" checkout --orphan catalogue
+            git -C "$RUNNER_TEMP/pub" rm -rfq .
+          fi
+          cp "$RUNNER_TEMP/index.json" "$RUNNER_TEMP/pub/index.json"
+          cd "$RUNNER_TEMP/pub"
+          git add index.json
+          git commit -qm "Catalogue at ${GITHUB_SHA::10}"
+          git push origin catalogue
