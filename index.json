@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "repo": "dms1e4/PFMonitor",
- "commit": "f77e846576559c299abc175f60a7c395d98aa612",
- "generated": "2026-12-18T18:11:50Z",
+ "commit": "6f03e5860b0886a046cb9c25888489ebdb655e62",
+ "generated": "2026-12-18T18:29:18Z",
  "addons": [
   {
    "id": "dms1e4_pc_stats",
