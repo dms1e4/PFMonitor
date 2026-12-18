@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "repo": "dms1e4/PFMonitor",
+ "commit": "f77e846576559c299abc175f60a7c395d98aa612",
+ "generated": "2026-12-18T18:11:50Z",
+ "addons": [
+  {
+   "id": "dms1e4_pc_stats",
+   "name": "PC stats",
+   "description": "CPU and GPU usage and temperatures of a Windows PC on your home network, read over an encrypted local connection.",
+   "author": "Simone",
+   "authorUrl": "https://github.com/dms1e4",
+   "category": "Home lab",
+   "glyph": "🖥️",
+   "version": "0.1.0",
+   "kind": "dart",
+   "entry": "dms1e4_pc_stats.dart",
+   "types": [
+    "dms1e4_pc_stats"
+   ],
+   "permissions": [
+    "network"
+   ],
+   "minApp": "2.1.1",
+   "screenshot": "screenshot.png",
+   "files": [
+    {
+     "path": "dms1e4_pc_stats.dart",
+     "sha256": "8935ae76de14f52e5f086c3bfc3e7bf3e172ea9cb5174e474fe6cea70be2d8f5",
+     "size": 9316
+    },
+    {
+     "path": "pc_stats_api.dart",
+     "sha256": "fb40d675e6d31715c6de7b91a0d18cb723c9ef96786548797414f2417ccfb049",
+     "size": 8684
+    }
+   ]
+  }
+ ]
+}
