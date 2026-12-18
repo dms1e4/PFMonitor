@@ -1,6 +1,7 @@
 # Piano definitivo — Widget HomeCanvas “PC stats”
 
 **Revisione:** 17/12/2026 — revisione delle obiezioni  
+**Aggiornamento 18/12/2026:** Fase 0 completata con esito **GO con riserva** tracciata nella issue #9: la temperatura CPU non è leggibile con i privilegi minimi usando l'ACL predefinita del device PawnIO; l'utente ha deciso di lasciarla temporaneamente `null` e di implementarla successivamente tramite ACL del device ristretta al solo account del servizio (opzione B). Evidenze in `docs/fase-0-report.md`.
 **Esito:** realizzabile. HTTPS con verifica TLS standard resta la scelta di sicurezza del progetto, non un requisito generale del catalogo per gli host locali. La Fase 0 deve dimostrare che il client HomeCanvas sul Pi si fida della CA installata nel trust store Linux. Niente eccezioni che accettino certificati non validi.
 
 ## 1. Decisioni di progetto
@@ -13,8 +14,8 @@
 | Trasporto | HTTPS obbligatorio sulla LAN; il certificato deve essere attendibile dal Raspberry Pi. Nessun fallback HTTP e nessun bypass della verifica dei certificati. |
 | Firewall | Regola in ingresso limitata al profilo privato, alla porta e **all’IP riservato del pannello**. Nessuna apertura all’intera subnet come fallback. Nessun port forwarding dal router. |
 | Autenticazione | Bearer token opzionale nella v1, configurabile con `WidgetOption(kind: OptionKind.secret)` e attivabile con `install.ps1 -GenerateToken`. È una difesa aggiuntiva, non un vault: l’editor lo maschera, ma HomeCanvas lo salva come qualsiasi altra opzione. HTTPS e firewall ristretto all’IP del pannello restano obbligatori. |
-| Privilegi | Il servizio prova a funzionare con un account virtuale dedicato e privilegi minimi, non `LocalSystem`. La temperatura CPU è un requisito funzionale: se PawnIO non è accessibile con i privilegi minimi, si sospende il piano e si chiede all’utente come procedere; non si cambia l’ambito né si eleva il servizio senza consenso. |
-| PawnIO | Driver installato separatamente, con consenso esplicito e verifica dell’artefatto. A runtime, se manca o non funziona, il servizio può restituire `temp: null` senza interrompere le altre metriche; tuttavia, prima di procedere oltre la Fase 0, l’utente deve decidere se accettare questa limitazione o autorizzare una soluzione con privilegi strettamente necessari. |
+| Privilegi | Il servizio prova a funzionare con un account virtuale dedicato e privilegi minimi, non `LocalSystem`. La temperatura CPU è un requisito funzionale: se PawnIO non è accessibile con i privilegi minimi, si sospende il piano e si chiede all'utente come procedere; non si cambia l'ambito né si eleva il servizio senza consenso. **Esito Fase 0 (18/12/2026):** con l'ACL predefinita del device PawnIO la temperatura CPU non è leggibile con privilegi minimi; l'utente ha deciso di lasciarla temporaneamente `null` e di implementare l'accesso tramite ACL del device ristretta al solo account del servizio (opzione B, issue #9), senza elevare il servizio. |
+| PawnIO | Driver installato separatamente, con consenso esplicito e verifica dell'artefatto. A runtime, se manca o non funziona, il servizio può restituire `temp: null` senza interrompere le altre metriche; tuttavia, prima di procedere oltre la Fase 0, l'utente deve decidere se accettare questa limitazione o autorizzare una soluzione con privilegi strettamente necessari. **Decisione 18/12/2026:** la temperatura CPU resta un requisito e va mostrata; fino all'implementazione dell'opzione B (issue #9) il servizio restituisce `cpu.temp: null` con il codice `issues` `cpu_temp_unavailable` e il widget mostra "n/d". |
 | Pubblicazione | Il repository `PFMonitor` resta privato durante l’implementazione, con layout monorepo. Al termine, dopo approvazione esplicita dell’utente, verrà reso pubblico come libreria HomeCanvas di terze parti e verrà aperta una PR per integrare il widget nel catalogo ufficiale. Nessuna pubblicazione o PR al catalogo prima di allora. |
 
 HTTPS è scelto per proteggere traffico e token sulla LAN. Non è corretto presentarlo come vincolo generale del catalogo per gli indirizzi locali: il controllo corrente di `catalogue.py` rifiuta HTTP verso host pubblici ma accetta indirizzi privati/locali; il widget ufficiale Servers usa Glances in rete locale. Per questa API il piano mantiene comunque HTTPS e rifiuta certificati non attendibili. HomeCanvas include `OptionKind.secret`: maschera il valore nell’editor, ma non lo cifra nel file di configurazione. Il client dell’app supporta Dio, timeout configurabili e redirect disabilitabili.
@@ -41,7 +42,15 @@ Prima di costruire il servizio completo si prova, sul PC Windows e sul Raspberry
 
 **Certificati:** in v1 si usa un indirizzo IPv4 locale con prenotazione DHCP. Il certificato del server deve includere quell’IP nei Subject Alternative Names. Una CA locale firma il certificato server; sul Pi si installa solo il certificato pubblico della CA. La chiave privata del certificato server resta accessibile al servizio; la chiave privata della CA non viene usata dal servizio. L’installazione della CA nel trust store richiede accesso amministrativo al Pi: la esegue l’utente, non chi opera soltanto dall’editor HomeCanvas. Dopo l’installazione si aggiornano i certificati e si riavvia HomeCanvas. Documentare scadenza, rinnovo e rotazione della CA e del certificato server. Se Flutter/Dart sul Pi non riconosce la CA dal trust store di sistema, la Fase 0 si ferma: niente downgrade a HTTP o TLS disabilitato.
 
-**Gate di fattibilità:** non si avvia la Fase 1 finché i test TLS e di isolamento firewall non funzionano. La temperatura CPU è anche un gate funzionale. Se fallisce con i privilegi minimi, fermarsi e chiedere all’utente una decisione prima di proseguire.
+**Gate di fattibilità:** non si avvia la Fase 1 finché i test TLS e di isolamento firewall non funzionano. La temperatura CPU è anche un gate funzionale. Se fallisce con i privilegi minimi, fermarsi e chiedere all'utente una decisione prima di proseguire.
+
+### Esito Fase 0 (18/12/2026)
+
+La Fase 0 si conclude con esito **GO con riserva tracciata**; evidenze sanificate in `docs/fase-0-report.md` e nella issue #1.
+
+- **Superati:** TLS con verifica standard dal client HomeCanvas/Dio reale sul Pi (CA locale di test nel trust store di sistema, rifiuto di CA sconosciuta e SAN errato, nessun listener HTTP), regola firewall ristretta a TCP/porta/profilo privato/IP esatto del Pi con blocco verificato da un secondo host LAN, lettura GPU/CPU usage e fallback PDH con account dedicato a privilegi minimi e HVCI attivo.
+- **Riserva (#9):** con l'ACL predefinita del device PawnIO (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`) la temperatura CPU non è leggibile da un account non amministratore (accesso negato, `cpu.temp: null`). Su decisione esplicita dell'utente (18/12/2026), la metrica resta un requisito e verrà implementata con l'opzione B: ACL del device PawnIO ristretta al solo SID dell'account dedicato del servizio, senza elevare il servizio e senza `LocalSystem`. Fino alla chiusura della issue #9 il servizio espone `cpu.temp: null` con `issues` contenente `cpu_temp_unavailable` e il widget mostra "n/d". La issue #9 va chiusa prima della validazione end-to-end della Fase 5; fino ad allora il gate non blocca le Fasi 1–4.
+- **Budget risorse (probe temporaneo):** CPU a riposo ≈ 0% e media allo 0,16% della capacità totale con polling ogni 2 s (sotto il budget <0,5%); working set 77–84 MB, oltre l'obiettivo ≤40 MB. Il probe non è il servizio definitivo: il budget di memoria va verificato e ottimizzato in Fase 3 (o rivisto esplicitamente).
 
 ## 3. Architettura e protocollo
 
@@ -82,7 +91,7 @@ PC Windows
 - `time` è UTC e indica il momento del campionamento.
 - Percentuali e temperature sono numeriche e validate; valori non validi o non disponibili diventano `null`.
 - `tempKind` distingue almeno core e hotspot: non sono temperature intercambiabili.
-- Gli errori delle singole metriche non invalidano l’intera risposta. `issues` usa codici brevi e documentati.
+- Gli errori delle singole metriche non invalidano l’intera risposta. `issues` usa codici brevi e documentati (ad esempio `cpu_temp_unavailable` quando la temperatura CPU non è disponibile, come previsto fino alla issue #9, e `gpu_usage_unavailable`).
 - Schema non supportato, risposta inattesa, TLS non valido e host irraggiungibile sono mostrati separatamente dal widget.
 
 ## 4. Host Windows
@@ -105,7 +114,7 @@ Fonti:
 
 - **CPU:** `GetSystemTimes` con delta tra campioni; il primo dato dopo avvio, inattività o ripresa da sleep serve da baseline e non produce una percentuale artificiale. La documentazione Microsoft specifica che oltre 64 processori la funzione riporta solo il gruppo del processore primario: il caso va documentato o rilevato come non supportato.
 - **GPU:** prima si usa il sensore LHM disponibile. Se manca, PDH `GPU Engine` filtrato per il LUID identificato tramite DXGI. Si aggregano i processi per singolo engine fisico e si espone il massimo utilizzo tra gli engine dell’adattatore, non una somma indiscriminata di schede o tipi di engine. Se LUID o GPU non sono identificabili, `usage` è `null`.
-- **Temperatura CPU:** sensori LHM con PawnIO, in ordine di preferenza package, Tctl/Tdie e media core; fallback alla core più calda.
+- **Temperatura CPU:** sensori LHM con PawnIO, in ordine di preferenza package, Tctl/Tdie e media core; fallback alla core più calda. Se il device PawnIO non è accessibile (ACL predefinita, issue #9) il risultato è `null` con codice `issues` `cpu_temp_unavailable`; dopo la chiusura della issue #9 l’account del servizio avrà accesso al solo device PawnIO tramite ACL dedicata.
 - **Temperatura GPU:** core preferito, hotspot solo se il tipo viene indicato nel JSON; se manca il sensore, `null`.
 - Le letture sono serializzate: una sola routine può aggiornare i sensori per volta. Gli errori CPU non devono interrompere la raccolta GPU e viceversa.
 - Un campione freddo può richiedere due letture distanziate circa 300–500 ms. Per richieste successive si riusa una cache breve. Il servizio non campiona a vuoto: dopo circa 15 s senza richieste sospende gli aggiornamenti; il primo campione dopo una pausa ricalcola la baseline.
@@ -170,7 +179,7 @@ Fonte:
 - Sul Pi: prima upload Custom widget, poi prova anche attraverso la libreria personale; verificare build e resa live. Nessuna modifica a pagine esistenti: usare una pagina di test.
 - Prova di durata consigliata 12–24 h, includendo almeno uno sleep/wake del PC.
 
-**Criteri bloccanti:** niente accettazione indiscriminata dei certificati, firewall esatto verificato, nessun accesso da host LAN non autorizzato, nessun errore di build o overflow. HTTPS è richiesto dal progetto anche se il controllo del catalogo ammette HTTP verso host privati. La temperatura CPU non può essere dichiarata mancante senza una decisione esplicita dell’utente, perché fa parte delle quattro metriche richieste.
+**Criteri bloccanti:** niente accettazione indiscriminata dei certificati, firewall esatto verificato, nessun accesso da host LAN non autorizzato, nessun errore di build o overflow. HTTPS è richiesto dal progetto anche se il controllo del catalogo ammette HTTP verso host privati. La temperatura CPU non può essere dichiarata mancante senza una decisione esplicita dell'utente, perché fa parte delle quattro metriche richieste: il 18/12/2026 l'utente ha deciso di mantenere temporaneamente `cpu.temp: null` e di implementarla con la issue #9 (opzione B), da chiudere prima della validazione finale (Fase 5).
 
 ## 7. Repository, release e fasi
 
@@ -207,7 +216,7 @@ La release include sorgenti, ZIP dell’host, versione, SHA-256, avvisi LHM e do
 
 | Fase | Attività | Stima |
 |---|---|---:|
-| 0 | Sensori, account minimo, TLS e firewall su PC/Pi reali. Se la temperatura CPU fallisce con privilegi minimi, fermarsi e chiedere all’utente | 2–4 h |
+| 0 | Sensori, account minimo, TLS e firewall su PC/Pi reali. Se la temperatura CPU fallisce con privilegi minimi, fermarsi e chiedere all'utente. Esito 18/12/2026: GO con riserva #9 (CPU temp tramite ACL PawnIO dedicata, da implementare) | 2–4 h |
 | 1 | Contratto API, fake host HTTPS, scheletro widget e test parser | 3–5 h |
 | 2 | Core host, campionamento, GPU/PDH e test | 1–2 giorni |
 | 3 | Servizio, certificati, installer/uninstaller e firewall | 1 giorno |
@@ -215,4 +224,4 @@ La release include sorgenti, ZIP dell’host, versione, SHA-256, avvisi LHM e do
 | 5 | Prova sul Pi, sleep/wake e durata | 2–4 h più soak |
 | 6 | README e pacchetto privato, verifica finale. Dopo approvazione esplicita: repository pubblico e PR al catalogo ufficiale | 2–4 h |
 
-**Stima realistica:** circa 3–5 giorni di lavoro effettivo, oltre alla prova di durata e ai tempi di verifica sul PC/Pi. La Fase 0 è la prima attività: se il trust TLS standard del Pi non funziona o il widget non supera i controlli HomeCanvas, il progetto si ferma per rivedere la soluzione prima di investire nel servizio completo. Se la temperatura CPU non è disponibile con i privilegi minimi, il progetto si ferma in attesa della decisione dell’utente; non si procede automaticamente con una metrica mancante o con privilegi maggiori. `PFMonitor` resta privato e con layout monorepo per tutta l’implementazione; solo al termine, dopo approvazione esplicita dell’utente, verrà reso pubblico e verrà aperta la PR per il catalogo ufficiale HomeCanvas.
+**Stima realistica:** circa 3–5 giorni di lavoro effettivo, oltre alla prova di durata e ai tempi di verifica sul PC/Pi. La Fase 0 è la prima attività: se il trust TLS standard del Pi non funziona o il widget non supera i controlli HomeCanvas, il progetto si ferma per rivedere la soluzione prima di investire nel servizio completo. Se la temperatura CPU non è disponibile con i privilegi minimi, il progetto si ferma in attesa della decisione dell'utente; non si procede automaticamente con una metrica mancante o con privilegi maggiori (decisione presa il 18/12/2026: differimento tracciato nella issue #9, opzione B). `PFMonitor` resta privato e con layout monorepo per tutta l’implementazione; solo al termine, dopo approvazione esplicita dell’utente, verrà reso pubblico e verrà aperta la PR per il catalogo ufficiale HomeCanvas.
