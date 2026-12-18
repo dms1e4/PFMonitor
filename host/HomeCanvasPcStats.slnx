@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="HomeCanvasPcStats.Core/HomeCanvasPcStats.Core.csproj" />
+  <Project Path="HomeCanvasPcStats.Host.Tests/HomeCanvasPcStats.Host.Tests.csproj" />
+  <Project Path="HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj" />
+  <Project Path="HomeCanvasPcStats/HomeCanvasPcStats.csproj" />
+</Solution>

@@ -1,1 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS
 .DS_Store
+Thumbs.db
+
+# HomeCanvas app checkout for tools/shots.sh and tools/try.sh
+/.app/
+/index.json
+
+# .NET
+host/**/bin/
+host/**/obj/
+*.user
+
+# Dart / Flutter local state (should not appear inside an add-on folder)
+.dart_tool/
+.packages
+.pub-cache/
+
+# Local fake host certificates (never commit private keys)
+/.fake-host/
+*.pfx
+*.p12
