@@ -3,7 +3,8 @@
 - **Data:** 19/12/2026
 - **Issue:** #23 — setup guidato host/CA, script Pi e verifica post-installazione
 - **Branch:** `fase-3/setup-guidato-host-ca`
-- **Stato:** implementazione e verifiche automatiche/locali completate; **verifica manuale sul PC/Pi reale e CI/PR ancora da eseguire** (la sessione di sviluppo non era elevata e non aveva accesso SSH al Pi). Evidenze sanificate: nessun token, chiave privata o certificato privato.
+- **PR:** #32 — check CI verdi (Safety and tools, Core tests Ubuntu, Host build and tests Windows, Widget compatibility)
+- **Stato:** implementazione, verifiche automatiche/locali e check CI completati con esito positivo; **verifica manuale sul PC/Pi reale ancora da eseguire** (la sessione di sviluppo non era elevata e non aveva accesso SSH al Pi). Evidenze sanificate: nessun token, chiave privata o certificato privato.
 
 ## 1. Modifiche
 
@@ -26,7 +27,8 @@
 | `dotnet test host/HomeCanvasPcStats.Host.Tests/...` (Windows) | **25/25 PASS** |
 | `host/build.ps1` pubblicazione self-contained single-file `win-x64` | **PASS**, un solo `HomeCanvasPcStats.exe` |
 | `bash -n tools/install-panel-ca.sh` e `tools/test_install_panel_ca.sh` | **PASS** |
-| `tools/test_install_panel_ca.sh` su Linux | da eseguire in CI (`safety`, Ubuntu) |
+| `tools/test_install_panel_ca.sh` su Ubuntu (CI PR #32, job `Safety and tools`) | **PASS** |
+| CI PR #32: `Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility` | **PASS** (il job `Publish the catalogue` e' saltato come previsto sulle PR) |
 
 Copertura dei test PowerShell: generazione/validazione CA e certificato server con SAN IP, rifiuto SAN/chiave errati, export solo pubblico e blocco sovrascrittura `ca.key`, idempotenza byte per byte, rinnovo server senza cambiare CA, rotazione CA, cambio IP/SAN, scadenze automatiche, CA/server corrotti, ACL `-ExcludeService`, contenuto minimo del riepilogo (URL, CA, `scp`/`ssh`, DHCP, rinnovo/rotazione/`-Verify`) e assenza del token da file, metadati, riepilogo e output di verifica, flusso di verifica con esiti e messaggi azionabili.
 
@@ -46,6 +48,6 @@ Non eseguita in questa sessione perché il processo non era elevato (UAC attivo)
 2. Rieseguire lo stesso comando senza `-GenerateToken`: certificati e `ca.crt` invariati byte per byte, token precedente ancora valido, verifica `OK` con `401` atteso senza token; una sola regola firewall.
 3. Copiare `ca.crt` e `tools/install-panel-ca.sh` sul Pi con i comandi `scp`/`ssh` del riepilogo ed eseguire lo script due volte: `PFMonitor` CA presente in `/usr/local/share/ca-certificates/pfmonitor-host-ca.crt`, `openssl verify` `OK`, `homecanvas.service` riavviato/attivo, seconda esecuzione idempotente; nessuna chiave privata sul Pi.
 4. Provare `install.ps1 -Verify -PanelIp 192.168.1.221`, il rifiuto con `-PanelIp` errato, `-RenewCertificate` (CA invariata, riavvio servizio) e `-RotateCa` (nuova CA, nuovo `ca.crt` da reinstallare sul Pi); ripulire con `uninstall.ps1 -RemoveData` e ripristinare il trust store del Pi come in `docs/fase-3-report.md`.
-5. Eseguire la CI della PR (`safety` con test Linux dello script Pi, `core`, `host`, `compatibility`) e allegare alla PR le evidenze sanificate.
+5. La CI della PR #32 e' verde (incluso il test Linux dello script Pi nel job `safety`); allegare alla PR le evidenze sanificate della verifica manuale prima del merge e del `Closes #23`.
 
 Nessuna modifica a PawnIO, alla security descriptor del device o a HVCI è stata eseguita.
