@@ -42,6 +42,8 @@ jobs:
         run: python3 tools/test_catalogue.py
       - name: The fake host serves the contract
         run: python3 tools/test_fake_host.py
+      - name: The panel CA installer is idempotent and safe
+        run: bash tools/test_install_panel_ca.sh
       - name: Read every add-on
         run: python3 tools/catalogue.py check
 

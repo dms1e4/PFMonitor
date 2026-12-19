@@ -1,28 +1,105 @@
 #Requires -Version 5.1
 <#
-Installa o aggiorna il servizio HomeCanvasPcStats (Fase 3, issue #20).
+Installa o aggiorna il servizio HomeCanvasPcStats (Fase 3, issue #20 e #23).
 Richiede PowerShell avviato come amministratore.
-Il certificato server (PEM + chiave privata PEM) viene fornito all'installer
-e validato dall'host all'avvio. Generazione CA, export pubblico, riepilogo
-guidato e verifica post-installazione sono nella issue #23.
+
+Modalita' predefinita (Install):
+- genera e gestisce in modo idempotente una CA locale e un certificato server
+  con SAN IP:<ListenAddress>;
+- esporta il solo certificato pubblico della CA (ca.crt) e stampa il
+  riepilogo con URL, percorso CA e comandi scp/ssh per il Pi;
+- configura servizio, token opzionale, firewall ristretto e verifica
+  post-installazione (/v1/health via HTTPS con CA e token quando disponibile).
+
+Modalita' -Verify:
+- esegue solo la verifica post-installazione senza modificare lo stato.
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Install')]
 param(
-    [Parameter(Mandatory = $true)][string]$PanelIp,
+    [Parameter(ParameterSetName = 'Install', Mandatory = $true)]
+    [Parameter(ParameterSetName = 'Verify', Mandatory = $false)]
+    [string]$PanelIp,
+
+    [Parameter(ParameterSetName = 'Install')]
+    [Parameter(ParameterSetName = 'Verify')]
     [string]$ListenAddress,
-    [ValidateRange(1, 65535)][int]$Port = 8765,
+
+    [Parameter(ParameterSetName = 'Install')]
+    [Parameter(ParameterSetName = 'Verify')]
+    [ValidateRange(1, 65535)]
+    [int]$Port = 8765,
+
+    [Parameter(ParameterSetName = 'Install')]
     [string]$CertificatePath,
+
+    [Parameter(ParameterSetName = 'Install')]
     [string]$PrivateKeyPath,
+
+    [Parameter(ParameterSetName = 'Install')]
     [switch]$GenerateToken,
-    [string]$SourceDirectory
+
+    [Parameter(ParameterSetName = 'Install')]
+    [string]$ExportCaTo,
+
+    [Parameter(ParameterSetName = 'Install')]
+    [switch]$RenewCertificate,
+
+    [Parameter(ParameterSetName = 'Install')]
+    [switch]$RotateCa,
+
+    [Parameter(ParameterSetName = 'Install')]
+    [Parameter(ParameterSetName = 'Verify')]
+    [string]$PanelUser = 'pi',
+
+    [Parameter(ParameterSetName = 'Install')]
+    [string]$SourceDirectory,
+
+    [Parameter(ParameterSetName = 'Verify', Mandatory = $true)]
+    [switch]$Verify
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'InstallerCommon.ps1')
+. (Join-Path $PSScriptRoot 'InstallerVerify.ps1')
 
-if ([string]::IsNullOrWhiteSpace($SourceDirectory)) {
-    $SourceDirectory = Join-Path $PSScriptRoot 'artifacts\publish\win-x64'
+$installDir = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'HomeCanvasPcStats')
+$dataDir = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'HomeCanvasPcStats')
+$exeDest = [IO.Path]::Combine($installDir, 'HomeCanvasPcStats.exe')
+$configDest = [IO.Path]::Combine($dataDir, 'config.json')
+$certDest = [IO.Path]::Combine($dataDir, 'server.crt')
+$keyDest = [IO.Path]::Combine($dataDir, 'server.key')
+$tokenDest = [IO.Path]::Combine($dataDir, 'token.json')
+$metadataDest = [IO.Path]::Combine($dataDir, $script:InstallMetadataFileName)
+$bundleDir = [IO.Path]::Combine($dataDir, 'bundle')
+
+if (-not (Test-IsAdministrator)) {
+    throw "Avviare PowerShell come amministratore per installare o verificare il servizio."
+}
+
+if ($PSCmdlet.ParameterSetName -eq 'Verify') {
+    $verifyArguments = @{
+        DataDirectory = $dataDir
+        InstallDirectory = $installDir
+        QuietSuccess = $false
+    }
+    if ($PSBoundParameters.ContainsKey('PanelIp') -and -not [string]::IsNullOrWhiteSpace($PanelIp)) {
+        $verifyArguments.PanelIp = $PanelIp
+    }
+    if ($PSBoundParameters.ContainsKey('ListenAddress') -and -not [string]::IsNullOrWhiteSpace($ListenAddress)) {
+        $verifyArguments.ListenAddress = $ListenAddress
+    }
+    if ($PSBoundParameters.ContainsKey('Port')) {
+        $verifyArguments.Port = $Port
+    }
+    try {
+        Invoke-PostInstallVerification @verifyArguments
+    }
+    catch {
+        Write-Output ("ERRORE: " + $_.Exception.Message)
+        exit 1
+    }
+    exit 0
 }
 
 function Get-ServiceInfo {
@@ -55,31 +132,29 @@ function Install-FileAtomic {
             try { [IO.File]::Delete($temp) } catch { }
         }
     }
+    Set-RestrictedAcl -Path $DestinationPath -ServiceSid $ServiceSid
 }
 
-if (-not (Test-IsAdministrator)) {
-    throw "Avviare PowerShell come amministratore per installare il servizio."
+if ([string]::IsNullOrWhiteSpace($SourceDirectory)) {
+    $SourceDirectory = Join-Path $PSScriptRoot 'artifacts\publish\win-x64'
 }
 
+if ([string]::IsNullOrWhiteSpace($PanelIp)) {
+    throw "PanelIp e' obbligatorio."
+}
+$PanelIp = $PanelIp.Trim()
 if (-not (Test-PrivateIPv4 $PanelIp)) {
     throw "PanelIp deve essere un indirizzo IPv4 privato (10/8, 172.16/12 o 192.168/16)."
 }
-$PanelIp = $PanelIp.Trim()
+if ($PanelUser -notmatch '^[A-Za-z0-9._-]+$') {
+    throw "PanelUser deve contenere solo lettere, cifre, punto, trattino o underscore."
+}
 
 $sourceExe = Join-Path $SourceDirectory 'HomeCanvasPcStats.exe'
 if (-not [IO.File]::Exists($sourceExe)) {
     throw "Eseguibile non trovato: $sourceExe. Eseguire prima host\build.ps1 oppure indicare -SourceDirectory."
 }
 $sourceExe = [IO.Path]::GetFullPath($sourceExe)
-
-$installDir = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'HomeCanvasPcStats')
-$dataDir = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'HomeCanvasPcStats')
-$exeDest = [IO.Path]::Combine($installDir, 'HomeCanvasPcStats.exe')
-$configDest = [IO.Path]::Combine($dataDir, 'config.json')
-$certDest = [IO.Path]::Combine($dataDir, 'server.crt')
-$keyDest = [IO.Path]::Combine($dataDir, 'server.key')
-$tokenDest = [IO.Path]::Combine($dataDir, 'token.json')
-$bundleDir = [IO.Path]::Combine($dataDir, 'bundle')
 
 if ([string]::IsNullOrWhiteSpace($ListenAddress)) {
     $candidates = @()
@@ -122,15 +197,31 @@ $haveKeyParam = -not [string]::IsNullOrWhiteSpace($PrivateKeyPath)
 if ($haveCertParam -xor $haveKeyParam) {
     throw "CertificatePath e PrivateKeyPath devono essere indicati insieme."
 }
-$copyCertificate = $haveCertParam -and $haveKeyParam
-if ($copyCertificate) {
+$externalCertificate = $haveCertParam -and $haveKeyParam
+if ($externalCertificate) {
+    if ($RenewCertificate -or $RotateCa) {
+        throw "RenewCertificate e RotateCa non sono compatibili con -CertificatePath/-PrivateKeyPath."
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ExportCaTo)) {
+        throw "ExportCaTo non e' compatibile con un certificato esterno fornito con -CertificatePath/-PrivateKeyPath."
+    }
     if (-not [IO.File]::Exists($CertificatePath)) { throw "Certificato non trovato: $CertificatePath" }
     if (-not [IO.File]::Exists($PrivateKeyPath)) { throw "Chiave privata non trovata: $PrivateKeyPath" }
     $certSource = [IO.Path]::GetFullPath($CertificatePath)
     $keySource = [IO.Path]::GetFullPath($PrivateKeyPath)
-}
-elseif (-not ([IO.File]::Exists($certDest) -and [IO.File]::Exists($keyDest))) {
-    throw "Indicare -CertificatePath e -PrivateKeyPath al primo install (PEM del certificato server e della chiave privata)."
+    $externalServerExpiresText = 'n/d'
+    $externalCert = $null
+    try {
+        $externalCertPem = [IO.File]::ReadAllText($certSource)
+        $externalCert = [HomeCanvasPcStats.Installer.CertificateHelper]::LoadCertificateFromPem($externalCertPem)
+        $externalServerExpiresText = Format-UtcTimestamp -Value ([DateTimeOffset]$externalCert.NotAfter.ToUniversalTime())
+    }
+    catch {
+        throw "Certificato esterno non valido: $($_.Exception.Message)"
+    }
+    finally {
+        if ($null -ne $externalCert) { $externalCert.Dispose() }
+    }
 }
 
 $sidOutput = & sc.exe showsid $script:ServiceName 2>&1 | Out-String
@@ -168,20 +259,44 @@ if (-not [IO.Directory]::Exists($bundleDir)) {
 Set-RestrictedAcl -Path $bundleDir -ServiceSid $serviceSid -Directory -AllowServiceWrite
 
 Install-FileAtomic -SourcePath $sourceExe -DestinationPath $exeDest -ServiceSid $serviceSid
-if ($copyCertificate) {
+
+$managedCa = -not $externalCertificate
+$certificatePlan = $null
+$caExportPath = ''
+$caExpiresText = ''
+$serverExpiresText = ''
+if ($externalCertificate) {
     Install-FileAtomic -SourcePath $certSource -DestinationPath $certDest -ServiceSid $serviceSid
     Install-FileAtomic -SourcePath $keySource -DestinationPath $keyDest -ServiceSid $serviceSid
+    $serverExpiresText = $externalServerExpiresText
+    Write-Output 'Certificato server esterno installato; CA locale non generata ne'' esportata.'
 }
 else {
-    Set-RestrictedAcl -Path $certDest -ServiceSid $serviceSid
-    Set-RestrictedAcl -Path $keyDest -ServiceSid $serviceSid
+    $certificatePlan = Resolve-CertificatePlan -DataDirectory $dataDir -ListenAddress $ListenAddress -RenewCertificate:$RenewCertificate -RotateCa:$RotateCa
+    $caExportPath = Save-ManagedCertificatePlan -Plan $certificatePlan -DataDirectory $dataDir -ServiceSid $serviceSid -ExportCaTo $ExportCaTo
+    $caExpiresText = Format-UtcTimestamp -Value $certificatePlan.CaNotAfter
+    $serverExpiresText = Format-UtcTimestamp -Value $certificatePlan.ServerNotAfter
+    switch ($certificatePlan.Action) {
+        'created' {
+            Write-Output ("Generati CA locale e certificato server con SAN IP:{0}." -f $ListenAddress)
+        }
+        'kept' {
+            Write-Output ("CA locale e certificato server esistenti conservati (motivo: {0})." -f $certificatePlan.Reason)
+        }
+        'renewed-server' {
+            Write-Output ("Certificato server rinnovato con la CA locale esistente ({0}); nessuna azione richiesta sul Pi." -f $certificatePlan.Reason)
+        }
+        'rotated-ca' {
+            Write-Output ("CA locale e certificato server rigenerati ({0}); eseguire i comandi scp/ssh del riepilogo sul Pi." -f $certificatePlan.Reason)
+        }
+    }
+    Write-Output ("Scadenze certificati: CA {0}; server {1}." -f $caExpiresText, $serverExpiresText)
 }
 
 $generatedToken = $null
 if ($GenerateToken) {
     $material = New-TokenMaterial
-    Write-Utf8FileAtomic -Path $tokenDest -Content $material.Json
-    Set-RestrictedAcl -Path $tokenDest -ServiceSid $serviceSid
+    Write-RestrictedUtf8FileAtomic -Path $tokenDest -Content $material.Json -ServiceSid $serviceSid
     $generatedToken = $material.Token
     Write-Output 'Nuovo token generato: viene mostrato una sola volta, conservarlo ora.'
     Write-Output ("Token: {0}" -f $generatedToken)
@@ -193,8 +308,19 @@ elseif ([IO.File]::Exists($tokenDest)) {
 $tokenRequired = [IO.File]::Exists($tokenDest)
 $tokenRequiredJson = if ($tokenRequired) { 'true' } else { 'false' }
 $configJson = '{"listenAddress":"' + $ListenAddress + '","port":' + [string]$Port + ',"tokenRequired":' + $tokenRequiredJson + '}'
-Write-Utf8FileAtomic -Path $configDest -Content $configJson
-Set-RestrictedAcl -Path $configDest -ServiceSid $serviceSid
+Write-RestrictedUtf8FileAtomic -Path $configDest -Content $configJson -ServiceSid $serviceSid
+
+$metadata = [ordered]@{
+    listenAddress = $ListenAddress
+    port = $Port
+    panelIp = $PanelIp
+    panelUser = $PanelUser
+    managedCa = $managedCa
+    caExportPath = $caExportPath
+    caExpiresUtc = if ($null -ne $certificatePlan) { $certificatePlan.CaNotAfter.ToUniversalTime().ToString('o') } else { '' }
+    serverExpiresUtc = if ($null -ne $certificatePlan) { $certificatePlan.ServerNotAfter.ToUniversalTime().ToString('o') } else { '' }
+}
+Write-RestrictedUtf8FileAtomic -Path $metadataDest -Content ($metadata | ConvertTo-Json -Compress) -ServiceSid $serviceSid
 
 $existingService = Get-ServiceInfo -Name $script:ServiceName
 if ($null -eq $existingService) {
@@ -256,11 +382,45 @@ if ($service.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Running
     throw "Il servizio non e' in esecuzione (stato: $($service.Status))."
 }
 
-Write-Output 'Installazione completata.'
-Write-Output ("URL widget: https://{0}:{1}/v1/stats" -f $ListenAddress, $Port)
-Write-Output ("Pannello autorizzato dal firewall: {0}" -f $PanelIp)
-Write-Output ("Dati e certificato: {0}" -f $dataDir)
-Write-Output ("Directory di estrazione single-file: {0}" -f $bundleDir)
-if ($null -ne $generatedToken) {
-    Write-Output 'Il token generato e'' stato mostrato una sola volta sopra; non viene salvato in chiaro.'
+$verificationError = $null
+try {
+    $verifyArgs = @{
+        DataDirectory = $dataDir
+        InstallDirectory = $installDir
+        PanelIp = $PanelIp
+        ListenAddress = $ListenAddress
+        Port = $Port
+        Token = $generatedToken
+        QuietSuccess = $false
+    }
+    Invoke-PostInstallVerification @verifyArgs
+}
+catch {
+    $verificationError = $_
+}
+
+$installScriptPath = $PSCommandPath
+if ([string]::IsNullOrWhiteSpace($installScriptPath)) {
+    $installScriptPath = $MyInvocation.MyCommand.Path
+}
+$panelCaScriptPath = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\install-panel-ca.sh'))
+$summaryArguments = @{
+    ListenAddress = $ListenAddress
+    Port = $Port
+    PanelIp = $PanelIp
+    PanelUser = $PanelUser
+    CaCertificatePath = $(if ($managedCa) { $caExportPath } else { Join-Path $dataDir 'ca.crt' })
+    InstallScriptPath = $installScriptPath
+    PanelCaScriptPath = $panelCaScriptPath
+    CaExpires = $(if ($managedCa) { $caExpiresText } else { '' })
+    ServerExpires = $serverExpiresText
+    ExternalCertificate = [bool]$externalCertificate
+    TokenGenerated = [bool]$GenerateToken
+    CaRotated = [bool]($null -ne $certificatePlan -and $certificatePlan.Action -eq 'rotated-ca')
+    ServerRenewed = [bool]($null -ne $certificatePlan -and $certificatePlan.Action -eq 'renewed-server')
+}
+Get-InstallSummaryLines @summaryArguments | ForEach-Object { Write-Output $_ }
+
+if ($null -ne $verificationError) {
+    throw $verificationError
 }

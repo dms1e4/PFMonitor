@@ -1,6 +1,8 @@
 # Funzioni comuni di install.ps1 / uninstall.ps1 (PowerShell 5.1 o successivo).
 # Solo ASCII per compatibilita' con Windows PowerShell 5.1.
 
+. (Join-Path $PSScriptRoot 'InstallerCertificates.ps1')
+
 $script:ServiceName = 'HomeCanvasPcStats'
 $script:FirewallRuleName = 'HomeCanvasPcStats HTTPS'
 $script:ServiceAccount = 'NT SERVICE\HomeCanvasPcStats'
@@ -96,11 +98,15 @@ function New-RestrictedAcl {
     param(
         [Parameter(Mandatory = $true)][ValidatePattern('^S-1-5-80(?:-\d+){5}$')][string]$ServiceSid,
         [switch]$Directory,
-        [switch]$AllowServiceWrite
+        [switch]$AllowServiceWrite,
+        [switch]$ExcludeService
     )
 
     if ($AllowServiceWrite -and -not $Directory) {
         throw 'AllowServiceWrite e'' consentito solo per cartelle.'
+    }
+    if ($AllowServiceWrite -and $ExcludeService) {
+        throw 'AllowServiceWrite non e'' compatibile con ExcludeService.'
     }
 
     $allow = [System.Security.AccessControl.AccessControlType]::Allow
@@ -125,9 +131,11 @@ function New-RestrictedAcl {
     }
     $entries = @(
         @{ Sid = 'S-1-5-18'; Rights = [System.Security.AccessControl.FileSystemRights]::FullControl },
-        @{ Sid = 'S-1-5-32-544'; Rights = [System.Security.AccessControl.FileSystemRights]::FullControl },
-        @{ Sid = $ServiceSid; Rights = $serviceRights }
+        @{ Sid = 'S-1-5-32-544'; Rights = [System.Security.AccessControl.FileSystemRights]::FullControl }
     )
+    if (-not $ExcludeService) {
+        $entries += @{ Sid = $ServiceSid; Rights = $serviceRights }
+    }
     foreach ($entry in $entries) {
         $sid = New-Object System.Security.Principal.SecurityIdentifier($entry.Sid)
         $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
@@ -147,16 +155,18 @@ function Set-RestrictedAcl {
         [Parameter(Mandatory = $true)][string]$Path,
         [Parameter(Mandatory = $true)][string]$ServiceSid,
         [switch]$Directory,
-        [switch]$AllowServiceWrite
+        [switch]$AllowServiceWrite,
+        [switch]$ExcludeService
     )
-    $acl = New-RestrictedAcl -ServiceSid $ServiceSid -Directory:$Directory -AllowServiceWrite:$AllowServiceWrite
+    $acl = New-RestrictedAcl -ServiceSid $ServiceSid -Directory:$Directory -AllowServiceWrite:$AllowServiceWrite -ExcludeService:$ExcludeService
     Set-Acl -LiteralPath $Path -AclObject $acl
 }
 
 function Write-Utf8FileAtomic {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
-        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Content
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Content,
+        [scriptblock]$ProtectTemp
     )
     $directory = [IO.Path]::GetDirectoryName($Path)
     if (-not [IO.Directory]::Exists($directory)) {
@@ -167,6 +177,9 @@ function Write-Utf8FileAtomic {
     $encoding = New-Object System.Text.UTF8Encoding($false)
     [IO.File]::WriteAllText($temp, $Content, $encoding)
     try {
+        if ($null -ne $ProtectTemp) {
+            & $ProtectTemp $temp
+        }
         if ([IO.File]::Exists($Path)) {
             $backup = $temp + '.bak'
             [IO.File]::Replace($temp, $Path, $backup)
@@ -181,6 +194,22 @@ function Write-Utf8FileAtomic {
             try { [IO.File]::Delete($temp) } catch { }
         }
     }
+}
+
+function Write-RestrictedUtf8FileAtomic {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Content,
+        [Parameter(Mandatory = $true)][string]$ServiceSid,
+        [switch]$ExcludeService
+    )
+    $exclude = [bool]$ExcludeService
+    $sid = $ServiceSid
+    Write-Utf8FileAtomic -Path $Path -Content $Content -ProtectTemp {
+        param([string]$TempPath)
+        Set-RestrictedAcl -Path $TempPath -ServiceSid $sid -ExcludeService:$exclude
+    }
+    Set-RestrictedAcl -Path $Path -ServiceSid $sid -ExcludeService:$exclude
 }
 
 function New-FirewallRuleParameters {
