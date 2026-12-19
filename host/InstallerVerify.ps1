@@ -456,6 +456,22 @@ function Invoke-PostInstallVerification {
         if (-not $QuietSuccess) { foreach ($problem in $firewallCheck.Problems) { Write-Output ("[FAIL] " + $problem) } }
     }
 
+    $pawnIoCheck = Get-PawnIoAclCheck
+    if ($pawnIoCheck.Status -eq 'ok') {
+        if (-not $QuietSuccess) { Write-Output ("[OK] " + $pawnIoCheck.Description) }
+    }
+    elseif ($pawnIoCheck.Status -eq 'warning') {
+        if (-not $QuietSuccess) { Write-Output ("[WARN] " + $pawnIoCheck.Description) }
+    }
+    else {
+        $problems = @($pawnIoCheck.Problems)
+        if ($problems.Count -eq 0) { $problems = @("ACL del device PawnIO non verificata: eseguire install.ps1 come amministratore.") }
+        foreach ($problem in $problems) {
+            $failures.Add($problem)
+            if (-not $QuietSuccess) { Write-Output ("[FAIL] " + $problem) }
+        }
+    }
+
     $caPath = Join-Path $DataDirectory $script:CaCertificateFileName
     $serverCertPath = Join-Path $DataDirectory 'server.crt'
     $serverKeyPath = Join-Path $DataDirectory 'server.key'

@@ -8,6 +8,8 @@ $script:FirewallRuleName = 'HomeCanvasPcStats HTTPS'
 $script:ServiceAccount = 'NT SERVICE\HomeCanvasPcStats'
 $script:ServiceSddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)'
 
+. (Join-Path $PSScriptRoot 'InstallerPawnio.ps1')
+
 function Test-IsAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)

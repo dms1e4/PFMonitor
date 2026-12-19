@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 <#
-Installa o aggiorna il servizio HomeCanvasPcStats (Fase 3, issue #20 e #23).
+Installa o aggiorna il servizio HomeCanvasPcStats (Fase 3, issue #20, #22 e #23).
 Richiede PowerShell avviato come amministratore.
 
 Modalita' predefinita (Install):
@@ -9,7 +9,9 @@ Modalita' predefinita (Install):
 - esporta il solo certificato pubblico della CA (ca.crt) e stampa il
   riepilogo con URL, percorso CA e comandi scp/ssh per il Pi;
 - configura servizio, token opzionale, firewall ristretto e verifica
-  post-installazione (/v1/health via HTTPS con CA e token quando disponibile).
+  post-installazione (/v1/health via HTTPS con CA e token quando disponibile);
+- se il device PawnIO e' presente, imposta la sua security descriptor con
+  accesso completo solo a SYSTEM, Administrators e service account (issue #22).
 
 Modalita' -Verify:
 - esegue solo la verifica post-installazione senza modificare lo stato.
@@ -351,6 +353,22 @@ if ($null -eq $installedExe -or
 }
 if ([string]$serviceInfo.StartName -ine $script:ServiceAccount) {
     throw "Account del servizio inatteso: $($serviceInfo.StartName)"
+}
+
+$pawnIoAcl = Set-PawnIoAcl -ServiceSid $serviceSid
+switch ($pawnIoAcl.Status) {
+    'applied' {
+        Write-Output ("ACL device PawnIO aggiornata: accesso completo solo a SYSTEM, Administrators e {0}; riavviare il PC se cpu.temp resta n/d." -f $script:ServiceAccount)
+    }
+    'unchanged' {
+        Write-Output ("ACL device PawnIO gia' configurata per SYSTEM, Administrators e {0}." -f $script:ServiceAccount)
+    }
+    'device-missing' {
+        Write-Output "ATTENZIONE: device PawnIO non rilevato (ROOT\PAWNIO\0000): cpu.temp restera' n/d finche' PawnIO non viene installato separatamente con consenso esplicito e install.ps1 non viene rieseguito per applicare l'ACL."
+    }
+    default {
+        throw "Stato ACL PawnIO inatteso: $($pawnIoAcl.Status)"
+    }
 }
 
 $ruleName = $script:FirewallRuleName

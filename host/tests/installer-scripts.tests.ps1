@@ -189,7 +189,7 @@ Run-Test 'Write-Utf8FileAtomic crea e sostituisce senza BOM ne residui' {
 }
 
 Run-Test 'Sintassi script PowerShell e vincoli statici' {
-    foreach ($name in @('install.ps1', 'uninstall.ps1', 'build.ps1', 'InstallerCommon.ps1', 'InstallerCertificates.ps1', 'InstallerVerify.ps1')) {
+    foreach ($name in @('install.ps1', 'uninstall.ps1', 'build.ps1', 'InstallerCommon.ps1', 'InstallerCertificates.ps1', 'InstallerPawnio.ps1', 'InstallerVerify.ps1')) {
         $path = Join-Path $hostDir $name
         $tokens = $null
         $errors = $null
@@ -215,6 +215,8 @@ Run-Test 'Sintassi script PowerShell e vincoli statici' {
     Assert-True ($installText -match '\[switch\]\$RenewCertificate') 'parametro -RenewCertificate'
     Assert-True ($installText -match '\[switch\]\$RotateCa') 'parametro -RotateCa'
     Assert-True ($installText -match '\$ExportCaTo') 'parametro -ExportCaTo'
+    Assert-True ($installText -match 'Set-PawnIoAcl') 'installer applica ACL device PawnIO'
+    Assert-True ($installText -notmatch 'LocalSystem') 'nessun uso di LocalSystem'
     Assert-True ($installText -notmatch 'Write-Output.*\$generatedToken.*(config|metadata|summary|json)') 'token non scritto in artefatti'
 
     $buildText = [IO.File]::ReadAllText((Join-Path $hostDir 'build.ps1'))
@@ -228,7 +230,10 @@ Run-Test 'Sintassi script PowerShell e vincoli statici' {
     $uninstallText = [IO.File]::ReadAllText((Join-Path $hostDir 'uninstall.ps1'))
     Assert-True ($uninstallText -match 'sc\.exe delete') 'uninstaller rimuove il servizio'
     Assert-True ($uninstallText -match 'Get-NetFirewallRule -Name \$script:FirewallRuleName') 'uninstaller rimuove solo la regola propria'
+    Assert-True ($uninstallText -match 'Restore-PawnIoAcl') 'uninstaller ripristina ACL device PawnIO'
     Assert-True ($uninstallText -notmatch 'Remove-NetFirewallRule.*-All|Get-NetFirewallRule\s*\|\s*Remove') 'nessuna rimozione indiscriminata di regole'
+    Assert-Equal 'NT SERVICE\HomeCanvasPcStats' $script:ServiceAccount 'service account virtuale dedicato'
+    Assert-True ($script:ServiceAccount -notmatch 'LocalSystem|Administrators|SYSTEM') 'service account non amministratore'
 }
 
 Run-Test 'New-RestrictedAcl esclude il servizio per la chiave CA' {
@@ -248,6 +253,73 @@ Run-Test 'New-RestrictedAcl esclude il servizio per la chiave CA' {
     $rejected = $false
     try { [void](New-RestrictedAcl -ServiceSid $serviceSid -Directory -AllowServiceWrite -ExcludeService) } catch { $rejected = $true }
     Assert-True $rejected 'AllowServiceWrite+ExcludeService rifiutato'
+}
+
+Run-Test 'ACL PawnIO SDDL minimale e security descriptor binario' {
+    $sddl = New-PawnIoAclSddl -ServiceSid $serviceSid
+    Assert-Equal ("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{0})" -f $serviceSid) $sddl 'SDDL con solo SY, BA e service SID'
+    Assert-True ($sddl -notmatch 'S-1-5-32-545|S-1-1-0|S-1-5-11|S-1-5-4') 'nessun SID vietato nello SDDL'
+    $bytes = ConvertFrom-SddlToSecurityDescriptorBytes -Sddl $sddl
+    Assert-True ($bytes.Length -gt 72) 'security descriptor binario generato'
+    $check = Test-PawnIoAclSecurityDescriptor -Bytes $bytes -ServiceSid $serviceSid
+    Assert-True $check.Ok 'security descriptor conforme'
+    Assert-Equal $sddl $check.Sddl 'SDDL roundtrip'
+    $defaultBytes = ConvertFrom-SddlToSecurityDescriptorBytes -Sddl $script:PawnIoDefaultSddl
+    Assert-Equal 72 $defaultBytes.Length 'default 72 byte come device PawnIO predefinito'
+    $defaultCheck = Test-PawnIoAclSecurityDescriptor -Bytes $defaultBytes -ServiceSid $serviceSid
+    Assert-True (-not $defaultCheck.Ok) 'ACL predefinita senza service SID rifiutata'
+    foreach ($forbidden in @('S-1-5-32-545', 'S-1-1-0', 'S-1-5-11', 'S-1-5-4')) {
+        $badSddl = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;$forbidden)"
+        $badBytes = ConvertFrom-SddlToSecurityDescriptorBytes -Sddl $badSddl
+        $bad = Test-PawnIoAclSecurityDescriptor -Bytes $badBytes -ServiceSid $serviceSid
+        Assert-True (-not $bad.Ok) "SID vietato rifiutato: $forbidden"
+        Assert-True (($bad.Problems -join ' ') -match 'vietato') "motivo SID vietato: $forbidden"
+    }
+    $malformed = Test-PawnIoAclSecurityDescriptor -Bytes ([byte[]](1, 2, 3)) -ServiceSid $serviceSid
+    Assert-True (-not $malformed.Ok) 'security descriptor malformato rifiutato'
+    $invalidSid = $false
+    try { [void](New-PawnIoAclSddl -ServiceSid 'S-1-5-32-545') } catch { $invalidSid = $true }
+    Assert-True $invalidSid 'SID servizio non valido rifiutato'
+    $invalidEmpty = $false
+    try { [void](New-PawnIoAclSddl -ServiceSid '') } catch { $invalidEmpty = $true }
+    Assert-True $invalidEmpty 'SID servizio vuoto rifiutato'
+}
+
+Run-Test 'ACL PawnIO applica idempotente e ripristina su chiave temporanea' {
+    $testRoot = 'HKCU:\Software\PFMonitorTest-' + [guid]::NewGuid().ToString('N')
+    $testPath = Join-Path $testRoot 'device'
+    New-Item -Path $testPath -Force | Out-Null
+    try {
+        $defaultBytes = ConvertFrom-SddlToSecurityDescriptorBytes -Sddl $script:PawnIoDefaultSddl
+        Set-ItemProperty -LiteralPath $testPath -Name 'Security' -Type Binary -Value $defaultBytes
+        $first = Set-PawnIoAcl -ServiceSid $serviceSid -RegistryPath $testPath
+        Assert-Equal 'applied' $first.Status 'prima applicazione'
+        Assert-True $first.Changed 'modifica registrata'
+        $stored = (Get-Item -LiteralPath $testPath).GetValue('Security')
+        $storedCheck = Test-PawnIoAclSecurityDescriptor -Bytes $stored -ServiceSid $serviceSid
+        Assert-True $storedCheck.Ok 'ACL applicata al registro'
+        $second = Set-PawnIoAcl -ServiceSid $serviceSid -RegistryPath $testPath
+        Assert-Equal 'unchanged' $second.Status 'seconda applicazione idempotente'
+        Assert-True (-not $second.Changed) 'nessuna seconda scrittura'
+        $checkOk = Get-PawnIoAclCheck -ServiceSid $serviceSid -RegistryPath $testPath
+        Assert-Equal 'ok' $checkOk.Status 'verifica ACL ok'
+        $restored = Restore-PawnIoAcl -RegistryPath $testPath
+        Assert-Equal 'restored' $restored.Status 'ripristino default'
+        $restoredBytes = (Get-Item -LiteralPath $testPath).GetValue('Security')
+        Assert-Equal ([BitConverter]::ToString($defaultBytes)) ([BitConverter]::ToString($restoredBytes)) 'byte default ripristinati'
+        $again = Restore-PawnIoAcl -RegistryPath $testPath
+        Assert-Equal 'unchanged' $again.Status 'ripristino idempotente'
+        $checkDefault = Get-PawnIoAclCheck -ServiceSid $serviceSid -RegistryPath $testPath
+        Assert-Equal 'failed' $checkDefault.Status 'ACL predefinita non conforme al service account'
+        $missingPath = Join-Path $testRoot 'assente'
+        Assert-Equal 'device-missing' (Set-PawnIoAcl -ServiceSid $serviceSid -RegistryPath $missingPath).Status 'device assente'
+        Assert-Equal 'device-missing' (Restore-PawnIoAcl -RegistryPath $missingPath).Status 'ripristino senza device'
+        $checkMissing = Get-PawnIoAclCheck -ServiceSid $serviceSid -RegistryPath $missingPath
+        Assert-Equal 'warning' $checkMissing.Status 'device assente in verifica'
+    }
+    finally {
+        Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 Run-Test 'Generazione CA e certificato server con SAN e export solo pubblico' {
@@ -520,10 +592,20 @@ Run-Test 'Flusso di verifica post-installazione con esito e messaggi azionabili'
             }
             return [pscustomobject]@{ Ok = $true; Reason = ''; Summary = 'GET /v1/health con verifica TLS e CA: HTTP 200.' }
         }
+        function Get-PawnIoAclCheck {
+            if ($script:verifyTestMode -eq 'pawnio-warning') {
+                return [pscustomobject]@{ Status = 'warning'; Present = $false; Problems = @(); Description = 'device PawnIO finto assente' }
+            }
+            if ($script:verifyTestMode -eq 'pawnio-fail') {
+                return [pscustomobject]@{ Status = 'failed'; Present = $true; Problems = @('ACL PawnIO non conforme: eseguire install.ps1.'); Description = '' }
+            }
+            return [pscustomobject]@{ Status = 'ok'; Present = $true; Problems = @(); Description = 'ACL PawnIO finta OK' }
+        }
 
         $output = @(Invoke-PostInstallVerification -DataDirectory $directory -InstallDirectory (Join-Path $directory 'ProgramFiles') -PanelIp '192.168.1.221' -Token 'token-finto-non-stampare-123' -QuietSuccess:$false)
         $outputText = $output -join "`n"
         Assert-True ($outputText -match 'Verifica post-installazione completata: OK') 'esito verifica positivo'
+        Assert-True ($outputText -match '\[OK\] ACL PawnIO finta OK') 'verifica ACL PawnIO positiva'
         Assert-True ($outputText -notmatch 'token-finto-non-stampare-123') 'token assente dall''output di verifica'
 
         $script:verifyTestMode = 'wrong-ip'
@@ -535,6 +617,17 @@ Run-Test 'Flusso di verifica post-installazione con esito e messaggi azionabili'
         $healthFailure = $false
         try { [void](Invoke-PostInstallVerification -DataDirectory $directory -InstallDirectory (Join-Path $directory 'ProgramFiles') -PanelIp '192.168.1.221' -QuietSuccess) } catch { $healthFailure = ($_.Exception.Message -match 'Token rifiutato \(401\)') }
         Assert-True $healthFailure 'errore token/health fallisce con messaggio azionabile'
+
+        $script:verifyTestMode = 'pawnio-warning'
+        $warnOutput = @(Invoke-PostInstallVerification -DataDirectory $directory -InstallDirectory (Join-Path $directory 'ProgramFiles') -PanelIp '192.168.1.221' -QuietSuccess:$false) -join "`n"
+        Assert-True ($warnOutput -match '\[WARN\] device PawnIO finto assente') 'device PawnIO assente avvisa senza bloccare'
+        Assert-True ($warnOutput -match 'Verifica post-installazione completata: OK') 'warning PawnIO non rende fallita la verifica'
+
+        $script:verifyTestMode = 'pawnio-fail'
+        $pawnIoFailure = $false
+        try { [void](Invoke-PostInstallVerification -DataDirectory $directory -InstallDirectory (Join-Path $directory 'ProgramFiles') -PanelIp '192.168.1.221' -QuietSuccess) } catch { $pawnIoFailure = ($_.Exception.Message -match 'ACL PawnIO non conforme') }
+        Assert-True $pawnIoFailure 'ACL PawnIO errata fallisce con messaggio azionabile'
+        $script:verifyTestMode = 'ok'
     }
     finally {
         Remove-Item -LiteralPath $directory -Recurse -Force
