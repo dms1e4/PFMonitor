@@ -2,14 +2,15 @@
 
 Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU %, temperatura GPU) mostrate in un widget HomeCanvas sul Raspberry Pi. Il progetto è un monorepo privato; il piano di riferimento è [`PIANO_PC_STATS.md`](PIANO_PC_STATS.md).
 
-## Stato: Fase 2 — Core di campionamento
+## Stato: Fase 3 — servizio Windows e API HTTPS (issue #20)
 
 - **Contratto API** (schema 1, endpoint `GET /v1/health` e `GET /v1/stats`, codici `issues`, casi `null`, TLS e autenticazione): [`docs/api.md`](docs/api.md).
-- **Core** (`net10.0`, testabile su Linux): modelli e parser/serializzatore del contratto JSON e logica pura di campionamento in `host/HomeCanvasPcStats.Core/` (delta CPU con baseline, parsing/aggregazione PDH per LUID, selezione sensori, cache breve, serializzazione letture e isolamento errori).
-- **Host Windows** (`net10.0-windows`): provider Windows in `host/HomeCanvasPcStats/` per `GetSystemTimes`, DXGI, LibreHardwareMonitorLib (versione esatta `0.9.6`) e fallback PDH `GPU Engine` (`System.Diagnostics.PerformanceCounter` `10.0.16`); servizio HTTPS, CLI e installer nella Fase 3.
+- **Core** (`net10.0`, testabile su Linux): modelli e parser/serializzatore del contratto JSON, logica pura di campionamento e hosting (configurazione, token hash, routing/auth, parser HTTP) in `host/HomeCanvasPcStats.Core/`.
+- **Host Windows** (`net10.0-windows`): servizio Windows senza GUI, listener HTTPS/1.1 minimale su `SslStream` (TLS 1.2/1.3, nessun listener HTTP), soli `GET /v1/health` e `GET /v1/stats`, token bearer opzionale con hash salato e rotazione atomica, CLI `--once`, `--version`, `--rotate-token`. Provider Windows per `GetSystemTimes`, DXGI, LibreHardwareMonitorLib (`0.9.6`) e fallback PDH `GPU Engine` (`System.Diagnostics.PerformanceCounter` `10.0.16`).
+- **Installer di base** (`host/install.ps1`, `host/uninstall.ps1`, `host/build.ps1`): servizio con account virtuale `NT SERVICE\HomeCanvasPcStats`, ACL minime in `%ProgramData%\HomeCanvasPcStats\`, firewall TCP/porta/programma/profilo Private/IP esatto del pannello, pubblicazione self-contained single-file `win-x64` con Workstation GC e ReadyToRun. Generazione guidata di CA/certificato, export della CA pubblica, `-Verify`, `tools/install-panel-ca.sh` e guida passo-passo restano nelle issue #23/#25.
 - **Limite CPU oltre 64 processori:** `GetSystemTimes` copre solo il processor group chiamante; l'host rileva più processor group attivi e restituisce `cpu.usage: null` con `cpu_usage_unavailable` invece di una percentuale parziale.
 - **Temperatura CPU:** resta letta via LHM; con l'ACL predefinita di PawnIO e privilegi minimi produce `cpu.temp: null` e `cpu_temp_unavailable` fino alla issue #22. I valori reali dipendono da hardware e driver e vanno verificati sul target.
-- **Widget** `dms1e4_pc_stats`: scheletro in `widgets/dms1e4_pc_stats/` con parser del contratto e tile minimale; UI completa, cache e stati di errore nella Fase 4.
+- **Widget** `dms1e4_pc_stats`: scheletro in `widgets/dms1e4_pc_stats/` con parser del contratto e tile minimale; UI completa, cache e stati di errore nella Fase 4 (#21/#24).
 - **Fake host HTTPS**: `tools/fake_host.py` (solo libreria standard Python) per sviluppo e test del contratto e del widget.
 - **Libreria HomeCanvas**: `tools/`, `templates/`, `app-ref`, `.flutter-version` derivati da [HomeCanvas-Widgets](https://github.com/vwillcox/HomeCanvas-Widgets) e fissati a versioni esatte.
 
@@ -26,11 +27,16 @@ Gate superato con la riserva tracciata nella issue #22: TLS, firewall e metriche
 
 ```text
 host/
-  HomeCanvasPcStats.Core/       # net10.0: contratto JSON schema 1 e campionamento puro
-  HomeCanvasPcStats/            # net10.0-windows: provider Windows LHM/DXGI/PDH + scheletro host
+  HomeCanvasPcStats.Core/       # net10.0: contratto JSON, campionamento puro, config/token/API
+  HomeCanvasPcStats/            # net10.0-windows: provider Windows, servizio, HTTPS, CLI
   HomeCanvasPcStats.Tests/      # test Core (net10.0, girano anche su Linux)
-  HomeCanvasPcStats.Host.Tests/ # test host (net10.0-windows)
+  HomeCanvasPcStats.Host.Tests/ # test host Windows (TLS, API, certificato, CLI)
   HomeCanvasPcStats.slnx
+  InstallerCommon.ps1           # funzioni PowerShell testabili (ACL, firewall, token)
+  install.ps1                   # servizio, certificato, firewall, token
+  uninstall.ps1                 # rimozione servizio e regola propria
+  build.ps1                     # publish self-contained single-file win-x64
+  tests/                        # test delle funzioni PowerShell
 widgets/dms1e4_pc_stats/        # add-on HomeCanvas (scheletro + parser + test)
 tools/                          # catalogue.py e strumenti della libreria + fake_host.py
 templates/                      # template add-on (dart, json)
@@ -40,6 +46,15 @@ docs/fase-0-report.md           # evidenze Fase 0
 app-ref                         # commit HomeCanvas usato per widget e test
 .flutter-version                # versione Flutter fissata
 ```
+
+## Dati e sicurezza dell'host
+
+- Directory dati: `%ProgramData%\HomeCanvasPcStats\` con ACL protetta (amministratori/SYSTEM controllo completo, `NT SERVICE\HomeCanvasPcStats` sola lettura). Contiene `config.json`, `server.crt`, `server.key`, l'eventuale `token.json` (solo sale e hash salato, mai il token in chiaro) e la sottocartella `bundle` scrivibile dal solo servizio per l'estrazione single-file.
+- `config.json`: `listenAddress` (IPv4 privato esatto), `port` (default `8765`), `tokenRequired` booleano. Se `tokenRequired` è `true`, la mancanza o il danneggiamento di `token.json` fanno fallire l'avvio o rispondere `500` (fail-closed), mai disabilitare l'autenticazione.
+- Il listener accetta solo TLS 1.2/1.3, una richiesta per connessione (`Connection: close`), header entro 8 KiB e al massimo 16 connessioni; non esiste alcun listener o fallback HTTP. Il certificato server deve essere PEM con chiave privata, SAN `IP:<IP ascolto>`, EKU `serverAuth` e chiave RSA ≥2048 o ECDSA ≥256; viene validato all'avvio.
+- Il token è opzionale (difesa aggiuntiva): 32 byte casuali base64url, hash `SHA-256(salt || token)` con confronto a tempo costante. `--rotate-token` richiede privilegi amministrativi, aggiorna `token.json` atomicamente e mostra il nuovo token una sola volta; il servizio lo rilegge a ogni richiesta, quindi il token precedente smette subito di funzionare senza riavvio. Se il token non è configurato, `--rotate-token` non lo abilita: usare `install.ps1 -GenerateToken`.
+- `install.ps1` richiede elevazione, un certificato server PEM fornito (`-CertificatePath`/`-PrivateKeyPath`, obbligatori al primo install), `-PanelIp` e, se il PC ha più indirizzi privati attivi, `-ListenAddress`; la rete deve essere impostata come Privata. Non scarica né installa PawnIO e non modifica l'ACL del device. Senza `-GenerateToken` il token esistente viene conservato; con `-GenerateToken` viene sostituito e mostrato una sola volta. Non crea file di riepilogo con segreti.
+- `uninstall.ps1` rimuove solo il servizio e la regola firewall `HomeCanvasPcStats HTTPS`; senza `-RemoveData` lascia i dati in `%ProgramData%`. Non tocca PawnIO né regole o servizi estranei.
 
 ## Verifiche locali
 
@@ -56,9 +71,36 @@ dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Relea
 dotnet build host/HomeCanvasPcStats/HomeCanvasPcStats.csproj -c Release
 dotnet test host/HomeCanvasPcStats.Host.Tests/HomeCanvasPcStats.Host.Tests.csproj -c Release
 
+# Installer: funzioni PowerShell e pubblicazione single-file (Windows PowerShell)
+powershell -NoProfile -ExecutionPolicy Bypass -File host/tests/installer-scripts.tests.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File host/build.ps1
+
 # Widget dentro HomeCanvas (stesse operazioni della CI)
 bash tools/try.sh
 ```
+
+### Uso base dell'host (issue #20)
+
+```powershell
+# Eseguire prima la pubblicazione (produce host\artifacts\publish\win-x64\HomeCanvasPcStats.exe)
+powershell -NoProfile -ExecutionPolicy Bypass -File host\build.ps1
+
+# CLI senza privilegi amministrativi
+.\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe --version
+.\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe --once
+
+# Installazione base da PowerShell amministratore (il certificato server deve avere SAN IP del PC)
+.\host\install.ps1 -PanelIp 192.168.1.221 -ListenAddress 192.168.1.213 `
+  -CertificatePath .\server.crt -PrivateKeyPath .\server.key -GenerateToken
+
+# Rotazione token da PowerShell amministratore (stampa il nuovo token una sola volta)
+& 'C:\Program Files\HomeCanvasPcStats\HomeCanvasPcStats.exe' --rotate-token
+
+# Rimozione (senza -RemoveData conserva i dati in ProgramData)
+.\host\uninstall.ps1
+```
+
+La generazione della CA locale, l'esportazione del solo certificato pubblico, `tools/install-panel-ca.sh`, il riepilogo guidato con comandi `scp`/`ssh` e il controllo `-Verify` sono previsti dalla issue #23. La modifica dell'ACL PawnIO per la temperatura CPU resta nella issue #22 e richiede conferma esplicita prima di essere eseguita.
 
 ### Fake host HTTPS
 
@@ -78,6 +120,6 @@ Dettagli e scenari in [`docs/api.md`](docs/api.md#7-fake-host-https-toolsfake_ho
 ## Sicurezza
 
 - Solo HTTPS con verifica TLS standard; niente fallback HTTP, nessun bypass dei certificati, nessun redirect seguito.
-- Il token del widget è opzionale, non va mai inserito in URL, log, screenshot o repository; HomeCanvas lo salva in chiaro nella propria configurazione.
-- Nessuna chiave privata o certificato privato va committato: i certificati generati dal fake host sono temporanei e locali.
+- Il token del widget è opzionale, non va mai inserito in URL, log, screenshot o repository; HomeCanvas lo salva in chiaro nella propria configurazione. Non committare chiavi private, `token.json` o certificati privati.
+- `--rotate-token` e l'installer non scrivono il token in file di riepilogo o log; gli errori del servizio sono generici e non includono header, token o chiavi.
 - Il repository resta privato durante l'implementazione; nessuna release pubblica e nessuna PR al catalogo HomeCanvas senza approvazione esplicita dell'utente.
