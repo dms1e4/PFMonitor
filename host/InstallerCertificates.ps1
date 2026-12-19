@@ -435,13 +435,27 @@ namespace HomeCanvasPcStats.Installer
             RSAParameters parameters = new RSAParameters();
             parameters.Modulus = ReadDerInteger(sequence, ref inner);
             parameters.Exponent = ReadDerInteger(sequence, ref inner);
-            parameters.D = ReadDerInteger(sequence, ref inner);
-            parameters.P = ReadDerInteger(sequence, ref inner);
-            parameters.Q = ReadDerInteger(sequence, ref inner);
-            parameters.DP = ReadDerInteger(sequence, ref inner);
-            parameters.DQ = ReadDerInteger(sequence, ref inner);
-            parameters.InverseQ = ReadDerInteger(sequence, ref inner);
+            int modulusLength = parameters.Modulus.Length;
+            if (modulusLength < 128 || (modulusLength % 2) != 0)
+                throw new CryptographicException("Lunghezza modulo RSA non valida.");
+            int halfLength = modulusLength / 2;
+            parameters.D = PadLeft(ReadDerInteger(sequence, ref inner), modulusLength);
+            parameters.P = PadLeft(ReadDerInteger(sequence, ref inner), halfLength);
+            parameters.Q = PadLeft(ReadDerInteger(sequence, ref inner), halfLength);
+            parameters.DP = PadLeft(ReadDerInteger(sequence, ref inner), halfLength);
+            parameters.DQ = PadLeft(ReadDerInteger(sequence, ref inner), halfLength);
+            parameters.InverseQ = PadLeft(ReadDerInteger(sequence, ref inner), halfLength);
             return parameters;
+        }
+
+        private static byte[] PadLeft(byte[] value, int length)
+        {
+            if (value.Length > length)
+                throw new CryptographicException("Componente RSA piu' lunga del previsto.");
+            if (value.Length == length) return value;
+            byte[] padded = new byte[length];
+            Buffer.BlockCopy(value, 0, padded, length - value.Length, value.Length);
+            return padded;
         }
 
         private static byte[] ReadDerInteger(byte[] data, ref int offset)
@@ -984,6 +998,42 @@ function Resolve-CertificatePlan {
         CaSha256 = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($caCertPem)
         ServerSha256 = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($serverCertPem)
     }
+}
+
+function New-InstallMetadataJson {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$ListenAddress,
+        [Parameter(Mandatory = $true)][ValidateRange(1, 65535)][int]$Port,
+        [Parameter(Mandatory = $true)][string]$PanelIp,
+        [Parameter(Mandatory = $true)][string]$PanelUser,
+        [Parameter(Mandatory = $true)][bool]$ManagedCa,
+        [AllowEmptyString()][string]$CaExportPath = '',
+        $CertificatePlan = $null
+    )
+
+    $formatExpiry = {
+        param($Value)
+        if ($null -eq $Value) { return '' }
+        return ([DateTimeOffset]$Value).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+    }
+    $caExpires = ''
+    $serverExpires = ''
+    if ($null -ne $CertificatePlan) {
+        $caExpires = & $formatExpiry $CertificatePlan.CaNotAfter
+        $serverExpires = & $formatExpiry $CertificatePlan.ServerNotAfter
+    }
+    $metadata = [ordered]@{
+        listenAddress = $ListenAddress
+        port = $Port
+        panelIp = $PanelIp
+        panelUser = $PanelUser
+        managedCa = $ManagedCa
+        caExportPath = $CaExportPath
+        caExpiresUtc = $caExpires
+        serverExpiresUtc = $serverExpires
+    }
+    return ($metadata | ConvertTo-Json -Compress)
 }
 
 function Export-CaCertificate {

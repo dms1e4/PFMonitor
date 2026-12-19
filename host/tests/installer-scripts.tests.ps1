@@ -386,6 +386,27 @@ Run-Test 'Scadenze automatiche di certificato server e CA' {
     }
 }
 
+Run-Test 'Metadati installazione stabili tra creazione e reinstallazione' {
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('pfmonitor-metadata-test-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    try {
+        $now = [DateTimeOffset]::Parse('2026-12-19T12:00:00.1234567Z')
+        $planCreated = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213' -Now $now
+        $exportPath = Join-Path $directory 'ca.crt'
+        $metaCreated = New-InstallMetadataJson -ListenAddress '192.168.1.213' -Port 8765 -PanelIp '192.168.1.221' -PanelUser 'semos' -ManagedCa $true -CaExportPath $exportPath -CertificatePlan $planCreated
+        [void](Save-ManagedCertificatePlan -Plan $planCreated -DataDirectory $directory -ServiceSid $null)
+        $planKept = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213' -Now $now
+        Assert-Equal 'kept' $planKept.Action 'secondo piano kept'
+        $metaKept = New-InstallMetadataJson -ListenAddress '192.168.1.213' -Port 8765 -PanelIp '192.168.1.221' -PanelUser 'semos' -ManagedCa $true -CaExportPath $exportPath -CertificatePlan $planKept
+        Assert-Equal $metaCreated $metaKept 'metadati identici byte per byte tra creazione e reinstallazione'
+        Assert-True ($metaCreated -match '"caExpiresUtc":"2036-12-16T12:00:00Z"') 'scadenza CA normalizzata al secondo'
+        Assert-True ($metaCreated -notmatch 'PRIVATE KEY|token"') 'metadati senza segreti'
+    }
+    finally {
+        Remove-Item -LiteralPath $directory -Recurse -Force
+    }
+}
+
 Run-Test 'Riepilogo finale minimo, comandi Pi e nessun token' {
     $lines = Get-InstallSummaryLines `
         -ListenAddress '192.168.1.213' `

@@ -310,17 +310,15 @@ $tokenRequiredJson = if ($tokenRequired) { 'true' } else { 'false' }
 $configJson = '{"listenAddress":"' + $ListenAddress + '","port":' + [string]$Port + ',"tokenRequired":' + $tokenRequiredJson + '}'
 Write-RestrictedUtf8FileAtomic -Path $configDest -Content $configJson -ServiceSid $serviceSid
 
-$metadata = [ordered]@{
-    listenAddress = $ListenAddress
-    port = $Port
-    panelIp = $PanelIp
-    panelUser = $PanelUser
-    managedCa = $managedCa
-    caExportPath = $caExportPath
-    caExpiresUtc = if ($null -ne $certificatePlan) { $certificatePlan.CaNotAfter.ToUniversalTime().ToString('o') } else { '' }
-    serverExpiresUtc = if ($null -ne $certificatePlan) { $certificatePlan.ServerNotAfter.ToUniversalTime().ToString('o') } else { '' }
-}
-Write-RestrictedUtf8FileAtomic -Path $metadataDest -Content ($metadata | ConvertTo-Json -Compress) -ServiceSid $serviceSid
+$metadataJson = New-InstallMetadataJson `
+    -ListenAddress $ListenAddress `
+    -Port $Port `
+    -PanelIp $PanelIp `
+    -PanelUser $PanelUser `
+    -ManagedCa $managedCa `
+    -CaExportPath $caExportPath `
+    -CertificatePlan $certificatePlan
+Write-RestrictedUtf8FileAtomic -Path $metadataDest -Content $metadataJson -ServiceSid $serviceSid
 
 $existingService = Get-ServiceInfo -Name $script:ServiceName
 if ($null -eq $existingService) {
