@@ -2,12 +2,13 @@
 
 Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU %, temperatura GPU) mostrate in un widget HomeCanvas sul Raspberry Pi. Il progetto è un monorepo privato; il piano di riferimento è [`PIANO_PC_STATS.md`](PIANO_PC_STATS.md).
 
-## Stato: Fase 3 — servizio Windows e API HTTPS (issue #20)
+## Stato: Fase 3 — base host completata (#20); prossime #21, #22, #23
 
+- **Esito #20 (19/12/2026):** servizio, API HTTPS, token, installer/uninstaller e firewall verificati sul PC e sul Pi reali; evidenze sanificate in [`docs/fase-3-report.md`](docs/fase-3-report.md). Il budget risorse è stato rivisto con approvazione esplicita dell'utente: working set ≤ 80 MB, private bytes ≤ 25 MB, CPU media < 0,5% al polling ogni 2 s e ≈ 0 a riposo. Lo stato di test sul PC è stato ripulito.
 - **Contratto API** (schema 1, endpoint `GET /v1/health` e `GET /v1/stats`, codici `issues`, casi `null`, TLS e autenticazione): [`docs/api.md`](docs/api.md).
 - **Core** (`net10.0`, testabile su Linux): modelli e parser/serializzatore del contratto JSON, logica pura di campionamento e hosting (configurazione, token hash, routing/auth, parser HTTP) in `host/HomeCanvasPcStats.Core/`.
 - **Host Windows** (`net10.0-windows`): servizio Windows senza GUI, listener HTTPS/1.1 minimale su `SslStream` (TLS 1.2/1.3, nessun listener HTTP), soli `GET /v1/health` e `GET /v1/stats`, token bearer opzionale con hash salato e rotazione atomica, CLI `--once`, `--version`, `--rotate-token`. Provider Windows per `GetSystemTimes`, DXGI, LibreHardwareMonitorLib (`0.9.6`) e fallback PDH `GPU Engine` (`System.Diagnostics.PerformanceCounter` `10.0.16`).
-- **Installer di base** (`host/install.ps1`, `host/uninstall.ps1`, `host/build.ps1`): servizio con account virtuale `NT SERVICE\HomeCanvasPcStats`, ACL minime in `%ProgramData%\HomeCanvasPcStats\`, firewall TCP/porta/programma/profilo Private/IP esatto del pannello, pubblicazione self-contained single-file `win-x64` con Workstation GC e ReadyToRun. Generazione guidata di CA/certificato, export della CA pubblica, `-Verify`, `tools/install-panel-ca.sh` e guida passo-passo restano nelle issue #23/#25.
+- **Installer di base** (`host/install.ps1`, `host/uninstall.ps1`, `host/build.ps1`): servizio con account virtuale `NT SERVICE\HomeCanvasPcStats`, ACL minime in `%ProgramData%\HomeCanvasPcStats\`, firewall TCP/porta/programma/profilo Private/IP esatto del pannello, pubblicazione self-contained single-file `win-x64` con Workstation GC e ReadyToRun. La generazione guidata di CA/certificato, l'export della CA pubblica, `-Verify`, `tools/install-panel-ca.sh` e la guida passo-passo restano nelle issue #23/#25.
 - **Limite CPU oltre 64 processori:** `GetSystemTimes` copre solo il processor group chiamante; l'host rileva più processor group attivi e restituisce `cpu.usage: null` con `cpu_usage_unavailable` invece di una percentuale parziale.
 - **Temperatura CPU:** resta letta via LHM; con l'ACL predefinita di PawnIO e privilegi minimi produce `cpu.temp: null` e `cpu_temp_unavailable` fino alla issue #22. I valori reali dipendono da hardware e driver e vanno verificati sul target.
 - **Widget** `dms1e4_pc_stats`: scheletro in `widgets/dms1e4_pc_stats/` con parser del contratto e tile minimale; UI completa, cache e stati di errore nella Fase 4 (#21/#24).
@@ -22,6 +23,10 @@ Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU
 ### Esito Fase 0 (18/12/2026)
 
 Gate superato con la riserva tracciata nella issue #22: TLS, firewall e metriche GPU/CPU usage verificate su PC e Pi reali; la temperatura CPU resta `null` con `cpu_temp_unavailable` finché non sarà implementata l'ACL del device PawnIO ristretta all'account del servizio. Evidenze in [`docs/fase-0-report.md`](docs/fase-0-report.md).
+
+### Esito Fase 3 — base host (19/12/2026, #20)
+
+Verificati su PC e Pi reali: account virtuale non amministratore `NT SERVICE\HomeCanvasPcStats`, ACL minime, firewall ristretto con blocco di un secondo host LAN (telefono in timeout), TLS 1.2/1.3 con rifiuto di CA sconosciuta e SAN errato, API `401/200/404/405`, rotazione token immediata senza riavvio, assenza di token in file/log/Event Log, reinstall e uninstall idempotenti e selettivi. PawnIO e HVCI non sono stati modificati. Risorse del servizio: working set 61,85 MB a riposo e 65,90 MB in polling, private bytes 17,47–19,39 MB, CPU 0,191% della capacità totale in polling e 0% a riposo (budget rivisto approvato dall'utente). Dettagli ed evidenze in [`docs/fase-3-report.md`](docs/fase-3-report.md).
 
 ## Struttura
 
@@ -42,6 +47,7 @@ tools/                          # catalogue.py e strumenti della libreria + fake
 templates/                      # template add-on (dart, json)
 docs/api.md                     # contratto API
 docs/fase-0-report.md           # evidenze Fase 0
+docs/fase-3-report.md           # evidenze verifica reale Fase 3 (#20)
 .github/workflows/check.yml     # CI: safety/tools, widget, Core, host, publish indice
 app-ref                         # commit HomeCanvas usato per widget e test
 .flutter-version                # versione Flutter fissata
@@ -100,7 +106,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File host\build.ps1
 .\host\uninstall.ps1
 ```
 
-La generazione della CA locale, l'esportazione del solo certificato pubblico, `tools/install-panel-ca.sh`, il riepilogo guidato con comandi `scp`/`ssh` e il controllo `-Verify` sono previsti dalla issue #23. La modifica dell'ACL PawnIO per la temperatura CPU resta nella issue #22 e richiede conferma esplicita prima di essere eseguita.
+La generazione della CA locale, l'esportazione del solo certificato pubblico, `tools/install-panel-ca.sh`, il riepilogo guidato con comandi `scp`/`ssh` e il controllo `-Verify` sono previsti dalla issue #23. La modifica dell'ACL PawnIO per la temperatura CPU resta nella issue #22 e richiede conferma esplicita prima di essere eseguita. La verifica reale della base #20 e la pulizia dello stato di test sono documentate in [`docs/fase-3-report.md`](docs/fase-3-report.md).
 
 ### Fake host HTTPS
 
