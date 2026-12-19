@@ -41,6 +41,7 @@ Risposta `200 OK`, `Content-Type: application/json; charset=utf-8`:
 
 - Nessun hostname, nessun dato hardware, nessuna informazione di rete o di configurazione.
 - È pensato per verificare raggiungibilità, TLS e autenticazione senza campionare i sensori.
+- Il widget lo usa per il controllo manuale “Verifica connessione” negli stati di errore con indirizzo valido (#24): parte solo al tocco dell’utente, non in `build`, non parte da tile nascosto e non altera polling/cache. Il controllo lato host resta `install.ps1 -Verify` (#23).
 - Errori: `401` se il token è richiesto e manca/errato; `404` per altri percorsi; `405` per metodi diversi da `GET`.
 
 ## 4. `GET /v1/stats` — schema 1
