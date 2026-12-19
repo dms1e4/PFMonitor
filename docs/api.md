@@ -10,6 +10,7 @@ Contratto condiviso tra l'host Windows (`host/`) e il widget HomeCanvas `dms1e4_
 - Timeout del client: connessione 2 s, risposta 4 s. I redirect non vengono seguiti (`followRedirects: false`): una risposta 3xx è un errore di risposta inattesa.
 - Percorsi fissi, nessuna query string, nessuna credenziale nell'URL. Il client interroga solo `/v1/health` e `/v1/stats`.
 - Il servizio non espone controllo remoto, cronologia, telemetria o cloud. Non esistono altri endpoint.
+- **Implementazione host (Fase 3, #20):** listener HTTPS/1.1 minimale su `TcpListener` + `SslStream`, solo IPv4 privato configurato e TLS 1.2/1.3; una richiesta per connessione con `Connection: close`, header entro 8 KiB, `Content-Length` assente o `0`, nessun `Transfer-Encoding`. Il certificato server PEM deve avere SAN `IP:<IP ascolto>`, EKU `serverAuth` e chiave RSA ≥2048 o ECDSA ≥256. La configurazione in `%ProgramData%\HomeCanvasPcStats\config.json` contiene `listenAddress`, `port` e `tokenRequired`; se `tokenRequired` è `true` la mancanza o il danneggiamento di `token.json` producono errore all'avvio o `500`, mai disabilitazione dell'autenticazione. Verifica reale sul target ed evidenze sanificate in `docs/fase-3-report.md`.
 
 ## 2. Autenticazione
 
@@ -22,6 +23,7 @@ Contratto condiviso tra l'host Windows (`host/`) e il widget HomeCanvas `dms1e4_
 
   Senza header, con schema diverso o con token errato l'host risponde `401 Unauthorized` (con `WWW-Authenticate: Bearer`). Il confronto del token è a tempo costante lato host.
 - Se il token non è configurato sull'host, gli endpoint non richiedono `Authorization`; il widget omette l'header quando l'opzione `token` è vuota.
+- L'host conserva solo un hash salato (`token.json`, `algorithm: "sha256-salted"`, `salt` e `hash` in base64) e rilegge il file a ogni richiesta: dopo `--rotate-token` il token precedente viene rifiutato subito, senza riavviare il servizio. Il nuovo token è mostrato una sola volta dalla CLI.
 - Il token non va mai inserito in URL, query string, log, messaggi di errore, screenshot o repository. HomeCanvas lo maschera nell'editor ma lo salva in chiaro nella propria configurazione.
 
 ## 3. `GET /v1/health`

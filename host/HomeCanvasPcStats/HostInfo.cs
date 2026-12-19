@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace HomeCanvasPcStats;
 
-/// <summary>Identità e versione dell'host. Il servizio, l'API e l'installer arrivano nella Fase 3.</summary>
+/// <summary>Identità e versione dell'host Windows.</summary>
 public static class HostInfo
 {
     public const string Product = "HomeCanvasPcStats";

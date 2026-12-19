@@ -3,6 +3,7 @@
 **Revisione:** 17/12/2026 — revisione delle obiezioni  
 **Aggiornamento 18/12/2026:** Fase 0 completata con esito **GO con riserva** tracciata nella issue #22: la temperatura CPU non è leggibile con i privilegi minimi usando l'ACL predefinita del device PawnIO; l'utente ha deciso di lasciarla temporaneamente `null` e di implementarla successivamente tramite ACL del device ristretta al solo account del servizio (opzione B). Evidenze in `docs/fase-0-report.md`.
 **Aggiornamento 19/12/2026:** definiti il percorso utente multi-dispositivo, il setup guidato e l'ordine delle issue con le relative dipendenze. Le issue attive sono numerate in ordine crescente da #20 a #29 secondo l'ordine di esecuzione; le precedenti issue attive (#4, #5, #6, #7, #9, #12, #15, #16, #17, #18) sono chiuse come sostituite e rimandano alle nuove. La verifica dell'installazione dalla libreria di terze parti è rinviata a #29 dopo approvazione esplicita e pubblicazione, perché il repository resta privato fino ad allora e HomeCanvas legge `raw.githubusercontent.com` senza autenticazione.
+**Aggiornamento 19/12/2026 (Fase 3, #20):** base di servizio Windows, API HTTPS, token, installer/uninstaller e firewall completata e verificata sul PC e sul Pi reali; evidenze sanificate in `docs/fase-3-report.md`. Il budget risorse è stato **rivisto con approvazione esplicita dell'utente** (working set ≤ 80 MB, private bytes ≤ 25 MB, CPU media < 0,5% al polling ogni 2 s e ≈ 0 a riposo). #20 è chiusa; restano aperte #21–#29, con #22 (temperatura CPU/ACL PawnIO) e #23 (setup guidato CA/Pi e `-Verify`) immediatamente successive.
 **Esito:** realizzabile. HTTPS con verifica TLS standard resta la scelta di sicurezza del progetto, non un requisito generale del catalogo per gli host locali. La Fase 0 deve dimostrare che il client HomeCanvas sul Pi si fida della CA installata nel trust store Linux. Niente eccezioni che accettino certificati non validi.
 
 ## 1. Decisioni di progetto
@@ -55,6 +56,7 @@ La Fase 0 si conclude con esito **GO con riserva tracciata**; evidenze sanificat
 - **Superati:** TLS con verifica standard dal client HomeCanvas/Dio reale sul Pi (CA locale di test nel trust store di sistema, rifiuto di CA sconosciuta e SAN errato, nessun listener HTTP), regola firewall ristretta a TCP/porta/profilo privato/IP esatto del Pi con blocco verificato da un secondo host LAN, lettura GPU/CPU usage e fallback PDH con account dedicato a privilegi minimi e HVCI attivo.
 - **Riserva (#22):** con l'ACL predefinita del device PawnIO (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`) la temperatura CPU non è leggibile da un account non amministratore (accesso negato, `cpu.temp: null`). Su decisione esplicita dell'utente (18/12/2026), la metrica resta un requisito e verrà implementata con l'opzione B: ACL del device PawnIO ristretta al solo SID dell'account dedicato del servizio, senza elevare il servizio e senza `LocalSystem`. Fino alla chiusura della issue #22 il servizio espone `cpu.temp: null` con `issues` contenente `cpu_temp_unavailable` e il widget mostra "n/d". La issue #22 va chiusa prima della validazione end-to-end della Fase 5; fino ad allora il gate non blocca le Fasi 1–4.
 - **Budget risorse (probe temporaneo):** CPU a riposo ≈ 0% e media allo 0,16% della capacità totale con polling ogni 2 s (sotto il budget <0,5%); working set 77–84 MB, oltre l'obiettivo ≤40 MB. Il probe non è il servizio definitivo: il budget di memoria va verificato e ottimizzato in Fase 3 (o rivisto esplicitamente).
+- **Revisione budget (19/12/2026, Fase 3 #20):** misure sul servizio definitivo: working set 61,85 MB medi a riposo e 65,90 MB medi in polling, private bytes 17,47–19,39 MB, CPU 0,000% a riposo e 0,191% della capacità totale in polling. Su decisione esplicita dell'utente il budget è rivisto in: working set ≤ 80 MB, private bytes ≤ 25 MB, CPU media < 0,5% al polling ogni 2 s e ≈ 0 a riposo. Evidenze in `docs/fase-3-report.md`.
 
 ## 3. Architettura e protocollo
 
@@ -176,7 +178,7 @@ Fonte:
 - Test installer e setup guidato (#23): generazione/esportazione di CA e certificato server con SAN, idempotenza, contenuto minimo del riepilogo finale, assenza di token in file/log e verifica post-installazione; test manuale di `tools/install-panel-ca.sh` sul Pi con evidenze sanificate.
 - Verificare che un host LAN diverso dal Pi non raggiunga l’API; verificare che una CA sconosciuta o un certificato con SAN errato venga rifiutato. Verificare separatamente il comportamento con token abilitato e senza token.
 - Confrontare le letture con Task Manager e HWiNFO; documentare che i risultati dipendono da hardware e driver.
-- Misurare working set, CPU, traffico, tempi a freddo e comportamento a riposo. Obiettivo: massimo 40 MB e media CPU sotto 0,5% al polling a 2 s, circa zero CPU senza richieste. Sono obiettivi da misurare, non promesse.
+- Misurare working set, CPU, traffico, tempi a freddo e comportamento a riposo. Obiettivo rivisto e approvato dall'utente il 19/12/2026 (Fase 3, #20): working set ≤ 80 MB, private bytes ≤ 25 MB, media CPU sotto 0,5% della capacità totale al polling a 2 s, circa zero CPU senza richieste. Sono obiettivi misurati sul servizio reale in `docs/fase-3-report.md`, non promesse.
 
 ### Widget e integrazione
 
@@ -223,14 +225,14 @@ LICENSE
 
 ### Ordine di esecuzione e dipendenze tra issue
 
-Le issue attive sono numerate in ordine crescente (#20–#29) secondo l’ordine di esecuzione consigliato: l’ordine della tabella coincide con la numerazione. Una issue si considera avviabile solo quando tutte le sue dipendenze bloccanti sono chiuse; #20/#21 e #22/#23/#24 possono procedere in parallelo dove indicato, e #29 richiede approvazione esplicita dell’utente.
+Le issue sono numerate in ordine crescente (#20–#29) secondo l’ordine di esecuzione consigliato: l’ordine della tabella coincide con la numerazione. #20 è chiusa il 19/12/2026 (`docs/fase-3-report.md`); restano attive #21–#29. Una issue si considera avviabile solo quando tutte le sue dipendenze bloccanti sono chiuse; #21, #22 e #23 possono procedere in parallelo, #24 dopo #21, e #29 richiede approvazione esplicita dell’utente.
 
 | Ordine | Issue | Attività | Dipendenze bloccanti | Note |
 |---:|---|---|---|---|
-| 1 | #20 | Fase 3: servizio Windows, TLS, installer/uninstaller e firewall di base | #1, #3 (chiuse) | avviabile ora; può procedere in parallelo a #21 |
-| 2 | #21 | Fase 4: widget completo, cache e stati di errore | #1, #2 (chiuse) | avviabile ora; può procedere in parallelo a #20 |
-| 3 | #22 | Fase 3: temperatura CPU con ACL PawnIO ristretta al service account | #20 (e #3 chiusa); conferma esplicita dell’utente sulla modifica ACL | dopo #20; in parallelo a #23 e #24 |
-| 4 | #23 | Fase 3: setup guidato host/CA, script Pi e verifica post-installazione | #20 | dopo #20; in parallelo a #22 e #24 |
+| 1 | #20 (chiusa) | Fase 3: servizio Windows, TLS, installer/uninstaller e firewall di base | #1, #3 (chiuse) | completata e verificata il 19/12/2026; evidenze in `docs/fase-3-report.md` |
+| 2 | #21 | Fase 4: widget completo, cache e stati di errore | #1, #2 (chiuse) | avviabile ora |
+| 3 | #22 | Fase 3: temperatura CPU con ACL PawnIO ristretta al service account | #20 (chiusa), #3 (chiusa); conferma esplicita dell’utente sulla modifica ACL | dopo #20; in parallelo a #21/#23/#24 |
+| 4 | #23 | Fase 3: setup guidato host/CA, script Pi e verifica post-installazione | #20 (chiusa) | dopo #20; in parallelo a #21/#22/#24 |
 | 5 | #24 | Fase 4: onboarding, messaggi azionabili e variante Custom widget single-file | #21 | dopo #21; in parallelo a #22 e #23 |
 | 6 | #25 | Fase 5: guida utente passo-passo multi-dispositivo | #23, #24 | prima della validazione |
 | 7 | #26 | Fase 5: validazione end-to-end su Pi e rete reale; prova Custom widget e percorso utente da zero; libreria di terze parti rinviata a #29 | #20, #21, #22, #23, #24, #25 | chiude la Fase 5 e sblocca #27 |
@@ -247,7 +249,7 @@ La release include sorgenti, ZIP dell’host, versione, SHA-256, avvisi LHM e do
 | 0 | Sensori, account minimo, TLS e firewall su PC/Pi reali. Se la temperatura CPU fallisce con privilegi minimi, fermarsi e chiedere all'utente. Esito 18/12/2026: GO con riserva #22 (CPU temp tramite ACL PawnIO dedicata, da implementare) | 2–4 h |
 | 1 | Contratto API, fake host HTTPS, scheletro widget e test parser | 3–5 h |
 | 2 | Core host, campionamento, GPU/PDH e test | 1–2 giorni |
-| 3 | Servizio, certificati, installer/uninstaller e firewall (#20); setup guidato host/CA e script Pi (#23); ACL PawnIO per temperatura CPU (#22) | 1 giorno base + follow-up #23/#22 |
+| 3 | Servizio, certificati, installer/uninstaller e firewall (#20, completata il 19/12/2026); setup guidato host/CA e script Pi (#23); ACL PawnIO per temperatura CPU (#22) | 1 giorno base + follow-up #23/#22 |
 | 4 | UI, cache, stati di errore, onboarding e compatibilità Custom widget (#21, #24); test HomeCanvas, screenshot e controlli catalogo | 0,5–1 giorno + follow-up #24 |
 | 5 | Guida utente passo-passo multi-dispositivo (#25), prova sul Pi, sleep/wake e durata (#26) | 2–4 h più soak, oltre alla scrittura/verifica della guida |
 | 6 | README, guida utente e pacchetto privato, verifica finale (#27); traduzione in inglese della documentazione (#28) prima di chiudere il progetto. Dopo approvazione esplicita: repository pubblico, verifica installazione dalla libreria di terze parti (#29) e PR al catalogo ufficiale | 2–4 h (+ 1–2 h traduzione) + verifica post-approvazione |

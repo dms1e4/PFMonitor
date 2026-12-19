@@ -3,8 +3,8 @@ using HomeCanvasPcStats.Core.Sampling;
 namespace HomeCanvasPcStats.Sampling;
 
 /// <summary>
-/// Composizione predefinita delle sorgenti Windows per il campionamento.
-/// Il servizio HTTPS e la CLI <c>--once</c> verranno collegati nella Fase 3.
+/// Composizione predefinita delle sorgenti Windows per il campionamento,
+/// usata da <see cref="Hosting.HostRuntime"/> e dalla CLI <c>--once</c>.
 /// </summary>
 public sealed class HostSamplingService : IDisposable
 {
