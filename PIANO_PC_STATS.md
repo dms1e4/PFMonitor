@@ -4,6 +4,7 @@
 **Aggiornamento 18/12/2026:** Fase 0 completata con esito **GO con riserva** tracciata nella issue #22: la temperatura CPU non è leggibile con i privilegi minimi usando l'ACL predefinita del device PawnIO; l'utente ha deciso di lasciarla temporaneamente `null` e di implementarla successivamente tramite ACL del device ristretta al solo account del servizio (opzione B). Evidenze in `docs/fase-0-report.md`.
 **Aggiornamento 19/12/2026:** definiti il percorso utente multi-dispositivo, il setup guidato e l'ordine delle issue con le relative dipendenze. Le issue attive sono numerate in ordine crescente da #20 a #29 secondo l'ordine di esecuzione; le precedenti issue attive (#4, #5, #6, #7, #9, #12, #15, #16, #17, #18) sono chiuse come sostituite e rimandano alle nuove. La verifica dell'installazione dalla libreria di terze parti è rinviata a #29 dopo approvazione esplicita e pubblicazione, perché il repository resta privato fino ad allora e HomeCanvas legge `raw.githubusercontent.com` senza autenticazione.
 **Aggiornamento 19/12/2026 (Fase 3, #20):** base di servizio Windows, API HTTPS, token, installer/uninstaller e firewall completata e verificata sul PC e sul Pi reali; evidenze sanificate in `docs/fase-3-report.md`. Il budget risorse è stato **rivisto con approvazione esplicita dell'utente** (working set ≤ 80 MB, private bytes ≤ 25 MB, CPU media < 0,5% al polling ogni 2 s e ≈ 0 a riposo). #20 è chiusa; restano aperte #21–#29, con #22 (temperatura CPU/ACL PawnIO) e #23 (setup guidato CA/Pi e `-Verify`) immediatamente successive.
+**Aggiornamento 19/12/2026 (Fase 4, #21):** widget HomeCanvas `dms1e4_pc_stats` completato: indirizzo HTTPS privato con porta, client HomeCanvas 2/4 s senza redirect, polling solo da visibile con fetch immediato alla riapparizione, cache LRU in memoria a 16 destinazioni con ultimo dato valido per 30 s e attenuazione dei dati vecchi con età, stati distinti senza cancellare l’ultimo dato valido, metrica assente `n/d`, layout 2×2/3×2/4×3, test fake host HTTPS e screenshot rigenerato senza token; evidenze sanificate in `docs/fase-4-report.md`. #21 è chiusa; restano aperte #22–#29 (onboarding, messaggi azionabili e variante Custom widget single-file in #24; verifica reale sul Pi in #26).
 **Esito:** realizzabile. HTTPS con verifica TLS standard resta la scelta di sicurezza del progetto, non un requisito generale del catalogo per gli host locali. La Fase 0 deve dimostrare che il client HomeCanvas sul Pi si fida della CA installata nel trust store Linux. Niente eccezioni che accettino certificati non validi.
 
 ## 1. Decisioni di progetto
@@ -225,15 +226,15 @@ LICENSE
 
 ### Ordine di esecuzione e dipendenze tra issue
 
-Le issue sono numerate in ordine crescente (#20–#29) secondo l’ordine di esecuzione consigliato: l’ordine della tabella coincide con la numerazione. #20 è chiusa il 19/12/2026 (`docs/fase-3-report.md`); restano attive #21–#29. Una issue si considera avviabile solo quando tutte le sue dipendenze bloccanti sono chiuse; #21, #22 e #23 possono procedere in parallelo, #24 dopo #21, e #29 richiede approvazione esplicita dell’utente.
+Le issue sono numerate in ordine crescente (#20–#29) secondo l’ordine di esecuzione consigliato: l’ordine della tabella coincide con la numerazione. #20 è chiusa il 19/12/2026 (`docs/fase-3-report.md`), #21 è chiusa il 19/12/2026 (`docs/fase-4-report.md`); restano attive #22–#29. Una issue si considera avviabile solo quando tutte le sue dipendenze bloccanti sono chiuse; #22 e #23 possono procedere in parallelo, #24 è avviabile dopo #21 (chiusa) e #29 richiede approvazione esplicita dell’utente.
 
 | Ordine | Issue | Attività | Dipendenze bloccanti | Note |
 |---:|---|---|---|---|
 | 1 | #20 (chiusa) | Fase 3: servizio Windows, TLS, installer/uninstaller e firewall di base | #1, #3 (chiuse) | completata e verificata il 19/12/2026; evidenze in `docs/fase-3-report.md` |
-| 2 | #21 | Fase 4: widget completo, cache e stati di errore | #1, #2 (chiuse) | avviabile ora |
+| 2 | #21 (chiusa) | Fase 4: widget completo, cache e stati di errore | #1, #2 (chiuse) | completata il 19/12/2026; evidenze in `docs/fase-4-report.md` |
 | 3 | #22 | Fase 3: temperatura CPU con ACL PawnIO ristretta al service account | #20 (chiusa), #3 (chiusa); conferma esplicita dell’utente sulla modifica ACL | dopo #20; in parallelo a #21/#23/#24 |
 | 4 | #23 | Fase 3: setup guidato host/CA, script Pi e verifica post-installazione | #20 (chiusa) | dopo #20; in parallelo a #21/#22/#24 |
-| 5 | #24 | Fase 4: onboarding, messaggi azionabili e variante Custom widget single-file | #21 | dopo #21; in parallelo a #22 e #23 |
+| 5 | #24 | Fase 4: onboarding, messaggi azionabili e variante Custom widget single-file | #21 (chiusa) | dopo #21; in parallelo a #22 e #23 |
 | 6 | #25 | Fase 5: guida utente passo-passo multi-dispositivo | #23, #24 | prima della validazione |
 | 7 | #26 | Fase 5: validazione end-to-end su Pi e rete reale; prova Custom widget e percorso utente da zero; libreria di terze parti rinviata a #29 | #20, #21, #22, #23, #24, #25 | chiude la Fase 5 e sblocca #27 |
 | 8 | #27 | Fase 6: documentazione finale e pacchetto privato | #26, #25; a valle di #20, #21, #22, #23, #24 | repository ancora privato |
