@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "repo": "dms1e4/PFMonitor",
- "commit": "0a00f7005c1746443f9c2c6793ef5e74e89dc2af",
- "generated": "2026-12-19T18:21:42Z",
+ "commit": "9d6a0278b47b9435f69a8834aacb7341811825a0",
+ "generated": "2026-12-19T18:48:09Z",
  "addons": [
   {
    "id": "dms1e4_pc_stats",
@@ -12,7 +12,7 @@
    "authorUrl": "https://github.com/dms1e4",
    "category": "Home lab",
    "glyph": "🖥️",
-   "version": "0.2.0",
+   "version": "0.3.0",
    "kind": "dart",
    "entry": "dms1e4_pc_stats.dart",
    "types": [
@@ -26,13 +26,13 @@
    "files": [
     {
      "path": "dms1e4_pc_stats.dart",
-     "sha256": "df73ebb5f7b46e52e15802450fde65e911bb98c49c7100db74a3834b2994b0f6",
-     "size": 39929
+     "sha256": "605b03597228a1041bd3431a8154d56431f74623de6b7995e3df0d89a96b3e27",
+     "size": 49452
     },
     {
      "path": "pc_stats_api.dart",
-     "sha256": "fb40d675e6d31715c6de7b91a0d18cb723c9ef96786548797414f2417ccfb049",
-     "size": 8684
+     "sha256": "175f8fe9413fcbdf1539436bf3567182b3bd736f83d32574ece6389e9137a28a",
+     "size": 10143
     }
    ]
   }
