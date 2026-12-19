@@ -2,10 +2,10 @@
 
 Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU %, temperatura GPU) mostrate in un widget HomeCanvas sul Raspberry Pi. Il progetto è un monorepo privato; il piano di riferimento è [`PIANO_PC_STATS.md`](PIANO_PC_STATS.md).
 
-## Stato: Fase 3 — base host completata (#20) e setup guidato host/CA implementato (#23); prossime #21, #22, #24
+## Stato: Fase 3 — base host (#20) e setup guidato host/CA (#23) completati; Fase 4 widget (#21) completata; prossime #22, #24
 
 - **Esito #20 (19/12/2026):** servizio, API HTTPS, token, installer/uninstaller e firewall verificati sul PC e sul Pi reali; evidenze sanificate in [`docs/fase-3-report.md`](docs/fase-3-report.md). Il budget risorse è stato rivisto con approvazione esplicita dell'utente: working set ≤ 80 MB, private bytes ≤ 25 MB, CPU media < 0,5% al polling ogni 2 s e ≈ 0 a riposo. Lo stato di test sul PC è stato ripulito.
-- **Setup guidato host/CA e verifica (#23, 19/12/2026):** `host/install.ps1` genera e gestisce in modo idempotente CA locale e certificato server con SAN `IP:<IP del PC>`, esporta solo il certificato pubblico della CA (`%ProgramData%\HomeCanvasPcStats\ca.crt` o `-ExportCaTo`), gestisce conservazione/rinnovo (`-RenewCertificate`) e rotazione (`-RotateCa`), stampa il riepilogo con URL, scadenze, comandi `scp`/`ssh` esatti per il Pi e nota DHCP/IP firewall, ed esegue la verifica post-installazione (`-Verify` o automatica) di servizio, firewall, certificati/CA e `GET /v1/health` via HTTPS con verifica TLS ancorata alla CA locale e al certificato server. `tools/install-panel-ca.sh` installa in modo idempotente il solo certificato pubblico in `/usr/local/share/ca-certificates/`, esegue `update-ca-certificates`, riavvia `homecanvas.service` utente se presente e verifica con `openssl verify`. Evidenze automatiche e stato della verifica manuale target in [`docs/fase-3-setup-report.md`](docs/fase-3-setup-report.md).
+- **Setup guidato host/CA e verifica (#23, 19/12/2026):** `host/install.ps1` genera e gestisce in modo idempotente CA locale e certificato server con SAN `IP:<IP del PC>`, esporta solo il certificato pubblico della CA (`%ProgramData%\HomeCanvasPcStats\ca.crt` o `-ExportCaTo`), gestisce conservazione/rinnovo (`-RenewCertificate`) e rotazione (`-RotateCa`), stampa il riepilogo con URL, scadenze, comandi `scp`/`ssh` esatti per il Pi e nota DHCP/IP firewall, ed esegue la verifica post-installazione (`-Verify` o automatica) di servizio, firewall, certificati/CA e `GET /v1/health` via HTTPS con verifica TLS ancorata alla CA locale e al certificato server. `tools/install-panel-ca.sh` installa in modo idempotente il solo certificato pubblico in `/usr/local/share/ca-certificates/`, esegue `update-ca-certificates`, riavvia `homecanvas.service` utente se presente e verifica con `openssl verify`. Verifica reale su PC `SIMONE` e Pi `raspi-canvas` completata con evidenze sanificate in [`docs/fase-3-setup-report.md`](docs/fase-3-setup-report.md).
 - **Contratto API** (schema 1, endpoint `GET /v1/health` e `GET /v1/stats`, codici `issues`, casi `null`, TLS e autenticazione): [`docs/api.md`](docs/api.md).
 - **Core** (`net10.0`, testabile su Linux): modelli e parser/serializzatore del contratto JSON, logica pura di campionamento e hosting (configurazione, token hash, routing/auth, parser HTTP) in `host/HomeCanvasPcStats.Core/`.
 - **Host Windows** (`net10.0-windows`): servizio Windows senza GUI, listener HTTPS/1.1 minimale su `SslStream` (TLS 1.2/1.3, nessun listener HTTP), soli `GET /v1/health` e `GET /v1/stats`, token bearer opzionale con hash salato e rotazione atomica, CLI `--once`, `--version`, `--rotate-token`. Provider Windows per `GetSystemTimes`, DXGI, LibreHardwareMonitorLib (`0.9.6`) e fallback PDH `GPU Engine` (`System.Diagnostics.PerformanceCounter` `10.0.16`).
@@ -53,7 +53,7 @@ templates/                      # template add-on (dart, json)
 docs/api.md                     # contratto API
 docs/fase-0-report.md           # evidenze Fase 0
 docs/fase-3-report.md           # evidenze verifica reale Fase 3 (#20)
-docs/fase-3-setup-report.md     # evidenze automatiche e verifica setup guidato (#23)
+docs/fase-3-setup-report.md     # evidenze verifica reale setup guidato (#23)
 .github/workflows/check.yml     # CI: safety/tools, widget, Core, host, publish indice
 app-ref                         # commit HomeCanvas usato per widget e test
 .flutter-version                # versione Flutter fissata
@@ -145,7 +145,7 @@ ssh pi@192.168.1.221 "chmod +x /tmp/install-panel-ca.sh && /tmp/install-panel-ca
 - Scadenze predefinite: CA locale 3650 giorni, certificato server 397 giorni. L'installer rinnova automaticamente il solo server se scade entro 30 giorni o se cambia l'IP/SAN del PC; ruota CA e server se la CA scade entro 90 giorni o con `-RotateCa`. Dopo una rotazione CA vanno rieseguiti i comandi `scp`/`ssh` sul Pi (lo script del Pi sostituisce il certificato pubblico e riavvia HomeCanvas).
 - `C:\ProgramData\HomeCanvasPcStats\ca.key` (chiave privata CA) ha ACL solo SYSTEM/Administrators e non è usata dal servizio; non copiarla sul Pi né committarla. Il solo `ca.crt` pubblico va trasferito con `scp`.
 - La modalità con certificato esterno (`-CertificatePath`/`-PrivateKeyPath`) resta supportata per usi avanzati, ma non genera/esporta una CA locale né guida la fiducia del Pi.
-- La verifica manuale reale sul PC/Pi target e la guida passo-passo multi-dispositivo restano tracciate nelle issue #23/#25; evidenze automatiche locali in [`docs/fase-3-setup-report.md`](docs/fase-3-setup-report.md). La modifica dell'ACL PawnIO per la temperatura CPU resta nella issue #22 e richiede conferma esplicita prima di essere eseguita.
+- La verifica reale sul PC/Pi è completata (evidenze sanificate in [`docs/fase-3-setup-report.md`](docs/fase-3-setup-report.md)); la guida utente passo-passo multi-dispositivo resta nella issue #25. La modifica dell'ACL PawnIO per la temperatura CPU resta nella issue #22 e richiede conferma esplicita prima di essere eseguita.
 
 ### Fake host HTTPS
 
