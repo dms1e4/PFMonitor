@@ -159,12 +159,20 @@ void main() {
       expect(options['address']!.kind, OptionKind.text);
       expect(options['address']!.defaultValue, '');
       expect(options['address']!.help, contains('https://192.168.1.213:8765'));
+      expect(options['address']!.help, contains("tile's settings"));
+      expect(options['address']!.help, contains('private IPv4'));
+      expect(options['address']!.help, contains('port'));
       expect(options['name']!.kind, OptionKind.text);
+      expect(options['name']!.help, contains('Optional'));
       expect(options['refresh']!.kind, OptionKind.choice);
       expect(options['refresh']!.defaultValue, '2');
       expect(options['refresh']!.choices.keys, ['2', '3', '5', '10']);
+      expect(options['refresh']!.help, contains('visible'));
+      expect(options['refresh']!.help, contains('2 s'));
       expect(options['token']!.kind, OptionKind.secret);
       expect(options['token']!.defaultValue, '');
+      expect(options['token']!.help, contains('Optional'));
+      expect(options['token']!.help, contains('--rotate-token'));
       expect(options['token']!.help, contains('unencrypted'));
 
       expect(t.preview, isNotEmpty);
@@ -379,6 +387,73 @@ void main() {
     );
   });
 
+  group('fetchPcStatsHealth', () {
+    test(
+      'uses the fixed /v1/health path with optional Bearer and timeout',
+      () async {
+        final adapter = _FakeAdapter('{"status":"ok","version":"1.2.3"}');
+        final dio = pcStatsDioWithAdapter(adapter);
+        final health = await fetchPcStatsHealth(
+          _ctx({
+            'address': 'https://192.168.1.213:8765/',
+            'token': 'test-only-fake-token',
+          }),
+          dio: dio,
+        );
+
+        expect(health.isOk, isTrue);
+        expect(health.status, 'ok');
+        expect(health.version, '1.2.3');
+        final req = adapter.requests.single;
+        expect(req.uri.toString(), 'https://192.168.1.213:8765/v1/health');
+        expect(req.method, 'GET');
+        expect(req.followRedirects, isFalse);
+        expect(req.headers['Authorization'], 'Bearer test-only-fake-token');
+
+        final anonymousAdapter = _FakeAdapter(
+          '{"status":"ok","version":"1.2.3"}',
+        );
+        await fetchPcStatsHealth(
+          _ctx({'address': 'https://192.168.1.213:8765'}),
+          dio: pcStatsDioWithAdapter(anonymousAdapter),
+        );
+        expect(
+          anonymousAdapter.requests.single.headers.containsKey('Authorization'),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'maps auth, HTTP and malformed health bodies without exposing token',
+      () async {
+        await expectLater(
+          fetchPcStatsHealth(
+            _ctx({'address': 'https://192.168.1.213:8765'}),
+            dio: pcStatsDioWithAdapter(_FakeAdapter('{}', status: 401)),
+          ),
+          throwsA(
+            isA<PcStatsHttpException>().having(
+              (e) => e.statusCode,
+              'status',
+              401,
+            ),
+          ),
+        );
+        await expectLater(
+          fetchPcStatsHealth(
+            _ctx({'address': 'https://192.168.1.213:8765'}),
+            dio: pcStatsDioWithAdapter(_FakeAdapter('{"status":"ok"}')),
+          ),
+          throwsA(isA<PcStatsFormatException>()),
+        );
+        final failure = pcStatsErrorFor(const PcStatsHttpException(401));
+        expect(failure.kind, PcStatsErrorKind.unauthorized);
+        expect(failure.message, isNot(contains('test-only-fake-token')));
+      },
+    );
+  });
+
   group('classification and thresholds', () {
     test('classifies every error condition to a distinct kind and message', () {
       final errors = <Object, PcStatsErrorKind>{
@@ -410,6 +485,55 @@ void main() {
         pcStatsErrorFor(const PcStatsHttpException(401)).message,
         isNot(contains('not-a-real-token')),
       );
+    });
+
+    test('onboarding messages are distinct and name the next action', () {
+      expect(pcStatsMissingAddressMessage, contains('impostazioni'));
+      expect(
+        pcStatsMissingAddressMessage,
+        contains('https://192.168.1.213:8765'),
+      );
+      expect(pcStatsInvalidAddressMessage, contains('impostazioni'));
+      expect(
+        pcStatsInvalidAddressMessage,
+        contains('https://192.168.1.213:8765'),
+      );
+      expect(pcStatsMissingAddressMessage, isNot(pcStatsInvalidAddressMessage));
+      expect(pcStatsLoadingMessage, contains('Lettura'));
+      expect(pcStatsTlsErrorMessage, contains('TLS/CA'));
+      expect(pcStatsTlsErrorMessage, contains('install-panel-ca.sh'));
+      expect(pcStatsUnauthorizedMessage, contains('401'));
+      expect(pcStatsUnauthorizedMessage, contains('token'));
+      expect(pcStatsUnauthorizedMessage, contains('impostazioni'));
+      expect(pcStatsUnauthorizedMessage, contains('--rotate-token'));
+      expect(pcStatsTimeoutMessage, contains('Timeout'));
+      expect(pcStatsTimeoutMessage, contains('PC'));
+      expect(pcStatsTimeoutMessage, contains('rete'));
+      expect(pcStatsUnreachableMessage, contains('firewall'));
+      expect(pcStatsUnreachableMessage, contains('PC'));
+      expect(pcStatsUnsupportedSchemaMessage, contains('aggiorna'));
+      expect(pcStatsInvalidResponseMessage, contains('indirizzo'));
+      expect(pcStatsInvalidResponseMessage, contains('versione'));
+      expect(pcStatsHttpErrorMessage(500), contains('HTTP 500'));
+      expect(pcStatsHttpErrorMessage(404), contains('HTTP 404'));
+      expect(pcStatsHttpErrorMessage(500), contains('indirizzo'));
+      expect(pcStatsCpuTempUnavailableNote, contains('cpu_temp_unavailable'));
+      expect(pcStatsCpuTempUnavailableNote, contains('n/d'));
+      expect(pcStatsCpuTempUnavailableNote, contains('PawnIO'));
+      expect(pcStatsCpuTempUnavailableTooltip, contains('install.ps1 -Verify'));
+      final all = <String>{
+        pcStatsMissingAddressMessage,
+        pcStatsInvalidAddressMessage,
+        pcStatsLoadingMessage,
+        pcStatsTlsErrorMessage,
+        pcStatsUnauthorizedMessage,
+        pcStatsTimeoutMessage,
+        pcStatsUnreachableMessage,
+        pcStatsUnsupportedSchemaMessage,
+        pcStatsInvalidResponseMessage,
+        pcStatsHttpErrorMessage(500),
+      };
+      expect(all.length, 10);
     });
 
     test('temperature thresholds distinguish core and hotspot; usage thresholds apply', () {
@@ -535,6 +659,7 @@ void main() {
         await _pumpFetch(tester);
         expect(calls, 0);
         expect(find.text(pcStatsMissingAddressMessage), findsOneWidget);
+        expect(find.byKey(pcStatsVerifyKey), findsNothing);
 
         await tester.pumpWidget(
           _host(
@@ -547,6 +672,7 @@ void main() {
         await _pumpFetch(tester);
         expect(calls, 0);
         expect(find.text(pcStatsInvalidAddressMessage), findsOneWidget);
+        expect(find.byKey(pcStatsVerifyKey), findsNothing);
 
         await tester.pumpWidget(
           _host(
@@ -559,6 +685,7 @@ void main() {
         await _pumpFetch(tester);
         expect(calls, 0);
         expect(find.text(pcStatsInvalidAddressMessage), findsOneWidget);
+        expect(find.byKey(pcStatsVerifyKey), findsNothing);
 
         await tester.pumpWidget(const SizedBox());
       },
@@ -752,6 +879,10 @@ void main() {
       expect(find.text('1%'), findsOneWidget);
       expect(find.text('35 °C'), findsOneWidget);
       expect(find.byKey(pcStatsErrorKey), findsNothing);
+      expect(find.byKey(pcStatsNoticeKey), findsOneWidget);
+      expect(find.text(pcStatsCpuTempUnavailableNote), findsOneWidget);
+      expect(find.textContaining('cpu_temp_unavailable'), findsOneWidget);
+      expect(find.text(pcStatsCpuTempUnavailableTooltip), findsNothing);
 
       await tester.pumpWidget(const SizedBox());
 
@@ -767,6 +898,7 @@ void main() {
       await _pumpFetch(tester);
       expect(find.text('n/d'), findsNWidgets(4));
       expect(find.byKey(pcStatsErrorKey), findsNothing);
+      expect(find.byKey(pcStatsNoticeKey), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -778,7 +910,7 @@ void main() {
           const PcStatsUnreachableException(): pcStatsUnreachableMessage,
           const PcStatsTimeoutException(): pcStatsTimeoutMessage,
           const PcStatsHttpException(401): pcStatsUnauthorizedMessage,
-          const PcStatsHttpException(500): 'Risposta inattesa (HTTP 500).',
+          const PcStatsHttpException(500): pcStatsHttpErrorMessage(500),
           const PcStatsUnsupportedSchemaException(2):
               pcStatsUnsupportedSchemaMessage,
           PcStatsFormatException('bad'): pcStatsInvalidResponseMessage,
@@ -1037,6 +1169,127 @@ void main() {
       expect(find.text('12%'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets(
+      'manual connection check uses /v1/health only on tap and leaves polling alone',
+      (tester) async {
+        var statsCalls = 0;
+        var healthCalls = 0;
+        var failStats = true;
+        final cache = PcStatsCache();
+        const health = PcStatsHealth(status: 'ok', version: '1.0.0');
+        Future<PcStatsSnapshot> fetcher(DashboardWidgetContext w) async {
+          statsCalls++;
+          if (failStats) throw const PcStatsUnreachableException();
+          return PcStatsSnapshot.parse(_statsBody);
+        }
+
+        Future<PcStatsHealth> healthFetcher(DashboardWidgetContext w) async {
+          healthCalls++;
+          return health;
+        }
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://192.168.1.213:8765',
+                'refresh': '2',
+                'token': 'fake-token-for-tests-only',
+              }),
+              cache: cache,
+              fetcher: fetcher,
+              healthFetcher: healthFetcher,
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(statsCalls, 1);
+        expect(healthCalls, 0);
+        expect(find.byKey(pcStatsVerifyKey), findsOneWidget);
+
+        await tester.tap(find.byKey(pcStatsVerifyKey));
+        await tester.pump();
+        await tester.pump();
+        expect(healthCalls, 1);
+        expect(statsCalls, 1);
+        expect(find.text(pcStatsConnectionOkMessage(health)), findsOneWidget);
+        expect(find.textContaining('fake-token-for-tests-only'), findsNothing);
+
+        // The regular refresh timer still fires once and only once.
+        await tester.pump(const Duration(seconds: 2));
+        await _pumpFetch(tester);
+        expect(statsCalls, 2);
+        expect(healthCalls, 1);
+
+        failStats = false;
+        await tester.pump(const Duration(seconds: 2));
+        await _pumpFetch(tester);
+        expect(statsCalls, 3);
+        expect(find.text('12%'), findsOneWidget);
+        expect(find.byKey(pcStatsVerifyKey), findsNothing);
+        expect(healthCalls, 1);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'manual connection check reports health errors and does nothing while hidden',
+      (tester) async {
+        var healthCalls = 0;
+        final cache = PcStatsCache();
+        Future<PcStatsHealth> failingHealth(DashboardWidgetContext w) async {
+          healthCalls++;
+          throw const PcStatsHttpException(401);
+        }
+
+        Future<PcStatsSnapshot> failingStats(DashboardWidgetContext w) async {
+          throw const PcStatsUnreachableException();
+        }
+
+        final options = {'address': 'https://192.168.1.213:8765'};
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx(options),
+              cache: cache,
+              fetcher: failingStats,
+              healthFetcher: failingHealth,
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(find.byKey(pcStatsVerifyKey), findsOneWidget);
+
+        await tester.tap(find.byKey(pcStatsVerifyKey));
+        await tester.pump();
+        await tester.pump();
+        expect(healthCalls, 1);
+        expect(find.text(pcStatsUnreachableMessage), findsOneWidget);
+        expect(find.text(pcStatsUnauthorizedMessage), findsOneWidget);
+        expect(find.textContaining('test-only-fake-token'), findsNothing);
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx(options),
+              cache: cache,
+              fetcher: failingStats,
+              healthFetcher: failingHealth,
+            ),
+            shown: false,
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(pcStatsVerifyKey));
+        await tester.pump();
+        await tester.pump();
+        expect(healthCalls, 1);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 
   group('responsive layout', () {
@@ -1112,5 +1365,57 @@ void main() {
       expect(find.text(pcStatsTlsErrorMessage), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets(
+      'fits error, verify action and cpu temp note at enlarged text',
+      (tester) async {
+        final cache = PcStatsCache();
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({'address': 'https://192.168.1.213:8765'}),
+              cache: cache,
+              fetcher: (_) async => throw const PcStatsTlsException(),
+              healthFetcher: (_) async =>
+                  const PcStatsHealth(status: 'ok', version: '1.0.0'),
+            ),
+            size: const Size(220, 190),
+            textScale: 2.0,
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text(pcStatsTlsErrorMessage), findsOneWidget);
+        expect(find.byKey(pcStatsVerifyKey), findsOneWidget);
+        await tester.tap(find.byKey(pcStatsVerifyKey));
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(pcStatsVerifyResultKey), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+
+        final dest = Uri.parse('https://192.168.1.214:8765');
+        final t0 = DateTime.utc(2026, 12, 19, 12);
+        cache.write(dest, PcStatsSnapshot.parse(_missingCpuTempBody), at: t0);
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({'address': dest.toString()}),
+              cache: cache,
+              clock: () => t0.add(const Duration(seconds: 1)),
+              fetcher: (_) async => throw const PcStatsUnreachableException(),
+            ),
+            size: const Size(220, 190),
+            textScale: 2.0,
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text(pcStatsCpuTempUnavailableNote), findsOneWidget);
+        expect(find.text(pcStatsUnreachableMessage), findsOneWidget);
+        expect(find.text(pcStatsMissingAddressMessage), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 }

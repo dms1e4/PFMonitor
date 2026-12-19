@@ -39,6 +39,39 @@ String _stats({
 ''';
 
 void main() {
+  group('PcStatsHealth.parse', () {
+    test('parses ok status and version', () {
+      final health = PcStatsHealth.parse('{"status":"ok","version":"1.2.3"}');
+      expect(health.isOk, isTrue);
+      expect(health.status, 'ok');
+      expect(health.version, '1.2.3');
+      expect(
+        PcStatsHealth.parse('{"status":"ok","version":"0.1.0-fake"}').version,
+        '0.1.0-fake',
+      );
+    });
+
+    test('rejects malformed or non-ok health bodies', () {
+      for (final body in <String>[
+        '',
+        'not json',
+        '[]',
+        '{}',
+        '{"status":"starting","version":"1.0.0"}',
+        '{"status":"ok"}',
+        '{"status":"ok","version":""}',
+        '{"status":"ok","version":1}',
+        '{"status":"ok","version":"${'x' * 65}"}',
+      ]) {
+        expect(
+          () => PcStatsHealth.parse(body),
+          throwsA(isA<PcStatsFormatException>()),
+          reason: body,
+        );
+      }
+    });
+  });
+
   group('PcStatsSnapshot.parse', () {
     test('parses a complete schema 1 response', () {
       final s = PcStatsSnapshot.parse(_completeJson);
@@ -59,8 +92,10 @@ void main() {
       expect(s.cpuTempAvailable, isTrue);
     });
 
-    test('parses the low-privilege host response with missing CPU temperature', () {
-      const body = '''
+    test(
+      'parses the low-privilege host response with missing CPU temperature',
+      () {
+        const body = '''
       {
         "schema": 1,
         "host": "SIMONE",
@@ -71,28 +106,31 @@ void main() {
       }
       ''';
 
-      final s = PcStatsSnapshot.parse(body);
+        final s = PcStatsSnapshot.parse(body);
 
-      expect(s.cpu.temp, isNull);
-      expect(s.cpuTempAvailable, isFalse);
-      expect(s.cpu.usage, 3.5);
-      expect(s.gpu.temp, 35.0);
-      expect(s.gpu.tempKind, 'core');
-      expect(s.hasIssue(pcStatsIssueCpuTempUnavailable), isTrue);
-      expect(s.issues, ['cpu_temp_unavailable']);
-    });
+        expect(s.cpu.temp, isNull);
+        expect(s.cpuTempAvailable, isFalse);
+        expect(s.cpu.usage, 3.5);
+        expect(s.gpu.temp, 35.0);
+        expect(s.gpu.tempKind, 'core');
+        expect(s.hasIssue(pcStatsIssueCpuTempUnavailable), isTrue);
+        expect(s.issues, ['cpu_temp_unavailable']);
+      },
+    );
 
     test('parses all null metrics with all documented issue codes', () {
-      final s = PcStatsSnapshot.parse(_stats(
-        cpuName: null,
-        cpuUsage: null,
-        cpuTemp: null,
-        gpuName: null,
-        gpuUsage: null,
-        gpuTemp: null,
-        tempKind: null,
-        issues: '["cpu_usage_unavailable", "cpu_temp_unavailable", "gpu_usage_unavailable", "gpu_temp_unavailable"]',
-      ));
+      final s = PcStatsSnapshot.parse(
+        _stats(
+          cpuName: null,
+          cpuUsage: null,
+          cpuTemp: null,
+          gpuName: null,
+          gpuUsage: null,
+          gpuTemp: null,
+          tempKind: null,
+          issues: '["cpu_usage_unavailable", "cpu_temp_unavailable", "gpu_usage_unavailable", "gpu_temp_unavailable"]',
+        ),
+      );
 
       expect(s.cpu.name, isNull);
       expect(s.cpu.usage, isNull);
@@ -107,7 +145,15 @@ void main() {
     });
 
     test('accepts hotspot temperature and boundary numeric values', () {
-      final s = PcStatsSnapshot.parse(_stats(cpuUsage: 0, cpuTemp: -50, gpuUsage: 100, gpuTemp: 200, tempKind: '"hotspot"'));
+      final s = PcStatsSnapshot.parse(
+        _stats(
+          cpuUsage: 0,
+          cpuTemp: -50,
+          gpuUsage: 100,
+          gpuTemp: 200,
+          tempKind: '"hotspot"',
+        ),
+      );
 
       expect(s.cpu.usage, 0);
       expect(s.cpu.temp, -50);
@@ -116,18 +162,23 @@ void main() {
       expect(s.gpu.tempKind, 'hotspot');
     });
 
-    test('missing issues defaults to empty and unknown issue codes are kept', () {
-      const withoutIssues = '''
+    test(
+      'missing issues defaults to empty and unknown issue codes are kept',
+      () {
+        const withoutIssues = '''
       {"schema":1,"host":"PC","time":"2026-12-16T22:30:00Z",
        "cpu":{"name":"CPU","usage":1,"temp":2},
        "gpu":{"name":"GPU","usage":3,"temp":4,"tempKind":"core"}}
       ''';
-      expect(PcStatsSnapshot.parse(withoutIssues).issues, isEmpty);
+        expect(PcStatsSnapshot.parse(withoutIssues).issues, isEmpty);
 
-      final unknown = PcStatsSnapshot.parse(_stats(issues: '["future_code"]'));
-      expect(unknown.issues, ['future_code']);
-      expect(unknown.hasIssue(pcStatsIssueCpuTempUnavailable), isFalse);
-    });
+        final unknown = PcStatsSnapshot.parse(
+          _stats(issues: '["future_code"]'),
+        );
+        expect(unknown.issues, ['future_code']);
+        expect(unknown.hasIssue(pcStatsIssueCpuTempUnavailable), isFalse);
+      },
+    );
 
     test('ignores unknown extra properties', () {
       const body = '''
@@ -140,7 +191,9 @@ void main() {
     });
 
     test('null gpu.temp normalizes tempKind to null', () {
-      final s = PcStatsSnapshot.parse(_stats(gpuTemp: null, tempKind: '"core"', gpuUsage: null));
+      final s = PcStatsSnapshot.parse(
+        _stats(gpuTemp: null, tempKind: '"core"', gpuUsage: null),
+      );
       expect(s.gpu.temp, isNull);
       expect(s.gpu.tempKind, isNull);
     });
@@ -155,11 +208,23 @@ void main() {
     test('unsupported schema is reported separately', () {
       expect(
         () => PcStatsSnapshot.parse(_stats(schema: 2)),
-        throwsA(isA<PcStatsUnsupportedSchemaException>().having((e) => e.schema, 'schema', 2)),
+        throwsA(
+          isA<PcStatsUnsupportedSchemaException>().having(
+            (e) => e.schema,
+            'schema',
+            2,
+          ),
+        ),
       );
       expect(
         () => PcStatsSnapshot.parse(_stats(schema: 0)),
-        throwsA(isA<PcStatsUnsupportedSchemaException>().having((e) => e.schema, 'schema', 0)),
+        throwsA(
+          isA<PcStatsUnsupportedSchemaException>().having(
+            (e) => e.schema,
+            'schema',
+            0,
+          ),
+        ),
       );
       expect(
         () => PcStatsSnapshot.parse(_stats(schema: 2)),
@@ -179,7 +244,11 @@ void main() {
         _stats(schema: 'true'),
         _stats(schema: null),
       ]) {
-        expect(() => PcStatsSnapshot.parse(body), throwsA(isA<PcStatsFormatException>()), reason: body);
+        expect(
+          () => PcStatsSnapshot.parse(body),
+          throwsA(isA<PcStatsFormatException>()),
+          reason: body,
+        );
       }
     });
 
@@ -199,7 +268,11 @@ void main() {
         '{"schema":1,"host":"PC","time":"2026-12-16T22:30:00Z","cpu":{"name":null,"usage":null,"temp":null},"gpu":{"name":null,"usage":null,"temp":null}}',
       ];
       for (final body in bodies) {
-        expect(() => PcStatsSnapshot.parse(body), throwsA(isA<PcStatsFormatException>()), reason: body);
+        expect(
+          () => PcStatsSnapshot.parse(body),
+          throwsA(isA<PcStatsFormatException>()),
+          reason: body,
+        );
       }
     });
 
@@ -220,7 +293,11 @@ void main() {
         _stats(issues: '[1]'),
         _stats(issues: 'null'),
       ]) {
-        expect(() => PcStatsSnapshot.parse(body), throwsA(isA<PcStatsFormatException>()), reason: body);
+        expect(
+          () => PcStatsSnapshot.parse(body),
+          throwsA(isA<PcStatsFormatException>()),
+          reason: body,
+        );
       }
     });
 
@@ -237,7 +314,11 @@ void main() {
         _stats(gpuTemp: -60),
         _stats(gpuTemp: 201),
       ]) {
-        expect(() => PcStatsSnapshot.parse(body), throwsA(isA<PcStatsFormatException>()), reason: body);
+        expect(
+          () => PcStatsSnapshot.parse(body),
+          throwsA(isA<PcStatsFormatException>()),
+          reason: body,
+        );
       }
     });
 
@@ -251,13 +332,20 @@ void main() {
         '"2026-12-16T24:00:00Z"',
         '"not-a-date"',
       ]) {
-        expect(() => PcStatsSnapshot.parse(_stats(time: time)), throwsA(isA<PcStatsFormatException>()), reason: time);
+        expect(
+          () => PcStatsSnapshot.parse(_stats(time: time)),
+          throwsA(isA<PcStatsFormatException>()),
+          reason: time,
+        );
       }
     });
 
     test('host longer than 255 characters is rejected', () {
       final longHost = '"${'a' * 256}"';
-      expect(() => PcStatsSnapshot.parse(_stats(host: longHost)), throwsA(isA<PcStatsFormatException>()));
+      expect(
+        () => PcStatsSnapshot.parse(_stats(host: longHost)),
+        throwsA(isA<PcStatsFormatException>()),
+      );
       final maxHost = '"${'a' * 255}"';
       expect(PcStatsSnapshot.parse(_stats(host: maxHost)).host.length, 255);
     });

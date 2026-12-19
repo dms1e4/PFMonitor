@@ -257,6 +257,56 @@ void main() {
     expect(snapshot.issues, isEmpty);
   });
 
+  test(
+    'checks /v1/health over HTTPS with trust, token and no stats sampling',
+    () async {
+      final server = await _startFakeHost(
+        setup,
+        scenario: 'server-error',
+        token: _fakeToken,
+      );
+      addTearDown(server.stop);
+      final dio = _realDio();
+      addTearDown(() => dio.close(force: true));
+      final address = 'https://127.0.0.1:${server.port}';
+
+      await _withContext(_trustedContext(setup), () async {
+        final health = await fetchPcStatsHealth(
+          _ctx(address, token: _fakeToken),
+          dio: dio,
+        );
+        expect(health.isOk, isTrue);
+        expect(health.version, startsWith('0.1.0'));
+
+        Object? unauthorized;
+        try {
+          await fetchPcStatsHealth(_ctx(address), dio: dio);
+        } catch (error) {
+          unauthorized = error;
+        }
+        expect(unauthorized, isA<PcStatsHttpException>());
+        expect((unauthorized! as PcStatsHttpException).statusCode, 401);
+        expect(unauthorized.toString(), isNot(contains(_fakeToken)));
+        expect(
+          pcStatsErrorFor(unauthorized).message,
+          isNot(contains(_fakeToken)),
+        );
+      });
+
+      final untrustedDio = _realDio();
+      addTearDown(() => untrustedDio.close(force: true));
+      await _withContext(_untrustedContext(), () async {
+        await expectLater(
+          fetchPcStatsHealth(
+            _ctx(address, token: _fakeToken),
+            dio: untrustedDio,
+          ),
+          throwsA(isA<PcStatsTlsException>()),
+        );
+      });
+    },
+  );
+
   test('parses null metrics from the fake host without failing', () async {
     final server = await _startFakeHost(setup, scenario: 'nulls');
     addTearDown(server.stop);

@@ -33,22 +33,47 @@ const Duration pcStatsCacheFreshFor = Duration(seconds: 30);
 const int pcStatsCacheCapacity = 16;
 
 const String pcStatsMissingAddressMessage =
-    "Configura l'indirizzo HTTPS del PC nelle impostazioni.";
+    "Apri le impostazioni del tile e inserisci l'indirizzo HTTPS del PC "
+    '(es. https://192.168.1.213:8765).';
 const String pcStatsInvalidAddressMessage =
-    'Indirizzo non valido: usa HTTPS con IP privato e porta (es. https://192.168.1.213:8765).';
-const String pcStatsLoadingMessage = 'Lettura…';
+    'Indirizzo non valido: apri le impostazioni del tile e usa HTTPS con IP '
+    'privato e porta (es. https://192.168.1.213:8765).';
+const String pcStatsLoadingMessage = 'Lettura iniziale…';
 const String pcStatsTlsErrorMessage =
-    'Errore TLS: certificato o CA non attendibili.';
+    'Errore TLS/CA non attendibile: installa la CA del PC sul pannello con '
+    'tools/install-panel-ca.sh.';
 const String pcStatsUnauthorizedMessage =
-    'Autenticazione fallita: token errato o mancante.';
-const String pcStatsUnsupportedSchemaMessage = 'Schema non supportato.';
-const String pcStatsInvalidResponseMessage = 'Risposta non valida.';
-const String pcStatsTimeoutMessage = 'Host non raggiungibile: timeout.';
-const String pcStatsUnreachableMessage = 'Host non raggiungibile.';
+    'Token errato o mancante (401): inseriscilo nelle impostazioni del tile o '
+    'rigeneralo con --rotate-token.';
+const String pcStatsUnsupportedSchemaMessage =
+    'Schema non supportato: aggiorna host e widget all\'ultima versione.';
+const String pcStatsInvalidResponseMessage =
+    'Risposta non valida: verifica l\'indirizzo dell\'host e la sua versione.';
+const String pcStatsTimeoutMessage =
+    'Timeout: verifica che il PC sia acceso e collegato alla stessa rete.';
+const String pcStatsUnreachableMessage =
+    'Host non raggiungibile: controlla PC acceso, indirizzo e regola firewall.';
+const String pcStatsVerifyConnectionLabel = 'Verifica connessione';
+const String pcStatsVerifyingMessage = 'Verifica connessione…';
+const String pcStatsCpuTempUnavailableNote =
+    'cpu_temp_unavailable · temperatura CPU n/d (PawnIO/ACL non disponibile).';
+const String pcStatsCpuTempUnavailableTooltip =
+    'Temperatura CPU non disponibile (cpu_temp_unavailable): installa PawnIO '
+    'e verifica l\'ACL con install.ps1 -Verify.';
+
+String pcStatsHttpErrorMessage(int? status) =>
+    'Risposta inattesa (HTTP ${status ?? '?'}): controlla indirizzo e versione '
+    'dell\'host.';
+
+String pcStatsConnectionOkMessage(PcStatsHealth health) =>
+    'Connessione OK · host ${health.version}';
 
 /// Chiave del blocco metriche, per i test dell'attenuazione dei dati vecchi.
 const Key pcStatsMetricsKey = Key('pc_stats_metrics');
 const Key pcStatsErrorKey = Key('pc_stats_error');
+const Key pcStatsNoticeKey = Key('pc_stats_notice');
+const Key pcStatsVerifyKey = Key('pc_stats_verify');
+const Key pcStatsVerifyResultKey = Key('pc_stats_verify_result');
 
 /// Errore di configurazione del widget (indirizzo mancante o non valido).
 class PcStatsConfigurationException implements Exception {
@@ -225,7 +250,7 @@ PcStatsError pcStatsErrorFor(Object error) {
     }
     return PcStatsError(
       PcStatsErrorKind.http,
-      'Risposta inattesa (HTTP ${error.statusCode ?? '?'}).',
+      pcStatsHttpErrorMessage(error.statusCode),
     );
   }
   if (error is PcStatsUnsupportedSchemaException) {
@@ -366,9 +391,12 @@ bool _isTlsFailure(Object? error) {
   return false;
 }
 
-/// Legge `GET /v1/stats` dall'host configurato e analizza la risposta.
-Future<PcStatsSnapshot> fetchPcStats(
-  DashboardWidgetContext w, {
+/// Legge un endpoint fisso (`/v1/stats` o `/v1/health`) dall'host
+/// configurato, con gli stessi timeout, redirect disabilitati e Bearer
+/// opzionale. Non include mai il token nei messaggi di errore.
+Future<String> _fetchPcStatsBody(
+  DashboardWidgetContext w,
+  String path, {
   Dio? dio,
 }) async {
   final rawAddress = w.option<String>('address', '').trim();
@@ -385,7 +413,7 @@ Future<PcStatsSnapshot> fetchPcStats(
     final Response<dynamic> response;
     try {
       response = await client.get<dynamic>(
-        base.replace(path: '/v1/stats').toString(),
+        base.replace(path: path).toString(),
         options: Options(
           responseType: ResponseType.plain,
           followRedirects: false,
@@ -400,13 +428,29 @@ Future<PcStatsSnapshot> fetchPcStats(
     final status = response.statusCode;
     if (status != 200) throw PcStatsHttpException(status);
     final data = response.data;
-    final String body = data is String
-        ? data
-        : (data == null ? '' : jsonEncode(data));
-    return PcStatsSnapshot.parse(body);
+    return data is String ? data : (data == null ? '' : jsonEncode(data));
   } finally {
     if (dio == null) client.close(force: true);
   }
+}
+
+/// Legge `GET /v1/stats` dall'host configurato e analizza la risposta.
+Future<PcStatsSnapshot> fetchPcStats(
+  DashboardWidgetContext w, {
+  Dio? dio,
+}) async {
+  final body = await _fetchPcStatsBody(w, '/v1/stats', dio: dio);
+  return PcStatsSnapshot.parse(body);
+}
+
+/// Legge `GET /v1/health` dall'host configurato: verifica esplicita di
+/// raggiungibilità, TLS e autenticazione senza campionare i sensori.
+Future<PcStatsHealth> fetchPcStatsHealth(
+  DashboardWidgetContext w, {
+  Dio? dio,
+}) async {
+  final body = await _fetchPcStatsBody(w, '/v1/health', dio: dio);
+  return PcStatsHealth.parse(body);
 }
 
 /// Formatta l'età del dato in italiano, senza presentarlo come aggiornato
@@ -477,6 +521,7 @@ class PcStatsTile extends StatefulWidget {
     super.key,
     required this.w,
     this.fetcher,
+    this.healthFetcher,
     this.cache,
     this.clock,
   });
@@ -485,6 +530,10 @@ class PcStatsTile extends StatefulWidget {
 
   /// Sorgente dei dati sostituibile nei test (default: [fetchPcStats]).
   final Future<PcStatsSnapshot> Function(DashboardWidgetContext w)? fetcher;
+
+  /// Verifica di connessione sostituibile nei test (default:
+  /// [fetchPcStatsHealth]); parte solo quando l'utente tocca il controllo.
+  final Future<PcStatsHealth> Function(DashboardWidgetContext w)? healthFetcher;
 
   /// Cache sostituibile nei test (default: [pcStatsCache]).
   final PcStatsCache? cache;
@@ -504,6 +553,10 @@ class _PcStatsTileState extends State<PcStatsTile>
   bool _inFlight = false;
   int _requestId = 0;
   Timer? _timer;
+  PcStatsHealth? _health;
+  PcStatsError? _healthError;
+  bool _checkingHealth = false;
+  int _healthRequestId = 0;
 
   PcStatsCache get _cache => widget.cache ?? pcStatsCache;
   DateTime _now() => (widget.clock ?? DateTime.now)();
@@ -531,11 +584,13 @@ class _PcStatsTileState extends State<PcStatsTile>
     if (destinationChanged) {
       _requestId++;
       _inFlight = false;
+      _resetHealthCheck();
       _loadCacheForCurrentAddress();
       _scheduleRefresh();
     } else if (tokenChanged) {
       _requestId++;
       _inFlight = false;
+      _resetHealthCheck();
       _error = null;
       _scheduleRefresh();
     }
@@ -562,6 +617,44 @@ class _PcStatsTileState extends State<PcStatsTile>
     _stats = cached?.snapshot;
     _fetchedAt = cached?.fetchedAt;
     _error = null;
+  }
+
+  /// Annulla una verifica di connessione in corso o il suo esito: il
+  /// controllo manuale è indipendente dal polling e non tocca la cache.
+  void _resetHealthCheck() {
+    _healthRequestId++;
+    _checkingHealth = false;
+    _health = null;
+    _healthError = null;
+  }
+
+  Future<void> _verifyConnection() async {
+    if (!mounted || !shown || _checkingHealth) return;
+    final rawAddress = _optionAddress(widget.w);
+    if (parsePcStatsAddress(rawAddress) == null) return;
+    final id = ++_healthRequestId;
+    setState(() {
+      _checkingHealth = true;
+      _health = null;
+      _healthError = null;
+    });
+    final fetcher = widget.healthFetcher ?? fetchPcStatsHealth;
+    try {
+      final health = await fetcher(widget.w);
+      if (!mounted || id != _healthRequestId) return;
+      setState(() {
+        _checkingHealth = false;
+        _health = health;
+        _healthError = null;
+      });
+    } catch (error) {
+      if (!mounted || id != _healthRequestId) return;
+      setState(() {
+        _checkingHealth = false;
+        _health = null;
+        _healthError = pcStatsErrorFor(error);
+      });
+    }
   }
 
   void _startTimer() {
@@ -594,6 +687,7 @@ class _PcStatsTileState extends State<PcStatsTile>
       if (!mounted || id != _requestId) return;
       final now = _now();
       _cache.write(address, snapshot, at: now);
+      _resetHealthCheck();
       setState(() {
         _stats = snapshot;
         _fetchedAt = now;
@@ -612,6 +706,7 @@ class _PcStatsTileState extends State<PcStatsTile>
   @override
   void dispose() {
     _timer?.cancel();
+    _healthRequestId++;
     super.dispose();
   }
 
@@ -660,6 +755,14 @@ class _PcStatsTileState extends State<PcStatsTile>
           message: error.message,
           icon: _errorIcon(error.kind),
           color: StatusColours.of(theme).bad,
+          onVerify: () {
+            _verifyConnection();
+          },
+          verifying: _checkingHealth,
+          verifyMessage: _health != null
+              ? pcStatsConnectionOkMessage(_health!)
+              : _healthError?.message,
+          verifyIsError: _healthError != null,
         );
       }
       return _PcStatsMessageView(
@@ -670,6 +773,9 @@ class _PcStatsTileState extends State<PcStatsTile>
       );
     }
 
+    final cpuTempUnavailable =
+        stats.cpu.temp == null &&
+        stats.hasIssue(pcStatsIssueCpuTempUnavailable);
     return _PcStatsDataView(
       theme: theme,
       stats: stats,
@@ -677,6 +783,9 @@ class _PcStatsTileState extends State<PcStatsTile>
       age: age ?? Duration.zero,
       stale: stale,
       error: error,
+      cpuTempUnavailableNote: cpuTempUnavailable
+          ? pcStatsCpuTempUnavailableNote
+          : null,
     );
   }
 }
@@ -711,6 +820,10 @@ class _PcStatsMessageView extends StatelessWidget {
     this.icon,
     this.color,
     this.progress = false,
+    this.onVerify,
+    this.verifying = false,
+    this.verifyMessage,
+    this.verifyIsError = false,
   });
 
   final DashboardTheme theme;
@@ -719,6 +832,10 @@ class _PcStatsMessageView extends StatelessWidget {
   final IconData? icon;
   final Color? color;
   final bool progress;
+  final VoidCallback? onVerify;
+  final bool verifying;
+  final String? verifyMessage;
+  final bool verifyIsError;
 
   @override
   Widget build(BuildContext context) {
@@ -731,6 +848,7 @@ class _PcStatsMessageView extends StatelessWidget {
         final pad = (minSide * 0.06).clamp(6.0, 16.0).toDouble();
         final maxWidth = math.max(20.0, constraints.maxWidth - pad * 2);
         final iconColor = color ?? theme.textSecondary;
+        final status = StatusColours.of(theme);
         return Padding(
           padding: EdgeInsets.all(pad),
           child: Center(
@@ -776,6 +894,49 @@ class _PcStatsMessageView extends StatelessWidget {
                         height: 1.25,
                       ),
                     ),
+                    if (onVerify != null) ...[
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        key: pcStatsVerifyKey,
+                        onPressed: verifying ? null : onVerify,
+                        icon: const Icon(Icons.network_check, size: 16),
+                        label: Text(
+                          verifying
+                              ? pcStatsVerifyingMessage
+                              : pcStatsVerifyConnectionLabel,
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: theme.accent,
+                          disabledForegroundColor: theme.textSecondary,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (verifyMessage != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          verifyMessage!,
+                          key: pcStatsVerifyResultKey,
+                          textAlign: TextAlign.center,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: verifyIsError ? status.bad : status.good,
+                            fontSize: 12,
+                            height: 1.2,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),
@@ -795,6 +956,7 @@ class _PcStatsDataView extends StatelessWidget {
     required this.age,
     required this.stale,
     required this.error,
+    this.cpuTempUnavailableNote,
   });
 
   final DashboardTheme theme;
@@ -803,6 +965,7 @@ class _PcStatsDataView extends StatelessWidget {
   final Duration age;
   final bool stale;
   final PcStatsError? error;
+  final String? cpuTempUnavailableNote;
 
   @override
   Widget build(BuildContext context) {
@@ -820,7 +983,13 @@ class _PcStatsDataView extends StatelessWidget {
             .clamp(4.0, 22.0)
             .toDouble();
         final headerH = math.min(38.0, innerH * 0.17);
-        final footerH = math.min(32.0, innerH * 0.15);
+        final baseFooterH = math.min(32.0, innerH * 0.15);
+        final footerLines =
+            (error != null ? 1 : 0) + (cpuTempUnavailableNote != null ? 1 : 0);
+        final footerH = footerLines == 0
+            ? 0.0
+            : baseFooterH * (footerLines == 2 ? 1.7 : 1.0);
+        final footerLineH = footerLines == 0 ? footerH : footerH / footerLines;
         final gap = math.min(innerH * 0.03, unit * 0.35);
         final status = StatusColours.of(theme);
         return Padding(
@@ -858,7 +1027,7 @@ class _PcStatsDataView extends StatelessWidget {
                           tempTooltip:
                               stats.cpu.temp == null &&
                                   stats.hasIssue(pcStatsIssueCpuTempUnavailable)
-                              ? 'Temperatura CPU non disponibile'
+                              ? pcStatsCpuTempUnavailableTooltip
                               : 'Temperatura CPU',
                         ),
                       ),
@@ -880,15 +1049,37 @@ class _PcStatsDataView extends StatelessWidget {
                   ),
                 ),
               ),
-              if (error != null) ...[
+              if (footerLines > 0) ...[
                 SizedBox(height: gap),
                 SizedBox(
                   height: footerH,
-                  child: _ErrorLine(
-                    theme: theme,
-                    message: error!.message,
-                    badColor: status.bad,
-                    fontSize: (footerH * 0.55).clamp(8.0, 13.0).toDouble(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (error != null)
+                        Expanded(
+                          child: _ErrorLine(
+                            theme: theme,
+                            message: error!.message,
+                            badColor: status.bad,
+                            fontSize: (footerLineH * 0.55)
+                                .clamp(8.0, 13.0)
+                                .toDouble(),
+                          ),
+                        ),
+                      if (error != null && cpuTempUnavailableNote != null)
+                        const SizedBox(height: 2),
+                      if (cpuTempUnavailableNote != null)
+                        Expanded(
+                          child: _NoticeLine(
+                            theme: theme,
+                            message: cpuTempUnavailableNote!,
+                            fontSize: (footerLineH * 0.55)
+                                .clamp(8.0, 12.0)
+                                .toDouble(),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -1013,6 +1204,60 @@ class _ErrorLine extends StatelessWidget {
                         color: badColor,
                         fontSize: fontSize,
                         fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _NoticeLine extends StatelessWidget {
+  const _NoticeLine({
+    required this.theme,
+    required this.message,
+    required this.fontSize,
+  });
+
+  final DashboardTheme theme;
+  final String message;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = math.max(0.0, constraints.maxWidth);
+        return Tooltip(
+          message: pcStatsCpuTempUnavailableTooltip,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: width,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    size: fontSize * 1.1,
+                    color: theme.textSecondary,
+                  ),
+                  SizedBox(width: fontSize * 0.35),
+                  Expanded(
+                    child: Text(
+                      message,
+                      key: pcStatsNoticeKey,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: theme.textSecondary,
+                        fontSize: fontSize,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
@@ -1191,13 +1436,18 @@ final pcStatsWidgetType = DashboardWidgetType(
       key: 'address',
       label: 'Address',
       defaultValue: '',
-      help: 'HTTPS address of the PC stats host with its private IPv4 address and port, for example https://192.168.1.213:8765',
+      help:
+          "HTTPS address of the PC stats host, set in the tile's settings: "
+          'private IPv4 and explicit port, for example '
+          'https://192.168.1.213:8765 (no HTTP, path or query).',
     ),
     WidgetOption(
       key: 'name',
       label: 'Name',
       defaultValue: '',
-      help: 'Optional label shown instead of the PC name.',
+      help:
+          'Optional label shown on the tile instead of the PC name reported '
+          'by the host.',
     ),
     WidgetOption(
       key: 'refresh',
@@ -1205,14 +1455,18 @@ final pcStatsWidgetType = DashboardWidgetType(
       kind: OptionKind.choice,
       defaultValue: '2',
       choices: {'2': '2 s', '3': '3 s', '5': '5 s', '10': '10 s'},
-      help: 'How often to poll while the widget is visible.',
+      help: 'How often to poll /v1/stats while the tile is visible (default 2 s).',
     ),
     WidgetOption(
       key: 'token',
       label: 'Token',
       kind: OptionKind.secret,
       defaultValue: '',
-      help: 'Optional bearer token if the host requires one. HomeCanvas stores it unencrypted in its configuration.',
+      help:
+          'Optional bearer token, needed only if the host requires one '
+          '(install.ps1 -GenerateToken). Regenerate it with '
+          'HomeCanvasPcStats.exe --rotate-token. HomeCanvas stores it '
+          'unencrypted in its configuration.',
     ),
   ],
   preview: const [

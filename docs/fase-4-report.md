@@ -3,7 +3,7 @@
 - **Data:** 19/12/2026
 - **Issue:** #21 — `Fase 4: widget completo, cache e stati di errore`
 - **Branch:** `fase-4/widget-homecanvas`
-- **Stato:** implementazione e test automatici completati sul checkout `app-ref` fissato; onboarding, messaggi azionabili e variante Custom widget single-file restano nella issue #24.
+- **Stato:** implementazione e test automatici completati sul checkout `app-ref` fissato; onboarding, messaggi azionabili e variante Custom widget single-file completati nella issue #24 (`docs/fase-4-onboarding-report.md`).
 - **Ambito:** add-on `dms1e4_pc_stats` completo (descriptor, opzioni, client HTTPS, polling solo da visibile, cache LRU, stati distinti, layout 2×2/3×2/4×3, test fake host HTTPS e screenshot). Nessuna modifica a host, firewall, PawnIO/HVCI o visibilità del repository.
 
 ## 1. Cosa è stato implementato
@@ -40,7 +40,7 @@ Ambiente locale Windows: Flutter 3.47.7 (Dart 3.13.5), HomeCanvas all’`app-ref
 
 ## 4. Note e follow-up
 
-- **#24:** messaggi azionabili/onboarding e variante single-file compatibile con Custom widgets di HomeCanvas; i messaggi attuali sono già distinti per stato e le opzioni documentano esempio HTTPS, token facoltativo/rotazione e salvataggio in chiaro da HomeCanvas.
+- **#24:** completata il 19/12/2026: messaggi azionabili/onboarding, nota `cpu_temp_unavailable`, verifica manuale `/v1/health` e variante single-file Custom widgets verificata su `app-ref` (`docs/fase-4-onboarding-report.md`).
 - **#26:** verifica end-to-end sul Pi e sulla rete reale del widget buildato in HomeCanvas.
 - **#22:** la temperatura CPU resta `null` con `cpu_temp_unavailable` finché non sarà chiusa con l’ACL PawnIO dedicata e conferma esplicita dell’utente; il widget mostra `n/d` senza falsi allarmi.
 - Il repository resta privato; nessuna release, modifica di visibilità o PR al catalogo HomeCanvas.

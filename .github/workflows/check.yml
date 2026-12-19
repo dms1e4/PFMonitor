@@ -44,6 +44,10 @@ jobs:
         run: python3 tools/test_fake_host.py
       - name: The panel CA installer is idempotent and safe
         run: bash tools/test_install_panel_ca.sh
+      - name: The single-file Custom widget export is current and valid
+        run: |
+          python3 tools/export_custom_widget.py --check
+          python3 tools/test_export_custom_widget.py
       - name: Read every add-on
         run: python3 tools/catalogue.py check
 
@@ -75,6 +79,10 @@ jobs:
           cache: true
       - name: Hold each add-on to the app it says it needs
         run: python3 catalogue/tools/catalogue.py check --app app
+      - name: Stage the single-file Custom widget upload
+        run: |
+          mkdir -p "$RUNNER_TEMP/widgets-src"
+          cp catalogue/exports/dms1e4_pc_stats_custom.dart "$RUNNER_TEMP/widgets-src/"
       - name: Build the add-ons into the app
         working-directory: app
         env:

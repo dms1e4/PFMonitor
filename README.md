@@ -2,7 +2,7 @@
 
 Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU %, temperatura GPU) mostrate in un widget HomeCanvas sul Raspberry Pi. Il progetto è un monorepo privato; il piano di riferimento è [`PIANO_PC_STATS.md`](PIANO_PC_STATS.md).
 
-## Stato: Fase 3 — base host (#20, chiusa), setup guidato host/CA (#23, chiuso) e ACL PawnIO/temperatura CPU (#22, chiusa) completati; Fase 4 — widget HomeCanvas (#21, chiusa) completato; restano aperte #24–#29 (#24 prossima avviabile)
+## Stato: Fase 3 — base host (#20, chiusa), setup guidato host/CA (#23, chiuso) e ACL PawnIO/temperatura CPU (#22, chiusa) completati; Fase 4 — widget HomeCanvas (#21, chiusa) e onboarding/messaggi azionabili/Custom widget single-file (#24, chiusa) completati; restano aperte #25–#29 (#25 prossima avviabile)
 
 - **Esito #20 (19/12/2026):** servizio, API HTTPS, token, installer/uninstaller e firewall verificati sul PC e sul Pi reali; evidenze sanificate in [`docs/fase-3-report.md`](docs/fase-3-report.md). Il budget risorse è stato rivisto con approvazione esplicita dell'utente: working set ≤ 80 MB, private bytes ≤ 25 MB, CPU media < 0,5% al polling ogni 2 s e ≈ 0 a riposo. Lo stato di test sul PC è stato ripulito.
 - **Setup guidato host/CA e verifica (#23, 19/12/2026):** `host/install.ps1` genera e gestisce in modo idempotente CA locale e certificato server con SAN `IP:<IP del PC>`, esporta solo il certificato pubblico della CA (`%ProgramData%\HomeCanvasPcStats\ca.crt` o `-ExportCaTo`), gestisce conservazione/rinnovo (`-RenewCertificate`) e rotazione (`-RotateCa`), stampa il riepilogo con URL, scadenze, comandi `scp`/`ssh` esatti per il Pi e nota DHCP/IP firewall, ed esegue la verifica post-installazione (`-Verify` o automatica) di servizio, firewall, certificati/CA e `GET /v1/health` via HTTPS con verifica TLS ancorata alla CA locale e al certificato server. `tools/install-panel-ca.sh` installa in modo idempotente il solo certificato pubblico in `/usr/local/share/ca-certificates/`, esegue `update-ca-certificates`, riavvia `homecanvas.service` utente se presente e verifica con `openssl verify`. Verifica reale su PC `SIMONE` e Pi `raspi-canvas` completata con evidenze sanificate in [`docs/fase-3-setup-report.md`](docs/fase-3-setup-report.md).
@@ -12,7 +12,8 @@ Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU
 - **Installer e setup guidato** (`host/install.ps1`, `host/InstallerCertificates.ps1`, `host/InstallerPawnio.ps1`, `host/InstallerVerify.ps1`, `host/uninstall.ps1`, `host/build.ps1`): servizio con account virtuale `NT SERVICE\HomeCanvasPcStats`, ACL minime in `%ProgramData%\HomeCanvasPcStats\`, firewall TCP/porta/programma/profilo Private/IP esatto del pannello, pubblicazione self-contained single-file `win-x64` con Workstation GC e ReadyToRun. CA locale e certificato server (RSA 3072/2048, SHA-256, SAN `IP:<IP ascolto>`, EKU `serverAuth`, CA 3650 giorni, server 397 giorni) generati e gestiti in modo idempotente; `ca.crt` pubblico esportato, `ca.key` in `%ProgramData%` con ACL solo SYSTEM/Administrators (non leggibile dal servizio); `install.json` non segreto per la verifica; `-Verify`, `-RenewCertificate`, `-RotateCa`, `-ExportCaTo`, `-PanelUser`. Se il device PawnIO è presente, `install.ps1` imposta l'ACL del device ristretta a SYSTEM, Administrators e service account (#22); `uninstall.ps1` ripristina la security descriptor predefinita; la guida passo-passo multi-dispositivo resta in #25.
 - **Limite CPU oltre 64 processori:** `GetSystemTimes` copre solo il processor group chiamante; l'host rileva più processor group attivi e restituisce `cpu.usage: null` con `cpu_usage_unavailable` invece di una percentuale parziale.
 - **Temperatura CPU:** letta via LHM. Con PawnIO installato separatamente e l'ACL del device impostata da `install.ps1` (accesso completo solo a SYSTEM, Administrators e service account virtuale), l'account del servizio legge i sensori CPU (`CPU Package`) e `cpu.temp` è numerico senza `cpu_temp_unavailable`. Se PawnIO manca o il device non è accessibile, il servizio continua con privilegi minimi e restituisce `cpu.temp: null` con `cpu_temp_unavailable` (il widget mostra `n/d`). I valori reali dipendono da hardware e driver e vanno verificati sul target.
-- **Widget** `dms1e4_pc_stats` (Fase 4, #21, completato): add-on in `widgets/dms1e4_pc_stats/` con nome “PC stats”, icona 🖥️, categoria Home lab, permesso `network`, 3×3 predefinito, 2×2 minimo e `fitsItself: true`. Opzioni `address` (HTTPS con IPv4 privato e porta esplicita), `name`, `refresh` (2/3/5/10 s, default 2) e `token` (`OptionKind.secret`, vuoto se non richiesto). Usa `httpClient()` di HomeCanvas con timeout 2/4 s e `followRedirects: false`, nessuna richiesta in `build`, polling solo da visibile con fetch immediato alla riapparizione, cache in memoria LRU fino a 16 destinazioni con ultimo dato valido fresco 30 s e dati vecchi attenuati con età. Stati distinti per configurazione mancante/non valida, lettura, dati validi, metrica assente (`n/d`), TLS, host non raggiungibile/timeout, `401`, risposta inattesa, schema non supportato e risposta non valida; un errore conserva l’ultimo dato buono. Layout adattivo 2×2/3×2/4×3 nel tema HomeCanvas, soglie colore distinte per core/hotspot, test con fake host HTTPS (risposta completa, `null`, JSON invalido, schema sconosciuto, timeout, TLS, offline, token valido/errato, recupero, cache e LRU), test di testo ingrandito/overflow e screenshot rigenerato senza token. Onboarding, messaggi azionabili e variante Custom widget single-file restano nella issue #24. Dettagli ed evidenze in [`docs/fase-4-report.md`](docs/fase-4-report.md).
+- **Widget** `dms1e4_pc_stats` (Fase 4, #21, completato; #24 in `docs/fase-4-onboarding-report.md`): add-on in `widgets/dms1e4_pc_stats/` con nome “PC stats”, icona 🖥️, categoria Home lab, permesso `network`, 3×3 predefinito, 2×2 minimo e `fitsItself: true`. Opzioni `address` (HTTPS con IPv4 privato e porta esplicita), `name`, `refresh` (2/3/5/10 s, default 2) e `token` (`OptionKind.secret`, vuoto se non richiesto). Usa `httpClient()` di HomeCanvas con timeout 2/4 s e `followRedirects: false`, nessuna richiesta in `build`, polling solo da visibile con fetch immediato alla riapparizione, cache in memoria LRU fino a 16 destinazioni con ultimo dato valido fresco 30 s e dati vecchi attenuati con età. Stati distinti per configurazione mancante/non valida, lettura, dati validi, metrica assente (`n/d`), TLS, host non raggiungibile/timeout, `401`, risposta inattesa, schema non supportato e risposta non valida; un errore conserva l’ultimo dato buono. Layout adattivo 2×2/3×2/4×3 nel tema HomeCanvas, soglie colore distinte per core/hotspot, test con fake host HTTPS (risposta completa, `null`, JSON invalido, schema sconosciuto, timeout, TLS, offline, token valido/errato, recupero, cache e LRU), test di testo ingrandito/overflow e screenshot rigenerato senza token. Dettagli ed evidenze in [`docs/fase-4-report.md`](docs/fase-4-report.md).
+- **Onboarding, messaggi azionabili e Custom widget single-file (#24, completato):** messaggi distinti con azione indicata per indirizzo mancante/non valido (apertura impostazioni del tile ed esempio), lettura iniziale, TLS/CA (`tools/install-panel-ca.sh`), `401`/token (`--rotate-token` o impostazioni), timeout/host irraggiungibile, schema non supportato e risposta non valida, senza cancellare l’ultimo dato valido. `cpu.temp` assente resta `n/d` con nota `cpu_temp_unavailable` e tooltip, senza falso allarme. Testi di aiuto aggiornati per `address`, `name`, `refresh`, `token` (facoltativo, rotazione `--rotate-token`, salvataggio in chiaro di HomeCanvas). Controllo “Verifica connessione” negli stati di errore basato su `GET /v1/health`: solo al tocco, nessuna richiesta in `build`, nessun effetto su polling/cache e nessuna azione da tile nascosto. Variante single-file generata con `python3 tools/export_custom_widget.py` in `exports/dms1e4_pc_stats_custom.dart` (un solo `.dart`, `final widgetType = DashboardWidgetType(...)`, parser incluso, nessun import di file propri), verificata su `app-ref` con l’add-on multi-file canonico; comando di controllo `python3 tools/export_custom_widget.py --check` e test `tools/test_export_custom_widget.py` + test Flutter dedicati. Dettagli ed evidenze in [`docs/fase-4-onboarding-report.md`](docs/fase-4-onboarding-report.md).
 - **Fake host HTTPS**: `tools/fake_host.py` (solo libreria standard Python) per sviluppo e test del contratto e del widget.
 - **Libreria HomeCanvas**: `tools/`, `templates/`, `app-ref`, `.flutter-version` derivati da [HomeCanvas-Widgets](https://github.com/vwillcox/HomeCanvas-Widgets) e fissati a versioni esatte.
 
@@ -31,7 +32,11 @@ Verificati su PC e Pi reali: account virtuale non amministratore `NT SERVICE\Hom
 
 ### Esito Fase 4 — widget HomeCanvas (19/12/2026, #21)
 
-Widget `dms1e4_pc_stats` completo e verificato automaticamente contro l’`app-ref` fissato (`9e3b4403e61d722f379c78db761808f8e75b4a03`, HomeCanvas 2.1.1+14): `flutter analyze` senza problemi, 62 test superati (inclusi fake host HTTPS con certificati temporanei, TLS, timeout, offline, token valido/errato, recupero, cache LRU e layout 2×2/3×2/4×3 con testo ingrandito), controlli `catalogue.py check`/`--app` senza errori e screenshot 960×600 rigenerato dai soli `preview`. Evidenze sanificate in [`docs/fase-4-report.md`](docs/fase-4-report.md). Onboarding, messaggi azionabili e variante Custom widget single-file restano nella issue #24; la verifica end-to-end sul Pi resta nella issue #26.
+Widget `dms1e4_pc_stats` completo e verificato automaticamente contro l’`app-ref` fissato (`9e3b4403e61d722f379c78db761808f8e75b4a03`, HomeCanvas 2.1.1+14): `flutter analyze` senza problemi, 62 test superati (inclusi fake host HTTPS con certificati temporanei, TLS, timeout, offline, token valido/errato, recupero, cache LRU e layout 2×2/3×2/4×3 con testo ingrandito), controlli `catalogue.py check`/`--app` senza errori e screenshot 960×600 rigenerato dai soli `preview`. Evidenze sanificate in [`docs/fase-4-report.md`](docs/fase-4-report.md).
+
+### Esito Fase 4 — onboarding, messaggi azionabili e Custom widget single-file (19/12/2026, #24)
+
+Messaggi azionabili e distinti, nota `cpu_temp_unavailable`/`n/d`, testi di aiuto delle opzioni e controllo di connessione manuale su `/v1/health` verificati con test Flutter dedicati (74 test superati, 2 saltati) e fake host HTTPS. Variante single-file `exports/dms1e4_pc_stats_custom.dart` (59.740 byte) generata e verificata con `python3 tools/export_custom_widget.py --check`, `python3 tools/test_export_custom_widget.py` (7 test) e compilazione come `customCodeWidgets` su HomeCanvas all’`app-ref` fissato, mantenendo l’add-on multi-file come sorgente canonico. Screenshot rigenerato invariato (960×600, 29.506 byte) senza token. Evidenze sanificate in [`docs/fase-4-onboarding-report.md`](docs/fase-4-onboarding-report.md). La verifica end-to-end sul Pi e l’upload reale dalla pagina Custom widgets restano nella issue #26.
 
 ## Struttura
 
@@ -51,7 +56,10 @@ host/
   build.ps1                     # publish self-contained single-file win-x64
   tests/                        # test delle funzioni PowerShell
 widgets/dms1e4_pc_stats/        # add-on HomeCanvas completo + parser + test
+exports/dms1e4_pc_stats_custom.dart # export single-file generato per Custom widgets
 tools/                          # catalogue.py e strumenti della libreria + fake_host.py
+tools/export_custom_widget.py   # genera/verifica l'export single-file (#24)
+tools/test_export_custom_widget.py # test dell'export Custom widget (#24)
 tools/install-panel-ca.sh       # installazione idempotente CA pubblica sul Pi via SSH
 tools/test_install_panel_ca.sh  # test automatico dello script Pi (CI Linux)
 templates/                      # template add-on (dart, json)
@@ -61,6 +69,7 @@ docs/fase-3-report.md           # evidenze verifica reale Fase 3 (#20)
 docs/fase-3-setup-report.md     # evidenze verifica reale setup guidato (#23)
 docs/fase-3-pawnio-acl-report.md # evidenze verifica reale ACL PawnIO e temperatura CPU (#22)
 docs/fase-4-report.md           # evidenze Fase 4: widget, cache, stati e fake host (#21)
+docs/fase-4-onboarding-report.md # evidenze onboarding, messaggi azionabili e Custom widget (#24)
 .github/workflows/check.yml     # CI: safety/tools, widget, Core, host, publish indice
 app-ref                         # commit HomeCanvas usato per widget e test
 .flutter-version                # versione Flutter fissata
@@ -85,6 +94,8 @@ Requisiti: .NET SDK 10, Python 3, OpenSSL (per i certificati di test del fake ho
 # Controlli add-on e strumenti (su Windows con locale non UTF-8: PYTHONUTF8=1)
 python3 tools/test_catalogue.py
 python3 tools/test_fake_host.py
+python3 tools/export_custom_widget.py --check
+python3 tools/test_export_custom_widget.py
 python3 tools/catalogue.py check
 
 # Host
@@ -105,7 +116,13 @@ bash tools/test_install_panel_ca.sh
 
 # Widget dentro HomeCanvas (stesse operazioni della CI)
 bash tools/try.sh
+
+# Export single-file per la pagina Custom widgets (rigenerare dopo modifiche al widget)
+python3 tools/export_custom_widget.py
+python3 tools/export_custom_widget.py --check
 ```
+
+In CI, dopo `generate`, l’export `exports/dms1e4_pc_stats_custom.dart` viene copiato in `HOMECANVAS_WIDGETS` prima di `scripts/widget-build.sh generate` così entra come `customCodeWidgets` e viene analizzato/compilato sull’`app-ref` fissato. In locale si può fare lo stesso impostando `HOMECANVAS_WIDGETS` a una cartella che contiene l’export. Dettagli ed evidenze in [`docs/fase-4-onboarding-report.md`](docs/fase-4-onboarding-report.md).
 
 ### Installazione guidata su PC Windows e Pi (issue #23)
 
