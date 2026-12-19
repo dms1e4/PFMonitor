@@ -3,6 +3,7 @@
 - **Data:** 19/12/2026
 - **Issue:** #22 — `[Fase 3][Follow-up Fase 0] Abilitare la temperatura CPU con ACL PawnIO ristretta all'account del servizio`
 - **Branch:** `fase-3/pawnio-acl-temp-cpu`
+- **PR:** #35 — check CI verdi (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility`)
 - **Stato:** implementazione, test automatici e verifica sul PC target completati; nessuna modifica a HVCI, driver o installazione di PawnIO.
 
 ## 1. Modifiche
@@ -28,6 +29,7 @@
 | `dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Release` | **192/192 PASS** |
 | `dotnet test host/HomeCanvasPcStats.Host.Tests/HomeCanvasPcStats.Host.Tests.csproj -c Release` | **25/25 PASS** |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File host/build.ps1` | **PASS** pubblicazione self-contained single-file `win-x64` |
+| CI PR #35 (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility`) | **PASS** |
 
 Test PowerShell aggiunti: `ACL PawnIO SDDL minimale e security descriptor binario` e `ACL PawnIO applica idempotente e ripristina su chiave temporanea`, più mock e casi `[OK]`/`[WARN]`/`[FAIL]` nel flusso `Invoke-PostInstallVerification`.
 
