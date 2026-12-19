@@ -2,7 +2,7 @@
 
 Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU %, temperatura GPU) mostrate in un widget HomeCanvas sul Raspberry Pi. Il progetto è un monorepo privato; il piano di riferimento è [`PIANO_PC_STATS.md`](PIANO_PC_STATS.md).
 
-## Stato: Fase 3 — base host completata (#20); prossime #21, #22, #23
+## Stato: Fase 3 — base host completata (#20) e Fase 4 — widget HomeCanvas completato (#21); restano #22–#29
 
 - **Esito #20 (19/12/2026):** servizio, API HTTPS, token, installer/uninstaller e firewall verificati sul PC e sul Pi reali; evidenze sanificate in [`docs/fase-3-report.md`](docs/fase-3-report.md). Il budget risorse è stato rivisto con approvazione esplicita dell'utente: working set ≤ 80 MB, private bytes ≤ 25 MB, CPU media < 0,5% al polling ogni 2 s e ≈ 0 a riposo. Lo stato di test sul PC è stato ripulito.
 - **Contratto API** (schema 1, endpoint `GET /v1/health` e `GET /v1/stats`, codici `issues`, casi `null`, TLS e autenticazione): [`docs/api.md`](docs/api.md).
@@ -11,7 +11,7 @@ Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU
 - **Installer di base** (`host/install.ps1`, `host/uninstall.ps1`, `host/build.ps1`): servizio con account virtuale `NT SERVICE\HomeCanvasPcStats`, ACL minime in `%ProgramData%\HomeCanvasPcStats\`, firewall TCP/porta/programma/profilo Private/IP esatto del pannello, pubblicazione self-contained single-file `win-x64` con Workstation GC e ReadyToRun. La generazione guidata di CA/certificato, l'export della CA pubblica, `-Verify`, `tools/install-panel-ca.sh` e la guida passo-passo restano nelle issue #23/#25.
 - **Limite CPU oltre 64 processori:** `GetSystemTimes` copre solo il processor group chiamante; l'host rileva più processor group attivi e restituisce `cpu.usage: null` con `cpu_usage_unavailable` invece di una percentuale parziale.
 - **Temperatura CPU:** resta letta via LHM; con l'ACL predefinita di PawnIO e privilegi minimi produce `cpu.temp: null` e `cpu_temp_unavailable` fino alla issue #22. I valori reali dipendono da hardware e driver e vanno verificati sul target.
-- **Widget** `dms1e4_pc_stats`: scheletro in `widgets/dms1e4_pc_stats/` con parser del contratto e tile minimale; UI completa, cache e stati di errore nella Fase 4 (#21/#24).
+- **Widget** `dms1e4_pc_stats` (Fase 4, #21, completato): add-on in `widgets/dms1e4_pc_stats/` con nome “PC stats”, icona 🖥️, categoria Home lab, permesso `network`, 3×3 predefinito, 2×2 minimo e `fitsItself: true`. Opzioni `address` (HTTPS con IPv4 privato e porta esplicita), `name`, `refresh` (2/3/5/10 s, default 2) e `token` (`OptionKind.secret`, vuoto se non richiesto). Usa `httpClient()` di HomeCanvas con timeout 2/4 s e `followRedirects: false`, nessuna richiesta in `build`, polling solo da visibile con fetch immediato alla riapparizione, cache in memoria LRU fino a 16 destinazioni con ultimo dato valido fresco 30 s e dati vecchi attenuati con età. Stati distinti per configurazione mancante/non valida, lettura, dati validi, metrica assente (`n/d`), TLS, host non raggiungibile/timeout, `401`, risposta inattesa, schema non supportato e risposta non valida; un errore conserva l’ultimo dato buono. Layout adattivo 2×2/3×2/4×3 nel tema HomeCanvas, soglie colore distinte per core/hotspot, test con fake host HTTPS (risposta completa, `null`, JSON invalido, schema sconosciuto, timeout, TLS, offline, token valido/errato, recupero, cache e LRU), test di testo ingrandito/overflow e screenshot rigenerato senza token. Onboarding, messaggi azionabili e variante Custom widget single-file restano nella issue #24. Dettagli ed evidenze in [`docs/fase-4-report.md`](docs/fase-4-report.md).
 - **Fake host HTTPS**: `tools/fake_host.py` (solo libreria standard Python) per sviluppo e test del contratto e del widget.
 - **Libreria HomeCanvas**: `tools/`, `templates/`, `app-ref`, `.flutter-version` derivati da [HomeCanvas-Widgets](https://github.com/vwillcox/HomeCanvas-Widgets) e fissati a versioni esatte.
 
@@ -28,6 +28,10 @@ Gate superato con la riserva tracciata nella issue #22: TLS, firewall e metriche
 
 Verificati su PC e Pi reali: account virtuale non amministratore `NT SERVICE\HomeCanvasPcStats`, ACL minime, firewall ristretto con blocco di un secondo host LAN (telefono in timeout), TLS 1.2/1.3 con rifiuto di CA sconosciuta e SAN errato, API `401/200/404/405`, rotazione token immediata senza riavvio, assenza di token in file/log/Event Log, reinstall e uninstall idempotenti e selettivi. PawnIO e HVCI non sono stati modificati. Risorse del servizio: working set 61,85 MB a riposo e 65,90 MB in polling, private bytes 17,47–19,39 MB, CPU 0,191% della capacità totale in polling e 0% a riposo (budget rivisto approvato dall'utente). Dettagli ed evidenze in [`docs/fase-3-report.md`](docs/fase-3-report.md).
 
+### Esito Fase 4 — widget HomeCanvas (19/12/2026, #21)
+
+Widget `dms1e4_pc_stats` completo e verificato automaticamente contro l’`app-ref` fissato (`9e3b4403e61d722f379c78db761808f8e75b4a03`, HomeCanvas 2.1.1+14): `flutter analyze` senza problemi, 62 test superati (inclusi fake host HTTPS con certificati temporanei, TLS, timeout, offline, token valido/errato, recupero, cache LRU e layout 2×2/3×2/4×3 con testo ingrandito), controlli `catalogue.py check`/`--app` senza errori e screenshot 960×600 rigenerato dai soli `preview`. Evidenze sanificate in [`docs/fase-4-report.md`](docs/fase-4-report.md). Onboarding, messaggi azionabili e variante Custom widget single-file restano nella issue #24; la verifica end-to-end sul Pi resta nella issue #26.
+
 ## Struttura
 
 ```text
@@ -42,12 +46,13 @@ host/
   uninstall.ps1                 # rimozione servizio e regola propria
   build.ps1                     # publish self-contained single-file win-x64
   tests/                        # test delle funzioni PowerShell
-widgets/dms1e4_pc_stats/        # add-on HomeCanvas (scheletro + parser + test)
+widgets/dms1e4_pc_stats/        # add-on HomeCanvas completo + parser + test
 tools/                          # catalogue.py e strumenti della libreria + fake_host.py
 templates/                      # template add-on (dart, json)
 docs/api.md                     # contratto API
 docs/fase-0-report.md           # evidenze Fase 0
 docs/fase-3-report.md           # evidenze verifica reale Fase 3 (#20)
+docs/fase-4-report.md           # evidenze Fase 4: widget, cache, stati e fake host (#21)
 .github/workflows/check.yml     # CI: safety/tools, widget, Core, host, publish indice
 app-ref                         # commit HomeCanvas usato per widget e test
 .flutter-version                # versione Flutter fissata
