@@ -1,8 +1,10 @@
 #Requires -Version 5.1
 <#
-Rimuove il servizio HomeCanvasPcStats e la sola regola firewall creata da
-install.ps1. Non tocca PawnIO, altre regole o altri servizi. I dati in
-ProgramData vengono rimossi solo con -RemoveData.
+Rimuove il servizio HomeCanvasPcStats, la sola regola firewall creata da
+install.ps1 e ripristina la security descriptor predefinita del device PawnIO
+(SYSTEM e Administrators) se presente, rimuovendo l'ACE aggiunta per il
+service account (issue #22). Non disinstalla PawnIO, non tocca altre regole o
+altri servizi. I dati in ProgramData vengono rimossi solo con -RemoveData.
 #>
 [CmdletBinding()]
 param(
@@ -34,7 +36,25 @@ if ($null -ne $serviceInfo) {
         $svc = Get-Service -Name $script:ServiceName -ErrorAction Stop
         $svc.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(20))
     }
+}
 
+$pawnIoRestore = Restore-PawnIoAcl
+switch ($pawnIoRestore.Status) {
+    'restored' {
+        Write-Output ("ACL device PawnIO ripristinata alla security descriptor predefinita (accesso completo solo a SYSTEM e Administrators).")
+    }
+    'unchanged' {
+        Write-Output ("ACL device PawnIO gia' alla security descriptor predefinita; nessuna modifica.")
+    }
+    'device-missing' {
+        Write-Output ("Device PawnIO non rilevato: nessuna ACL del device da ripristinare.")
+    }
+    default {
+        throw "Stato ripristino ACL PawnIO inatteso: $($pawnIoRestore.Status)"
+    }
+}
+
+if ($null -ne $serviceInfo) {
     & sc.exe delete $script:ServiceName | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "Rimozione del servizio non riuscita (sc.exe $LASTEXITCODE)."
@@ -65,8 +85,8 @@ if ($RemoveData) {
     if ([IO.Directory]::Exists($dataDir)) {
         Remove-Item -LiteralPath $dataDir -Recurse -Force
     }
-    Write-Output 'Servizio, regola firewall e dati rimossi. PawnIO non e'' stato modificato.'
+    Write-Output 'Servizio, regola firewall e dati rimossi; ACL del device PawnIO ripristinata. PawnIO non e'' stato disinstallato.'
 }
 else {
-    Write-Output ("Servizio e regola firewall rimossi. Dati lasciati in {0} (usare -RemoveData per rimuoverli)." -f $dataDir)
+    Write-Output ("Servizio e regola firewall rimossi; ACL del device PawnIO ripristinata. Dati lasciati in {0} (usare -RemoveData per rimuoverli). PawnIO non e' stato disinstallato." -f $dataDir)
 }
