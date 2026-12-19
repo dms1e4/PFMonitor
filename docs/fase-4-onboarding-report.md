@@ -3,6 +3,7 @@
 - **Data:** 19/12/2026
 - **Issue:** #24 — `Fase 4: onboarding, messaggi azionabili e variante Custom widget single-file`
 - **Branch:** `fase-4/widget-onboarding-custom`
+- **PR:** #36 — check CI verdi (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility (HomeCanvas app-ref)`)
 - **Stato:** implementazione e test automatici completati sul checkout `app-ref` fissato; pronta per la verifica end-to-end sul Pi della Fase 5 (#26). Il repository resta privato.
 - **Ambito:** widget `dms1e4_pc_stats` (multi-file canonico) e export single-file per la pagina **Custom widgets** di HomeCanvas, messaggi azionabili, nota `cpu_temp_unavailable`, testi di aiuto delle opzioni, verifica manuale di connessione su `/v1/health`, test Flutter/Python e documentazione. Nessuna modifica a host, firewall, PawnIO/HVCI, visibilità del repository o catalogo HomeCanvas.
 
@@ -44,6 +45,7 @@ Ambiente locale Windows: Flutter 3.47.7 (Dart 3.13.5), HomeCanvas all’`app-ref
 | `flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/dashboard/widgets/custom test/addons` | **No issues found** (include add-on multi-file e export Custom widget) |
 | `flutter test --no-pub test/addons test/editor_schema_test.dart` | **74 test superati**, 2 saltati (test del catalogo HomeCanvas che richiedono gli altri add-on non presenti) |
 | `tool/addon_shots_test.dart` con `ADDON_SHOTS=dms1e4_pc_stats` | screenshot rigenerato, invariato (960×600, 29.506 byte, SHA-256 `C460C7FA65A9BA4F973ED13FE483742C205EF72854011CD3DC5938FF5A2C4B0E`) |
+| CI PR #36 (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility (HomeCanvas app-ref)`) | **PASS** |
 
 - **Screenshot e segreti:** lo screenshot deriva solo dai `preview` e non contiene indirizzi reali, nomi o token; i test usano solo token fittizi (`test-only-fake-token`, `fake-token-for-tests-only`), mai mostrati a schermo, in log, screenshot o repository.
 - **Rischi/follow-up:** la verifica end-to-end sul Pi, l’upload reale dalla pagina Custom widgets e la prova da zero del percorso utente restano in #26/#25; la verifica dalla libreria di terze parti resta in #29 dopo pubblicazione e approvazione esplicita. Il repository resta privato e non è stata aperta alcuna PR al catalogo HomeCanvas.
