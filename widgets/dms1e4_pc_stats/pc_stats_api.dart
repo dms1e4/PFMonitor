@@ -28,7 +28,9 @@ const double pcStatsMinTemp = -50;
 const double pcStatsMaxTemp = 200;
 const int pcStatsMaxHostLength = 255;
 
-final RegExp _utcTimePattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$');
+final RegExp _utcTimePattern = RegExp(
+  r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$',
+);
 
 /// Risposta non valida: JSON malformato, campi mancanti, tipi o valori errati.
 class PcStatsFormatException implements FormatException {
@@ -54,11 +56,53 @@ class PcStatsUnsupportedSchemaException implements Exception {
   final Object? schema;
 
   @override
-  String toString() => 'PcStatsUnsupportedSchemaException: schema $schema non supportato (supportato: $pcStatsSchema)';
+  String toString() =>
+      'PcStatsUnsupportedSchemaException: schema $schema non supportato (supportato: $pcStatsSchema)';
+}
+
+/// Risposta di `GET /v1/health` (stato e versione dell'host, nessun dato
+/// hardware o di rete).
+class PcStatsHealth {
+  const PcStatsHealth({required this.status, required this.version});
+
+  final String status;
+  final String version;
+
+  bool get isOk => status == 'ok';
+
+  /// Analizza il corpo di `GET /v1/health` secondo `docs/api.md`.
+  ///
+  /// Lancia [PcStatsFormatException] se il JSON o i campi non sono validi.
+  static PcStatsHealth parse(String body) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(body);
+    } on FormatException catch (e) {
+      throw PcStatsFormatException('Body non è JSON valido: ${e.message}');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw PcStatsFormatException('La radice deve essere un oggetto JSON.');
+    }
+    final status = decoded['status'];
+    if (status is! String || status != 'ok') {
+      throw PcStatsFormatException("'status' deve essere 'ok'.");
+    }
+    final version = decoded['version'];
+    if (version is! String || version.trim().isEmpty || version.length > 64) {
+      throw PcStatsFormatException(
+        "'version' deve essere una stringa non vuota (max 64 caratteri).",
+      );
+    }
+    return PcStatsHealth(status: status, version: version.trim());
+  }
 }
 
 class PcCpuStats {
-  const PcCpuStats({required this.name, required this.usage, required this.temp});
+  const PcCpuStats({
+    required this.name,
+    required this.usage,
+    required this.temp,
+  });
 
   final String? name;
   final double? usage;
@@ -66,7 +110,12 @@ class PcCpuStats {
 }
 
 class PcGpuStats {
-  const PcGpuStats({required this.name, required this.usage, required this.temp, required this.tempKind});
+  const PcGpuStats({
+    required this.name,
+    required this.usage,
+    required this.temp,
+    required this.tempKind,
+  });
 
   final String? name;
   final double? usage;
@@ -125,8 +174,12 @@ class PcStatsSnapshot {
     }
 
     final hostValue = _require(root, 'host', 'host');
-    if (hostValue is! String || hostValue.trim().isEmpty || hostValue.length > pcStatsMaxHostLength) {
-      throw PcStatsFormatException("'host' deve essere una stringa non vuota (max $pcStatsMaxHostLength caratteri).");
+    if (hostValue is! String ||
+        hostValue.trim().isEmpty ||
+        hostValue.length > pcStatsMaxHostLength) {
+      throw PcStatsFormatException(
+        "'host' deve essere una stringa non vuota (max $pcStatsMaxHostLength caratteri).",
+      );
     }
 
     final timeValue = _require(root, 'time', 'time');
@@ -154,7 +207,9 @@ class PcStatsSnapshot {
     if (gpuTemp == null) {
       gpuTempKind = null; // normalizzato: nessuna temperatura, nessun tipo
     } else if (gpuTempKind == null) {
-      throw PcStatsFormatException("'gpu.tempKind' deve essere 'core' o 'hotspot' quando 'gpu.temp' è presente.");
+      throw PcStatsFormatException(
+        "'gpu.tempKind' deve essere 'core' o 'hotspot' quando 'gpu.temp' è presente.",
+      );
     }
     final gpu = PcGpuStats(
       name: _readNullableString(gpuValue, 'name', 'gpu.name'),
@@ -179,10 +234,17 @@ class PcStatsSnapshot {
 DateTime _parseUtcTime(String value) {
   final match = _utcTimePattern.firstMatch(value);
   if (match == null) {
-    throw PcStatsFormatException("'time' deve essere UTC nel formato YYYY-MM-DDTHH:MM:SSZ.");
+    throw PcStatsFormatException(
+      "'time' deve essere UTC nel formato YYYY-MM-DDTHH:MM:SSZ.",
+    );
   }
   int part(int group) => int.parse(match.group(group)!);
-  final year = part(1), month = part(2), day = part(3), hour = part(4), minute = part(5), second = part(6);
+  final year = part(1),
+      month = part(2),
+      day = part(3),
+      hour = part(4),
+      minute = part(5),
+      second = part(6);
   final parsed = DateTime.utc(year, month, day, hour, minute, second);
   if (parsed.year != year ||
       parsed.month != month ||
@@ -202,13 +264,21 @@ Object? _require(Map<String, dynamic> parent, String key, String what) {
   return parent[key];
 }
 
-String? _readNullableString(Map<String, dynamic> parent, String key, String what) {
+String? _readNullableString(
+  Map<String, dynamic> parent,
+  String key,
+  String what,
+) {
   final value = _require(parent, key, what);
   if (value == null || value is String) return value as String?;
   throw PcStatsFormatException("'$what' deve essere una stringa o null.");
 }
 
-double? _readNullableNumber(Map<String, dynamic> parent, String key, String what) {
+double? _readNullableNumber(
+  Map<String, dynamic> parent,
+  String key,
+  String what,
+) {
   final value = _require(parent, key, what);
   if (value == null) return null;
   if (value is! num) {
@@ -224,7 +294,9 @@ double? _readNullableNumber(Map<String, dynamic> parent, String key, String what
 double? _readUsage(Map<String, dynamic> parent, String key, String what) {
   final value = _readNullableNumber(parent, key, what);
   if (value != null && (value < pcStatsMinUsage || value > pcStatsMaxUsage)) {
-    throw PcStatsFormatException("'$what' deve essere nell'intervallo [$pcStatsMinUsage, $pcStatsMaxUsage].");
+    throw PcStatsFormatException(
+      "'$what' deve essere nell'intervallo [$pcStatsMinUsage, $pcStatsMaxUsage].",
+    );
   }
   return value;
 }
@@ -232,7 +304,9 @@ double? _readUsage(Map<String, dynamic> parent, String key, String what) {
 double? _readTemp(Map<String, dynamic> parent, String key, String what) {
   final value = _readNullableNumber(parent, key, what);
   if (value != null && (value < pcStatsMinTemp || value > pcStatsMaxTemp)) {
-    throw PcStatsFormatException("'$what' deve essere nell'intervallo [$pcStatsMinTemp, $pcStatsMaxTemp].");
+    throw PcStatsFormatException(
+      "'$what' deve essere nell'intervallo [$pcStatsMinTemp, $pcStatsMaxTemp].",
+    );
   }
   return value;
 }
@@ -241,7 +315,9 @@ String? _readTempKind(Map<String, dynamic> gpu) {
   final value = _require(gpu, 'tempKind', 'gpu.tempKind');
   if (value == null) return null;
   if (value == 'core' || value == 'hotspot') return value as String;
-  throw PcStatsFormatException("'gpu.tempKind' deve essere 'core', 'hotspot' o null.");
+  throw PcStatsFormatException(
+    "'gpu.tempKind' deve essere 'core', 'hotspot' o null.",
+  );
 }
 
 List<String> _readIssues(Map<String, dynamic> root) {
