@@ -78,7 +78,7 @@ Risposta `200 OK`, `Content-Type: application/json; charset=utf-8`, oggetto JSON
 |---|---|---|
 | `name` | string \| null | Modello della CPU; `null` se non determinabile. |
 | `usage` | numero \| null | Utilizzo CPU in percentuale, intervallo `[0, 100]`; `null` se non disponibile (es. prima baseline dopo avvio/risveglio). |
-| `temp` | numero \| null | Temperatura CPU in °C, intervallo `[-50, 200]`; `null` se non disponibile. Fino alla chiusura della issue #9 il servizio con privilegi minimi restituisce `null` con `cpu_temp_unavailable`. |
+| `temp` | numero \| null | Temperatura CPU in °C, intervallo `[-50, 200]`; `null` se non disponibile. Fino alla chiusura della issue #22 il servizio con privilegi minimi restituisce `null` con `cpu_temp_unavailable`. |
 
 #### Oggetto `gpu`
 
@@ -100,7 +100,7 @@ Tutte le chiavi indicate come obbligatorie devono essere presenti; i valori nume
 | Codice | Significato |
 |---|---|
 | `cpu_usage_unavailable` | Utilizzo CPU non calcolabile (baseline non pronta o errore di lettura). |
-| `cpu_temp_unavailable` | Temperatura CPU non disponibile: sensore assente oppure device PawnIO non accessibile con i privilegi minimi (comportamento previsto fino alla issue #9). |
+| `cpu_temp_unavailable` | Temperatura CPU non disponibile: sensore assente oppure device PawnIO non accessibile con i privilegi minimi (comportamento previsto fino alla issue #22). |
 | `gpu_usage_unavailable` | Utilizzo GPU non disponibile: nessun sensore LHM e fallback PDH non riuscito o adattatore non identificato. |
 | `gpu_temp_unavailable` | Temperatura GPU non disponibile: nessun sensore LHM utilizzabile. |
 

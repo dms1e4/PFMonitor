@@ -8,7 +8,7 @@ Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU
 - **Core** (`net10.0`, testabile su Linux): modelli e parser/serializzatore del contratto JSON e logica pura di campionamento in `host/HomeCanvasPcStats.Core/` (delta CPU con baseline, parsing/aggregazione PDH per LUID, selezione sensori, cache breve, serializzazione letture e isolamento errori).
 - **Host Windows** (`net10.0-windows`): provider Windows in `host/HomeCanvasPcStats/` per `GetSystemTimes`, DXGI, LibreHardwareMonitorLib (versione esatta `0.9.6`) e fallback PDH `GPU Engine` (`System.Diagnostics.PerformanceCounter` `10.0.16`); servizio HTTPS, CLI e installer nella Fase 3.
 - **Limite CPU oltre 64 processori:** `GetSystemTimes` copre solo il processor group chiamante; l'host rileva più processor group attivi e restituisce `cpu.usage: null` con `cpu_usage_unavailable` invece di una percentuale parziale.
-- **Temperatura CPU:** resta letta via LHM; con l'ACL predefinita di PawnIO e privilegi minimi produce `cpu.temp: null` e `cpu_temp_unavailable` fino alla issue #9. I valori reali dipendono da hardware e driver e vanno verificati sul target.
+- **Temperatura CPU:** resta letta via LHM; con l'ACL predefinita di PawnIO e privilegi minimi produce `cpu.temp: null` e `cpu_temp_unavailable` fino alla issue #22. I valori reali dipendono da hardware e driver e vanno verificati sul target.
 - **Widget** `dms1e4_pc_stats`: scheletro in `widgets/dms1e4_pc_stats/` con parser del contratto e tile minimale; UI completa, cache e stati di errore nella Fase 4.
 - **Fake host HTTPS**: `tools/fake_host.py` (solo libreria standard Python) per sviluppo e test del contratto e del widget.
 - **Libreria HomeCanvas**: `tools/`, `templates/`, `app-ref`, `.flutter-version` derivati da [HomeCanvas-Widgets](https://github.com/vwillcox/HomeCanvas-Widgets) e fissati a versioni esatte.
@@ -20,7 +20,7 @@ Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU
 
 ### Esito Fase 0 (18/12/2026)
 
-Gate superato con la riserva tracciata nella issue #9: TLS, firewall e metriche GPU/CPU usage verificate su PC e Pi reali; la temperatura CPU resta `null` con `cpu_temp_unavailable` finché non sarà implementata l'ACL del device PawnIO ristretta all'account del servizio. Evidenze in [`docs/fase-0-report.md`](docs/fase-0-report.md).
+Gate superato con la riserva tracciata nella issue #22: TLS, firewall e metriche GPU/CPU usage verificate su PC e Pi reali; la temperatura CPU resta `null` con `cpu_temp_unavailable` finché non sarà implementata l'ACL del device PawnIO ristretta all'account del servizio. Evidenze in [`docs/fase-0-report.md`](docs/fase-0-report.md).
 
 ## Struttura
 

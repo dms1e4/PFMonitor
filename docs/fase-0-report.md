@@ -2,13 +2,13 @@
 
 - **Data:** 18/12/2026
 - **Issue:** #1 — `[Gate][Fase 0] Verificare fattibilità su PC Windows e Raspberry Pi`
-- **Follow-up:** #9 — `[Fase 3][Follow-up Fase 0] Abilitare la temperatura CPU con ACL PawnIO ristretta all'account del servizio`
+- **Follow-up:** #22 — `[Fase 3][Follow-up Fase 0] Abilitare la temperatura CPU con ACL PawnIO ristretta all'account del servizio`
 - **Branch:** `fase-0/fattibilita`
 - **Stato:** evidenze sanificate (nessun token, password, chiave privata o certificato privato).
 
 ## 1. Esito
 
-**GO con riserva tracciata nella issue #9.**
+**GO con riserva tracciata nella issue #22.**
 
 | Voce | Esito | Note |
 |---|---|---|
@@ -18,7 +18,7 @@
 | CPU usage | **PASS** | `GetSystemTimes` con delta; ok anche con account a privilegi minimi |
 | GPU usage | **PASS** | Sensori LHM e fallback PDH `GPU Engine` per LUID DXGI; ok anche con account a privilegi minimi |
 | Temperatura GPU | **PASS** | `GPU Core` (tempKind `core`) e `GPU Hot Spot` disponibili; ok anche con account a privilegi minimi |
-| Temperatura CPU con privilegi minimi | **FAIL (previsto, differito)** | ACL predefinita del device PawnIO `D:P(A;;GA;;;SY)(A;;GA;;;BA)`: accesso negato all'account standard; `cpu.temp: null`, `issues: ["cpu_temp_unavailable"]`. Decisione utente: implementare in #9 (opzione B) |
+| Temperatura CPU con privilegi minimi | **FAIL (previsto, differito)** | ACL predefinita del device PawnIO `D:P(A;;GA;;;SY)(A;;GA;;;BA)`: accesso negato all'account standard; `cpu.temp: null`, `issues: ["cpu_temp_unavailable"]`. Decisione utente: implementare in #22 (opzione B) |
 | Budget risorse | **PARZIALE** | CPU a riposo ≈ 0%, media 0,16% della capacità totale a polling 2 s (budget <0,5% ok); working set 77–84 MB (obiettivo ≤40 MB non raggiunto dal probe temporaneo; da verificare/ottimizzare in Fase 3) |
 
 ## 2. Ambiente
@@ -91,7 +91,7 @@ Risposta `GET /v1/stats` con `pfprobe` (dal Pi via Dio):
 
 - L'apertura di `\\?\GLOBALROOT\Device\PawnIO` da processo non elevato restituisce `ERROR_ACCESS_DENIED` (Win32 errore 5) per l'ACL predefinita del device (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`).
 - L'autore di PawnIO (namazso/PawnIO.Setup#12) conferma che esporre il device ai non amministratori è possibile modificandone la security descriptor, ma avverte che i moduli PawnIO possono eseguire operazioni pericolose (MSR, gestione energia/overclock) e che l'accesso equivale di fatto a privilegi effettivi di amministratore per gli account autorizzati.
-- **Decisione dell'utente (18/12/2026):** la temperatura CPU deve essere mostrata nel widget; fino all'implementazione dell'opzione B (issue #9) resta `cpu.temp: null` con `issues: ["cpu_temp_unavailable"]` e il widget mostra "n/d". L'opzione B prevede un ACL del device PawnIO ristretto al solo SID dell'account dedicato del servizio (oltre a SYSTEM/Administrators), senza elevare il servizio a amministratore/LocalSystem. Dettagli operativi nella issue #9.
+- **Decisione dell'utente (18/12/2026):** la temperatura CPU deve essere mostrata nel widget; fino all'implementazione dell'opzione B (issue #22) resta `cpu.temp: null` con `issues: ["cpu_temp_unavailable"]` e il widget mostra "n/d". L'opzione B prevede un ACL del device PawnIO ristretto al solo SID dell'account dedicato del servizio (oltre a SYSTEM/Administrators), senza elevare il servizio a amministratore/LocalSystem. Dettagli operativi nella issue #22.
 
 ## 5. TLS e fiducia del client HomeCanvas sul Pi
 
@@ -187,12 +187,12 @@ Probe self-contained single-file `win-x64` ReadyToRun con Kestrel/ASP.NET Core (
 
 - .NET 10 SDK 10.0.405.
 - HVCI/VBS abilitato (Integrità della memoria).
-- PawnIO 2.2.0 installato (driver/servizio attivo) — necessario per la issue #9 e le fasi successive.
+- PawnIO 2.2.0 installato (driver/servizio attivo) — necessario per la issue #22 e le fasi successive.
 - Profilo di rete Ethernet Privato e prenotazione DHCP `192.168.1.213` sul router.
 - HomeCanvas v2.1.1 sul Pi senza modifiche al trust store (CA di test rimossa).
 
 ## 9. Decisione e follow-up
 
-- Esito registrato nella issue #1: **GO con riserva #9**.
-- Issue #9 creata con: obiettivo (temperatura CPU con privilegi minimi), impedimento riscontrato (ACL PawnIO predefinita `D:P(A;;GA;;;SY)(A;;GA;;;BA)`), decisione dell'utente, attività per l'opzione B (ACL del device PawnIO ristretta al SID del service account, idempotenza/reversibilità in installer/uninstaller, test positivi e negativi, documentazione) e criteri di accettazione.
-- `PIANO_PC_STATS.md` e `AGENTS.md` aggiornati per riflettere l'esito e il comportamento temporaneo: `cpu.temp: null` con `issues: ["cpu_temp_unavailable"]`, widget "n/d", issue #9 da chiudere prima della validazione end-to-end della Fase 5.
+- Esito registrato nella issue #1: **GO con riserva #22**.
+- Issue #22 creata con: obiettivo (temperatura CPU con privilegi minimi), impedimento riscontrato (ACL PawnIO predefinita `D:P(A;;GA;;;SY)(A;;GA;;;BA)`), decisione dell'utente, attività per l'opzione B (ACL del device PawnIO ristretta al SID del service account, idempotenza/reversibilità in installer/uninstaller, test positivi e negativi, documentazione) e criteri di accettazione.
+- `PIANO_PC_STATS.md` e `AGENTS.md` aggiornati per riflettere l'esito e il comportamento temporaneo: `cpu.temp: null` con `issues: ["cpu_temp_unavailable"]`, widget "n/d", issue #22 da chiudere prima della validazione end-to-end della Fase 5.
