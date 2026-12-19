@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -32,29 +33,82 @@ const String _missingCpuTempBody = '''
 }
 ''';
 
-DashboardWidgetContext _ctx([Map<String, dynamic> options = const {}]) => DashboardWidgetContext(
-      config: DashboardWidgetConfig(
-        id: 'w1',
-        type: pcStatsType,
-        x: 0,
-        y: 0,
-        width: 3,
-        height: 3,
-        options: Map<String, dynamic>.from(options),
-      ),
-      theme: kBuiltInThemes.first,
+const String _allNullBody = '''
+{
+  "schema": 1,
+  "host": "SIMONE",
+  "time": "2026-12-18T17:21:22Z",
+  "cpu": { "name": null, "usage": null, "temp": null },
+  "gpu": { "name": null, "usage": null, "temp": null, "tempKind": null },
+  "issues": ["cpu_usage_unavailable", "cpu_temp_unavailable", "gpu_usage_unavailable", "gpu_temp_unavailable"]
+}
+''';
+
+const String _longNamesStatsBody = '''
+{
+  "schema": 1,
+  "host": "DESKTOP-STUDIO-PRINCIPALE",
+  "time": "2026-12-18T17:21:22Z",
+  "cpu": { "name": "12th Gen Intel(R) Core(TM) i9-12900K Very Long Processor Name", "usage": 12.4, "temp": 54.0 },
+  "gpu": { "name": "NVIDIA GeForce RTX 4090 Founders Edition Long Name", "usage": 33.0, "temp": 61.0, "tempKind": "core" },
+  "issues": []
+}
+''';
+
+PcStatsSnapshot _snapshot({String host = 'SIMONE', double cpuUsage = 12.4}) =>
+    PcStatsSnapshot.parse(
+      _statsBody
+          .replaceFirst('"SIMONE"', '"$host"')
+          .replaceFirst('12.4', '$cpuUsage'),
     );
 
-Widget _host(Widget child, {bool shown = true}) => MaterialApp(
-      home: Scaffold(
+DashboardWidgetContext _ctx([
+  Map<String, dynamic> options = const {},
+  DashboardTheme? theme,
+]) => DashboardWidgetContext(
+  config: DashboardWidgetConfig(
+    id: 'w1',
+    type: pcStatsType,
+    x: 0,
+    y: 0,
+    width: 3,
+    height: 3,
+    options: Map<String, dynamic>.from(options),
+  ),
+  theme: theme ?? kBuiltInThemes.first,
+);
+
+Widget _host(
+  Widget child, {
+  bool shown = true,
+  Size size = const Size(360, 340),
+  double textScale = 1.0,
+}) => MaterialApp(
+  home: Builder(
+    builder: (context) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(textScale)),
+      child: Scaffold(
         body: TickerMode(
           enabled: shown,
           child: Center(
-            child: SizedBox(width: 360, height: 360, child: child),
+            child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: child,
+            ),
           ),
         ),
       ),
-    );
+    ),
+  ),
+);
+
+Future<void> _pumpFetch(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump();
+  await tester.pump();
+}
 
 class _FakeAdapter implements HttpClientAdapter {
   _FakeAdapter(this.body, {this.status = 200});
@@ -103,194 +157,959 @@ void main() {
       expect(options.keys, ['address', 'name', 'refresh', 'token']);
 
       expect(options['address']!.kind, OptionKind.text);
+      expect(options['address']!.defaultValue, '');
+      expect(options['address']!.help, contains('https://192.168.1.213:8765'));
       expect(options['name']!.kind, OptionKind.text);
       expect(options['refresh']!.kind, OptionKind.choice);
       expect(options['refresh']!.defaultValue, '2');
       expect(options['refresh']!.choices.keys, ['2', '3', '5', '10']);
       expect(options['token']!.kind, OptionKind.secret);
       expect(options['token']!.defaultValue, '');
+      expect(options['token']!.help, contains('unencrypted'));
 
       expect(t.preview, isNotEmpty);
     });
   });
 
   group('address parsing', () {
-    test('accepts simple HTTPS addresses and normalizes them', () {
-      expect(parsePcStatsAddress('https://192.168.1.213:8765')?.toString(), 'https://192.168.1.213:8765');
-      expect(parsePcStatsAddress('  https://192.168.1.213:8765/  ')?.toString(), 'https://192.168.1.213:8765');
-    });
+    test(
+      'accepts HTTPS with private IPv4 and explicit port, normalizing path',
+      () {
+        expect(
+          parsePcStatsAddress('https://192.168.1.213:8765')?.toString(),
+          'https://192.168.1.213:8765',
+        );
+        expect(
+          parsePcStatsAddress('  https://192.168.1.213:8765/  ')?.toString(),
+          'https://192.168.1.213:8765',
+        );
+        expect(parsePcStatsAddress('https://10.0.0.5:443')?.port, 443);
+        expect(
+          parsePcStatsAddress('https://10.0.0.5:443')?.toString(),
+          'https://10.0.0.5',
+        );
+        expect(
+          parsePcStatsAddress('https://10.0.0.5:8443')?.toString(),
+          'https://10.0.0.5:8443',
+        );
+        expect(
+          parsePcStatsAddress('https://172.16.0.1:8765')?.toString(),
+          'https://172.16.0.1:8765',
+        );
+        expect(
+          parsePcStatsAddress('https://172.31.255.254:8765')?.toString(),
+          'https://172.31.255.254:8765',
+        );
+        expect(
+          parsePcStatsAddress('https://127.0.0.1:8765')?.toString(),
+          'https://127.0.0.1:8765',
+        );
+      },
+    );
 
-    test('rejects missing, plain HTTP and decorated addresses', () {
-      for (final raw in <String>[
-        '',
-        '   ',
-        '192.168.1.213:8765',
-        'http://192.168.1.213:8765',
-        'https://user:pass@192.168.1.213:8765',
-        'https://192.168.1.213:8765/path',
-        'https://192.168.1.213:8765/?x=1',
-        'https://192.168.1.213:8765/#frag',
-      ]) {
-        expect(parsePcStatsAddress(raw), isNull, reason: raw);
-      }
-    });
+    test(
+      'rejects missing, non-HTTPS, public, hostname and decorated addresses',
+      () {
+        for (final raw in <String>[
+          '',
+          '   ',
+          '192.168.1.213:8765',
+          'http://192.168.1.213:8765',
+          'https://192.168.1.213',
+          'https://192.168.1.213:0',
+          'https://192.168.1.213:65536',
+          'https://8.8.8.8:8765',
+          'https://172.15.0.1:8765',
+          'https://172.32.0.1:8765',
+          'https://192.169.1.1:8765',
+          'https://192.168.1:8765',
+          'https://192.168.1.256:8765',
+          'https://192.168.01.2:8765',
+          'https://example.com:8765',
+          'https://localhost:8765',
+          'https://user:pass@192.168.1.213:8765',
+          'https://192.168.1.213:8765/path',
+          'https://192.168.1.213:8765/?x=1',
+          'https://192.168.1.213:8765/#frag',
+        ]) {
+          expect(parsePcStatsAddress(raw), isNull, reason: raw);
+        }
+      },
+    );
   });
 
   group('fetchPcStats', () {
-    test('calls the fixed stats path with timeouts disabled redirects and optional bearer', () async {
-      final adapter = _FakeAdapter(_statsBody);
-      final dio = pcStatsDioWithAdapter(adapter);
+    test(
+      'configures HomeCanvas client timeouts, redirects and fixed path',
+      () async {
+        final client = pcStatsHttpClient();
+        addTearDown(() => client.close(force: true));
+        expect(client.options.connectTimeout, const Duration(seconds: 2));
+        expect(client.options.receiveTimeout, const Duration(seconds: 4));
+        expect(client.options.followRedirects, isFalse);
 
-      final snapshot = await fetchPcStats(
-        _ctx({'address': 'https://192.168.1.213:8765/', 'token': 'not-a-real-token'}),
-        dio: dio,
-      );
+        final adapter = _FakeAdapter(_statsBody);
+        final dio = pcStatsDioWithAdapter(adapter);
+        final snapshot = await fetchPcStats(
+          _ctx({
+            'address': 'https://192.168.1.213:8765/',
+            'token': '  not-a-real-token  ',
+          }),
+          dio: dio,
+        );
 
-      expect(snapshot.cpu.usage, 12.4);
-      expect(adapter.requests, hasLength(1));
-      final req = adapter.requests.single;
-      expect(req.uri.toString(), 'https://192.168.1.213:8765/v1/stats');
-      expect(req.method, 'GET');
-      expect(req.followRedirects, isFalse);
-      expect(req.responseType, ResponseType.plain);
-      expect(req.headers['Authorization'], 'Bearer not-a-real-token');
-    });
+        expect(snapshot.cpu.usage, 12.4);
+        expect(adapter.requests, hasLength(1));
+        final req = adapter.requests.single;
+        expect(req.uri.toString(), 'https://192.168.1.213:8765/v1/stats');
+        expect(req.method, 'GET');
+        expect(req.followRedirects, isFalse);
+        expect(req.responseType, ResponseType.plain);
+        expect(req.headers['Authorization'], 'Bearer not-a-real-token');
+      },
+    );
 
     test('omits Authorization when the token option is empty', () async {
       final adapter = _FakeAdapter(_statsBody);
       final dio = pcStatsDioWithAdapter(adapter);
 
-      await fetchPcStats(_ctx({'address': 'https://192.168.1.213:8765'}), dio: dio);
+      await fetchPcStats(
+        _ctx({'address': 'https://192.168.1.213:8765'}),
+        dio: dio,
+      );
 
-      expect(adapter.requests.single.headers.containsKey('Authorization'), isFalse);
-    });
-
-    test('rejects missing address before any network call', () async {
-      final adapter = _FakeAdapter(_statsBody);
-      final dio = pcStatsDioWithAdapter(adapter);
-
-      await expectLater(fetchPcStats(_ctx(), dio: dio), throwsA(isA<PcStatsConfigurationException>()));
-      expect(adapter.requests, isEmpty);
-    });
-
-    test('maps HTTP errors to PcStatsHttpException', () async {
-      final adapter = _FakeAdapter('{"error":"unauthorized"}', status: 401);
-      final dio = pcStatsDioWithAdapter(adapter);
-
-      await expectLater(
-        fetchPcStats(_ctx({'address': 'https://192.168.1.213:8765'}), dio: dio),
-        throwsA(isA<PcStatsHttpException>().having((e) => e.statusCode, 'statusCode', 401)),
+      expect(
+        adapter.requests.single.headers.containsKey('Authorization'),
+        isFalse,
       );
     });
 
-    test('lets parser errors through for malformed or unsupported bodies', () async {
-      final invalid = pcStatsDioWithAdapter(_FakeAdapter('{not json'));
-      await expectLater(
-        fetchPcStats(_ctx({'address': 'https://192.168.1.213:8765'}), dio: invalid),
-        throwsA(isA<PcStatsFormatException>()),
-      );
+    test(
+      'rejects missing or invalid configuration before any network call',
+      () async {
+        final adapter = _FakeAdapter(_statsBody);
+        final dio = pcStatsDioWithAdapter(adapter);
 
-      final wrongSchema = pcStatsDioWithAdapter(_FakeAdapter('{"schema":2}'));
-      await expectLater(
-        fetchPcStats(_ctx({'address': 'https://192.168.1.213:8765'}), dio: wrongSchema),
-        throwsA(isA<PcStatsUnsupportedSchemaException>()),
+        await expectLater(
+          fetchPcStats(_ctx(), dio: dio),
+          throwsA(
+            isA<PcStatsConfigurationException>().having(
+              (e) => e.missing,
+              'missing',
+              isTrue,
+            ),
+          ),
+        );
+        await expectLater(
+          fetchPcStats(
+            _ctx({'address': 'http://192.168.1.213:8765'}),
+            dio: dio,
+          ),
+          throwsA(
+            isA<PcStatsConfigurationException>().having(
+              (e) => e.missing,
+              'missing',
+              isFalse,
+            ),
+          ),
+        );
+        await expectLater(
+          fetchPcStats(_ctx({'address': 'https://8.8.8.8:8765'}), dio: dio),
+          throwsA(
+            isA<PcStatsConfigurationException>().having(
+              (e) => e.missing,
+              'missing',
+              isFalse,
+            ),
+          ),
+        );
+        expect(adapter.requests, isEmpty);
+      },
+    );
+
+    test(
+      'maps HTTP errors including redirects and 401 to PcStatsHttpException',
+      () async {
+        for (final status in <int>[301, 401, 404, 405, 500]) {
+          final adapter = _FakeAdapter(
+            '{"error":"unexpected"}',
+            status: status,
+          );
+          final dio = pcStatsDioWithAdapter(adapter);
+
+          await expectLater(
+            fetchPcStats(
+              _ctx({'address': 'https://192.168.1.213:8765'}),
+              dio: dio,
+            ),
+            throwsA(
+              isA<PcStatsHttpException>().having(
+                (e) => e.statusCode,
+                'statusCode',
+                status,
+              ),
+            ),
+            reason: 'HTTP $status',
+          );
+        }
+      },
+    );
+
+    test(
+      'lets parser errors through for malformed or unsupported bodies',
+      () async {
+        final invalid = pcStatsDioWithAdapter(_FakeAdapter('{not json'));
+        await expectLater(
+          fetchPcStats(
+            _ctx({'address': 'https://192.168.1.213:8765'}),
+            dio: invalid,
+          ),
+          throwsA(isA<PcStatsFormatException>()),
+        );
+
+        final wrongSchema = pcStatsDioWithAdapter(_FakeAdapter('{"schema":2}'));
+        await expectLater(
+          fetchPcStats(
+            _ctx({'address': 'https://192.168.1.213:8765'}),
+            dio: wrongSchema,
+          ),
+          throwsA(isA<PcStatsUnsupportedSchemaException>()),
+        );
+      },
+    );
+  });
+
+  group('classification and thresholds', () {
+    test('classifies every error condition to a distinct kind and message', () {
+      final errors = <Object, PcStatsErrorKind>{
+        const PcStatsConfigurationException.missing():
+            PcStatsErrorKind.configurationMissing,
+        const PcStatsConfigurationException.invalid():
+            PcStatsErrorKind.configurationInvalid,
+        const PcStatsTlsException(): PcStatsErrorKind.tls,
+        const PcStatsTimeoutException(): PcStatsErrorKind.timeout,
+        const PcStatsUnreachableException(): PcStatsErrorKind.unreachable,
+        const PcStatsHttpException(401): PcStatsErrorKind.unauthorized,
+        const PcStatsHttpException(500): PcStatsErrorKind.http,
+        const PcStatsUnsupportedSchemaException(2):
+            PcStatsErrorKind.unsupportedSchema,
+        PcStatsFormatException('bad'): PcStatsErrorKind.invalidResponse,
+      };
+      final messages = <String>{};
+      for (final entry in errors.entries) {
+        final error = pcStatsErrorFor(entry.key);
+        expect(error.kind, entry.value);
+        messages.add(error.message);
+      }
+      expect(messages.length, errors.length);
+      expect(
+        pcStatsErrorFor(PcStatsHttpException(401)).message,
+        contains('token'),
+      );
+      expect(
+        pcStatsErrorFor(const PcStatsHttpException(401)).message,
+        isNot(contains('not-a-real-token')),
+      );
+    });
+
+    test('temperature thresholds distinguish core and hotspot; usage thresholds apply', () {
+      expect(pcStatsUsageLevel(null), PcStatsLevel.normal);
+      expect(pcStatsUsageLevel(69.9), PcStatsLevel.normal);
+      expect(pcStatsUsageLevel(70), PcStatsLevel.warn);
+      expect(pcStatsUsageLevel(89.9), PcStatsLevel.warn);
+      expect(pcStatsUsageLevel(90), PcStatsLevel.critical);
+
+      expect(pcStatsTempLevel(null, tempKind: 'core'), PcStatsLevel.normal);
+      expect(pcStatsTempLevel(74.9, tempKind: 'core'), PcStatsLevel.normal);
+      expect(pcStatsTempLevel(75, tempKind: 'core'), PcStatsLevel.warn);
+      expect(pcStatsTempLevel(85, tempKind: 'core'), PcStatsLevel.critical);
+      expect(pcStatsTempLevel(88, tempKind: 'hotspot'), PcStatsLevel.normal);
+      expect(pcStatsTempLevel(90, tempKind: 'hotspot'), PcStatsLevel.warn);
+      expect(pcStatsTempLevel(100, tempKind: 'hotspot'), PcStatsLevel.critical);
+      expect(pcStatsTempLevel(88, tempKind: null), PcStatsLevel.critical);
+    });
+
+    test('formats age and marks stale data as old', () {
+      expect(formatPcStatsAge(Duration.zero), 'ora');
+      expect(formatPcStatsAge(const Duration(seconds: 1)), '1 s fa');
+      expect(formatPcStatsAge(const Duration(seconds: 59)), '59 s fa');
+      expect(formatPcStatsAge(const Duration(seconds: 60)), '1 min fa');
+      expect(formatPcStatsAge(const Duration(minutes: 61)), '1 h fa');
+      expect(formatPcStatsAge(const Duration(hours: 25)), '1 g fa');
+      expect(formatPcStatsAge(const Duration(seconds: -5)), 'ora');
+      expect(
+        pcStatsAgeLabel(const Duration(seconds: 5), stale: false),
+        'Aggiornato 5 s fa',
+      );
+      expect(
+        pcStatsAgeLabel(const Duration(seconds: 45), stale: true),
+        'Ultimo dato: 45 s fa',
       );
     });
   });
 
-  group('PC stats tile skeleton', () {
-    testWidgets('shows a configuration hint and does not fetch without an address', (tester) async {
-      var calls = 0;
-      await tester.pumpWidget(_host(PcStatsTile(
-        w: _ctx(),
-        fetcher: (_) async {
+  group('cache', () {
+    test('keeps up to 16 destinations and evicts the least recently used', () {
+      var now = DateTime.utc(2026, 12, 19, 12);
+      final cache = PcStatsCache(clock: () => now);
+      expect(cache.capacity, 16);
+      expect(pcStatsCache.capacity, 16);
+
+      for (var i = 0; i < 16; i++) {
+        cache.write(
+          Uri.parse('https://192.168.1.$i:8765'),
+          _snapshot(host: 'PC$i'),
+        );
+      }
+      expect(cache.length, 16);
+      expect(cache.keys.first, 'https://192.168.1.0:8765');
+
+      // Reading promotes destination 0 so destination 1 is the oldest.
+      expect(
+        cache.read(Uri.parse('https://192.168.1.0:8765'))?.snapshot.host,
+        'PC0',
+      );
+      expect(cache.keys.last, 'https://192.168.1.0:8765');
+
+      cache.write(
+        Uri.parse('https://192.168.1.16:8765'),
+        _snapshot(host: 'PC16'),
+      );
+      expect(cache.length, 16);
+      expect(cache.peek(Uri.parse('https://192.168.1.1:8765')), isNull);
+      expect(cache.peek(Uri.parse('https://192.168.1.0:8765')), isNotNull);
+      expect(cache.peek(Uri.parse('https://192.168.1.16:8765')), isNotNull);
+
+      now = now.add(const Duration(seconds: 1));
+      cache.write(
+        Uri.parse('https://192.168.1.16:8765'),
+        _snapshot(host: 'PC16-new'),
+      );
+      expect(cache.length, 16);
+      expect(
+        cache.peek(Uri.parse('https://192.168.1.16:8765'))?.snapshot.host,
+        'PC16-new',
+      );
+    });
+
+    test('keeps the last valid data fresh for 30 seconds and reports age', () {
+      final t0 = DateTime.utc(2026, 12, 19, 12);
+      final cache = PcStatsCache(clock: () => t0);
+      final destination = Uri.parse('https://192.168.1.213:8765');
+      cache.write(destination, _snapshot());
+
+      final entry = cache.read(destination)!;
+      expect(entry.age(t0), Duration.zero);
+      expect(entry.age(t0.subtract(const Duration(seconds: 5))), Duration.zero);
+      expect(entry.isFresh(t0.add(const Duration(seconds: 30))), isTrue);
+      expect(entry.isFresh(t0.add(const Duration(seconds: 31))), isFalse);
+      expect(
+        entry.age(t0.add(const Duration(seconds: 31))),
+        const Duration(seconds: 31),
+      );
+
+      cache.write(
+        destination,
+        _snapshot(cpuUsage: 55.0),
+        at: t0.add(const Duration(seconds: 10)),
+      );
+      final updated = cache.read(destination)!;
+      expect(updated.snapshot.cpu.usage, 55.0);
+      expect(updated.fetchedAt, t0.add(const Duration(seconds: 10)));
+    });
+  });
+
+  group('PC stats tile states', () {
+    testWidgets(
+      'shows missing and invalid configuration hints without fetching',
+      (tester) async {
+        var calls = 0;
+        Future<PcStatsSnapshot> fetcher(DashboardWidgetContext w) async {
           calls++;
           return PcStatsSnapshot.parse(_statsBody);
-        },
-      )));
-      await tester.pump();
-      await tester.pump();
+        }
 
-      expect(calls, 0);
-      expect(find.textContaining("Configura l'indirizzo HTTPS"), findsOneWidget);
+        await tester.pumpWidget(
+          _host(PcStatsTile(w: _ctx(), fetcher: fetcher)),
+        );
+        await _pumpFetch(tester);
+        expect(calls, 0);
+        expect(find.text(pcStatsMissingAddressMessage), findsOneWidget);
 
-      await tester.pumpWidget(const SizedBox());
-    });
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({'address': 'https://8.8.8.8:8765'}),
+              fetcher: fetcher,
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(calls, 0);
+        expect(find.text(pcStatsInvalidAddressMessage), findsOneWidget);
 
-    testWidgets('fetches after the first frame and renders CPU and GPU values', (tester) async {
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({'address': 'http://192.168.1.213:8765'}),
+              fetcher: fetcher,
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(calls, 0);
+        expect(find.text(pcStatsInvalidAddressMessage), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'shows loading first and then complete data after the first frame',
+      (tester) async {
+        final completer = Completer<PcStatsSnapshot>();
+        var calls = 0;
+        final cache = PcStatsCache();
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://192.168.1.213:8765',
+                'name': 'Studio',
+              }),
+              cache: cache,
+              fetcher: (_) {
+                calls++;
+                return completer.future;
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(calls, 1);
+        expect(find.text(pcStatsLoadingMessage), findsOneWidget);
+        expect(find.text('Studio'), findsOneWidget);
+
+        completer.complete(PcStatsSnapshot.parse(_statsBody));
+        await _pumpFetch(tester);
+
+        expect(find.text('Studio'), findsOneWidget);
+        expect(find.text('12%'), findsOneWidget);
+        expect(find.text('54 °C'), findsOneWidget);
+        expect(find.text('33%'), findsOneWidget);
+        expect(find.text('61 °C'), findsOneWidget);
+        expect(find.text(pcStatsLoadingMessage), findsNothing);
+        expect(cache.length, 1);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets('never fetches in build and polls while visible', (
+      tester,
+    ) async {
       var calls = 0;
-      await tester.pumpWidget(_host(PcStatsTile(
-        w: _ctx({'address': 'https://192.168.1.213:8765', 'name': 'Studio'}),
-        fetcher: (_) async {
-          calls++;
-          return PcStatsSnapshot.parse(_statsBody);
-        },
-      )));
-      await tester.pump();
-      await tester.pump();
-
-      expect(calls, 1);
-      expect(find.text('Studio'), findsOneWidget);
-      expect(find.text('CPU 12% · 54 °C'), findsOneWidget);
-      expect(find.text('GPU 33% · 61 °C'), findsOneWidget);
-
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('shows n/d for a missing metric and falls back to the host name', (tester) async {
-      await tester.pumpWidget(_host(PcStatsTile(
-        w: _ctx({'address': 'https://192.168.1.213:8765'}),
-        fetcher: (_) async => PcStatsSnapshot.parse(_missingCpuTempBody),
-      )));
-      await tester.pump();
-      await tester.pump();
-
-      expect(find.text('SIMONE'), findsOneWidget);
-      expect(find.text('CPU 3% · n/d'), findsOneWidget);
-      expect(find.text('GPU 1% · 35 °C'), findsOneWidget);
-
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('distinguishes parser errors in the skeleton', (tester) async {
-      await tester.pumpWidget(_host(PcStatsTile(
-        w: _ctx({'address': 'https://192.168.1.213:8765'}),
-        fetcher: (_) async => throw const PcStatsUnsupportedSchemaException(2),
-      )));
-      await tester.pump();
-      await tester.pump();
-      expect(find.text('Schema non supportato'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-
-      await tester.pumpWidget(_host(PcStatsTile(
-        w: _ctx({'address': 'https://192.168.1.213:8765'}),
-        fetcher: (_) async => throw PcStatsFormatException('bad'),
-      )));
-      await tester.pump();
-      await tester.pump();
-      expect(find.text('Risposta non valida'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('does not fetch while hidden and catches up once shown', (tester) async {
-      var calls = 0;
+      final cache = PcStatsCache();
       Future<PcStatsSnapshot> fetcher(DashboardWidgetContext w) async {
         calls++;
         return PcStatsSnapshot.parse(_statsBody);
       }
 
-      final options = {'address': 'https://192.168.1.213:8765'};
-      await tester.pumpWidget(_host(PcStatsTile(w: _ctx(options), fetcher: fetcher), shown: false));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 2));
-      expect(calls, 0);
+      await tester.pumpWidget(
+        _host(
+          PcStatsTile(
+            w: _ctx({'address': 'https://192.168.1.213:8765', 'refresh': '2'}),
+            cache: cache,
+            fetcher: fetcher,
+          ),
+        ),
+      );
+      await _pumpFetch(tester);
+      expect(calls, 1);
 
-      await tester.pumpWidget(_host(PcStatsTile(w: _ctx(options), fetcher: fetcher), shown: true));
-      await tester.pump();
-      await tester.pump();
+      // Rebuilding with the same settings does not start another request.
+      await tester.pumpWidget(
+        _host(
+          PcStatsTile(
+            w: _ctx({'address': 'https://192.168.1.213:8765', 'refresh': '2'}),
+            cache: cache,
+            fetcher: fetcher,
+          ),
+        ),
+      );
       await tester.pump();
       expect(calls, 1);
 
+      await tester.pump(const Duration(seconds: 2));
+      await _pumpFetch(tester);
+      expect(calls, 2);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+      'polls only while visible and fetches immediately on reappearance',
+      (tester) async {
+        var calls = 0;
+        final cache = PcStatsCache();
+        Future<PcStatsSnapshot> fetcher(DashboardWidgetContext w) async {
+          calls++;
+          return PcStatsSnapshot.parse(_statsBody);
+        }
+
+        final options = {
+          'address': 'https://192.168.1.213:8765',
+          'refresh': '5',
+        };
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(w: _ctx(options), cache: cache, fetcher: fetcher),
+            shown: false,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 12));
+        expect(calls, 0);
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(w: _ctx(options), cache: cache, fetcher: fetcher),
+            shown: true,
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(calls, 1);
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(w: _ctx(options), cache: cache, fetcher: fetcher),
+            shown: false,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 12));
+        expect(calls, 1);
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(w: _ctx(options), cache: cache, fetcher: fetcher),
+            shown: true,
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(calls, 2);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets('honours the refresh choice', (tester) async {
+      var calls = 0;
+      final cache = PcStatsCache();
+      Future<PcStatsSnapshot> fetcher(DashboardWidgetContext w) async {
+        calls++;
+        return PcStatsSnapshot.parse(_statsBody);
+      }
+
+      await tester.pumpWidget(
+        _host(
+          PcStatsTile(
+            w: _ctx({'address': 'https://192.168.1.213:8765', 'refresh': '5'}),
+            cache: cache,
+            fetcher: fetcher,
+          ),
+        ),
+      );
+      await _pumpFetch(tester);
+      expect(calls, 1);
+      await tester.pump(const Duration(seconds: 4));
+      expect(calls, 1);
+      await tester.pump(const Duration(seconds: 1));
+      await _pumpFetch(tester);
+      expect(calls, 2);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('shows n/d for missing metrics without false alarms', (
+      tester,
+    ) async {
+      final cache = PcStatsCache();
+      await tester.pumpWidget(
+        _host(
+          PcStatsTile(
+            w: _ctx({'address': 'https://192.168.1.213:8765'}),
+            cache: cache,
+            fetcher: (_) async => PcStatsSnapshot.parse(_missingCpuTempBody),
+          ),
+        ),
+      );
+      await _pumpFetch(tester);
+
+      expect(find.text('SIMONE'), findsOneWidget);
+      expect(find.text('3%'), findsOneWidget);
+      expect(find.text('n/d'), findsOneWidget);
+      expect(find.text('1%'), findsOneWidget);
+      expect(find.text('35 °C'), findsOneWidget);
+      expect(find.byKey(pcStatsErrorKey), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+
+      await tester.pumpWidget(
+        _host(
+          PcStatsTile(
+            w: _ctx({'address': 'https://192.168.1.214:8765'}),
+            cache: cache,
+            fetcher: (_) async => PcStatsSnapshot.parse(_allNullBody),
+          ),
+        ),
+      );
+      await _pumpFetch(tester);
+      expect(find.text('n/d'), findsNWidgets(4));
+      expect(find.byKey(pcStatsErrorKey), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+      'distinguishes TLS, unreachable, timeout, auth, response and schema errors',
+      (tester) async {
+        final cases = <Object, String>{
+          const PcStatsTlsException(): pcStatsTlsErrorMessage,
+          const PcStatsUnreachableException(): pcStatsUnreachableMessage,
+          const PcStatsTimeoutException(): pcStatsTimeoutMessage,
+          const PcStatsHttpException(401): pcStatsUnauthorizedMessage,
+          const PcStatsHttpException(500): 'Risposta inattesa (HTTP 500).',
+          const PcStatsUnsupportedSchemaException(2):
+              pcStatsUnsupportedSchemaMessage,
+          PcStatsFormatException('bad'): pcStatsInvalidResponseMessage,
+        };
+        for (final entry in cases.entries) {
+          await tester.pumpWidget(
+            _host(
+              PcStatsTile(
+                w: _ctx({'address': 'https://192.168.1.213:8765'}),
+                cache: PcStatsCache(),
+                fetcher: (_) async => throw entry.key,
+              ),
+            ),
+          );
+          await _pumpFetch(tester);
+          expect(
+            find.text(entry.value),
+            findsOneWidget,
+            reason: entry.key.runtimeType.toString(),
+          );
+          await tester.pumpWidget(const SizedBox());
+        }
+      },
+    );
+
+    testWidgets(
+      'keeps the last valid data on error and recovers on the next success',
+      (tester) async {
+        var fail = false;
+        var calls = 0;
+        final cache = PcStatsCache();
+        final t0 = DateTime.utc(2026, 12, 19, 12);
+        Future<PcStatsSnapshot> fetcher(DashboardWidgetContext w) async {
+          calls++;
+          if (fail) throw const PcStatsTlsException();
+          return PcStatsSnapshot.parse(
+            calls == 1 ? _statsBody : _statsBody.replaceFirst('12.4', '55.0'),
+          );
+        }
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://192.168.1.213:8765',
+                'refresh': '2',
+              }),
+              cache: cache,
+              clock: () => t0,
+              fetcher: fetcher,
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(find.text('12%'), findsOneWidget);
+
+        fail = true;
+        await tester.pump(const Duration(seconds: 2));
+        await _pumpFetch(tester);
+        expect(find.text('12%'), findsOneWidget);
+        expect(find.text('54 °C'), findsOneWidget);
+        expect(find.text(pcStatsTlsErrorMessage), findsOneWidget);
+        expect(find.byKey(pcStatsErrorKey), findsOneWidget);
+        expect(
+          cache
+              .read(Uri.parse('https://192.168.1.213:8765'))
+              ?.snapshot
+              .cpu
+              .usage,
+          12.4,
+        );
+
+        fail = false;
+        await tester.pump(const Duration(seconds: 2));
+        await _pumpFetch(tester);
+        expect(find.text('55%'), findsOneWidget);
+        expect(find.byKey(pcStatsErrorKey), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets('attenuates stale data with its age', (tester) async {
+      final cache = PcStatsCache();
+      var now = DateTime.utc(2026, 12, 19, 12);
+      var fail = false;
+      var calls = 0;
+      Future<PcStatsSnapshot> fetcher(DashboardWidgetContext w) async {
+        calls++;
+        if (fail) throw const PcStatsUnreachableException();
+        return PcStatsSnapshot.parse(_statsBody);
+      }
+
+      await tester.pumpWidget(
+        _host(
+          PcStatsTile(
+            w: _ctx({'address': 'https://192.168.1.213:8765', 'refresh': '2'}),
+            cache: cache,
+            clock: () => now,
+            fetcher: fetcher,
+          ),
+        ),
+      );
+      await _pumpFetch(tester);
+      expect(calls, 1);
+      expect(
+        tester.widget<Opacity>(find.byKey(pcStatsMetricsKey)).opacity,
+        1.0,
+      );
+      expect(find.text('Aggiornato ora'), findsOneWidget);
+
+      fail = true;
+      now = now.add(const Duration(seconds: 30));
+      await tester.pump(const Duration(seconds: 2));
+      await _pumpFetch(tester);
+      expect(
+        tester.widget<Opacity>(find.byKey(pcStatsMetricsKey)).opacity,
+        1.0,
+      );
+      expect(find.text('Aggiornato 30 s fa'), findsOneWidget);
+
+      now = now.add(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
+      await _pumpFetch(tester);
+      expect(
+        tester.widget<Opacity>(find.byKey(pcStatsMetricsKey)).opacity,
+        0.55,
+      );
+      expect(find.text('Ultimo dato: 31 s fa'), findsOneWidget);
+      expect(find.text('12%'), findsOneWidget);
+      expect(find.text(pcStatsUnreachableMessage), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+      'reads and writes the in-memory cache across tiles and errors',
+      (tester) async {
+        final cache = PcStatsCache();
+        final t0 = DateTime.utc(2026, 12, 19, 12);
+        final options = {'address': 'https://192.168.1.213:8765'};
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx(options),
+              cache: cache,
+              clock: () => t0,
+              fetcher: (_) async => PcStatsSnapshot.parse(_statsBody),
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(find.text('12%'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        final t1 = t0.add(const Duration(seconds: 40));
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx(options),
+              cache: cache,
+              clock: () => t1,
+              fetcher: (_) async => throw const PcStatsUnreachableException(),
+            ),
+          ),
+        );
+        await tester.pump();
+        // Cached data is visible immediately (stale), then the error keeps it.
+        expect(find.text('12%'), findsOneWidget);
+        expect(find.text('Ultimo dato: 40 s fa'), findsOneWidget);
+        await _pumpFetch(tester);
+        expect(find.text('12%'), findsOneWidget);
+        expect(find.text(pcStatsUnreachableMessage), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'switches destination immediately and ignores stale responses',
+      (tester) async {
+        final cache = PcStatsCache();
+        final now = DateTime.utc(2026, 12, 19, 12);
+        final oldAddress = 'https://192.168.1.10:8765';
+        final newAddress = 'https://192.168.1.11:8765';
+        cache.write(
+          Uri.parse(newAddress),
+          PcStatsSnapshot.parse(_statsBody.replaceFirst('12.4', '77.0')),
+          at: now,
+        );
+
+        final newCompleter = Completer<PcStatsSnapshot>();
+        var calls = 0;
+        Future<PcStatsSnapshot> fetcher(DashboardWidgetContext w) async {
+          calls++;
+          if (w.option<String>('address', '') == oldAddress) {
+            return PcStatsSnapshot.parse(_statsBody);
+          }
+          return newCompleter.future;
+        }
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({'address': oldAddress}),
+              cache: cache,
+              clock: () => now,
+              fetcher: fetcher,
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(find.text('12%'), findsOneWidget);
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({'address': newAddress}),
+              cache: cache,
+              clock: () => now,
+              fetcher: fetcher,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('77%'), findsOneWidget);
+        await _pumpFetch(tester);
+        expect(calls, 2);
+        newCompleter.complete(
+          PcStatsSnapshot.parse(_statsBody.replaceFirst('12.4', '88.0')),
+        );
+        await _pumpFetch(tester);
+        expect(find.text('88%'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets('never shows the token in the tile', (tester) async {
+      const fakeToken = 'fake-token-for-tests-only';
+      final cache = PcStatsCache();
+      await tester.pumpWidget(
+        _host(
+          PcStatsTile(
+            w: _ctx({
+              'address': 'https://192.168.1.213:8765',
+              'token': fakeToken,
+            }),
+            cache: cache,
+            fetcher: (_) async => PcStatsSnapshot.parse(_statsBody),
+          ),
+        ),
+      );
+      await _pumpFetch(tester);
+      expect(find.textContaining(fakeToken), findsNothing);
+      expect(find.text('12%'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('responsive layout', () {
+    final sizes = <String, Size>{
+      '2x2': const Size(220, 190),
+      '3x2': const Size(330, 190),
+      '4x3': const Size(440, 300),
+    };
+
+    for (final entry in sizes.entries) {
+      for (final scale in <double>[1.0, 1.6, 2.0]) {
+        testWidgets(
+          'fits ${entry.key} with text scale $scale without overflow',
+          (tester) async {
+            final cache = PcStatsCache();
+            await tester.pumpWidget(
+              _host(
+                PcStatsTile(
+                  w: _ctx({
+                    'address': 'https://192.168.1.213:8765',
+                    'name': 'PC Studio Principale',
+                  }),
+                  cache: cache,
+                  fetcher: (_) async =>
+                      PcStatsSnapshot.parse(_longNamesStatsBody),
+                ),
+                size: entry.value,
+                textScale: scale,
+              ),
+            );
+            await _pumpFetch(tester);
+            expect(
+              tester.takeException(),
+              isNull,
+              reason: '${entry.key} @ $scale',
+            );
+            expect(find.text('12%'), findsOneWidget);
+            expect(find.text('61 °C'), findsOneWidget);
+            expect(find.text('PC Studio Principale'), findsOneWidget);
+            await tester.pumpWidget(const SizedBox());
+          },
+        );
+      }
+    }
+
+    testWidgets('fits 2x2 with enlarged text and an error banner', (
+      tester,
+    ) async {
+      final cache = PcStatsCache();
+      final now = DateTime.utc(2026, 12, 19, 12);
+      var fail = false;
+      await tester.pumpWidget(
+        _host(
+          PcStatsTile(
+            w: _ctx({'address': 'https://192.168.1.213:8765'}),
+            cache: cache,
+            clock: () => now,
+            fetcher: (_) async {
+              if (fail) throw const PcStatsTlsException();
+              return PcStatsSnapshot.parse(_longNamesStatsBody);
+            },
+          ),
+          size: const Size(220, 190),
+          textScale: 2.0,
+        ),
+      );
+      await _pumpFetch(tester);
+      fail = true;
+      await tester.pump(const Duration(seconds: 2));
+      await _pumpFetch(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(pcStatsErrorKey), findsOneWidget);
+      expect(find.text(pcStatsTlsErrorMessage), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   });
