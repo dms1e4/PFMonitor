@@ -34,6 +34,7 @@ function Run-Test {
 
 $hostDir = Split-Path -Parent $PSScriptRoot
 . (Join-Path $hostDir 'InstallerCommon.ps1')
+. (Join-Path $hostDir 'InstallerVerify.ps1')
 
 $serviceSid = 'S-1-5-80-2177239043-3911656559-2594163737-2174476129-3088589985'
 
@@ -188,7 +189,7 @@ Run-Test 'Write-Utf8FileAtomic crea e sostituisce senza BOM ne residui' {
 }
 
 Run-Test 'Sintassi script PowerShell e vincoli statici' {
-    foreach ($name in @('install.ps1', 'uninstall.ps1', 'build.ps1', 'InstallerCommon.ps1')) {
+    foreach ($name in @('install.ps1', 'uninstall.ps1', 'build.ps1', 'InstallerCommon.ps1', 'InstallerCertificates.ps1', 'InstallerVerify.ps1')) {
         $path = Join-Path $hostDir $name
         $tokens = $null
         $errors = $null
@@ -206,6 +207,15 @@ Run-Test 'Sintassi script PowerShell e vincoli statici' {
     Assert-True ($installText -match 'DOTNET_BUNDLE_EXTRACT_BASE_DIR') 'directory estrazione single-file dedicata'
     Assert-True ($installText -match 'AllowServiceWrite') 'ACL di scrittura solo per la directory di estrazione'
     Assert-Equal 1 ([regex]::Matches($installText, 'Write-Output \("Token:')).Count 'token stampato una sola volta'
+    Assert-True ($installText -match 'Resolve-CertificatePlan') 'generazione/gestione idempotente CA e certificato server'
+    Assert-True ($installText -match 'Save-ManagedCertificatePlan') 'export solo CA pubblica'
+    Assert-True ($installText -match 'Get-InstallSummaryLines') 'riepilogo finale'
+    Assert-True ($installText -match 'Invoke-PostInstallVerification') 'verifica post-installazione'
+    Assert-True ($installText -match '\[switch\]\$Verify') 'parametro -Verify'
+    Assert-True ($installText -match '\[switch\]\$RenewCertificate') 'parametro -RenewCertificate'
+    Assert-True ($installText -match '\[switch\]\$RotateCa') 'parametro -RotateCa'
+    Assert-True ($installText -match '\$ExportCaTo') 'parametro -ExportCaTo'
+    Assert-True ($installText -notmatch 'Write-Output.*\$generatedToken.*(config|metadata|summary|json)') 'token non scritto in artefatti'
 
     $buildText = [IO.File]::ReadAllText((Join-Path $hostDir 'build.ps1'))
     Assert-True ($buildText -match 'PublishSingleFile=true') 'pubblicazione single-file'
@@ -219,6 +229,316 @@ Run-Test 'Sintassi script PowerShell e vincoli statici' {
     Assert-True ($uninstallText -match 'sc\.exe delete') 'uninstaller rimuove il servizio'
     Assert-True ($uninstallText -match 'Get-NetFirewallRule -Name \$script:FirewallRuleName') 'uninstaller rimuove solo la regola propria'
     Assert-True ($uninstallText -notmatch 'Remove-NetFirewallRule.*-All|Get-NetFirewallRule\s*\|\s*Remove') 'nessuna rimozione indiscriminata di regole'
+}
+
+Run-Test 'New-RestrictedAcl esclude il servizio per la chiave CA' {
+    $acl = New-RestrictedAcl -ServiceSid $serviceSid -ExcludeService
+    $rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+    Assert-Equal 2 $rules.Count 'due ACE esplicite'
+    $map = @{}
+    foreach ($rule in $rules) {
+        Assert-Equal ([System.Security.AccessControl.AccessControlType]::Allow) $rule.AccessControlType 'tipo Allow'
+        $map[$rule.IdentityReference.Value] = $rule
+    }
+    Assert-True $map.ContainsKey('S-1-5-18') 'SYSTEM presente'
+    Assert-True $map.ContainsKey('S-1-5-32-544') 'Administrators presente'
+    Assert-True (-not $map.ContainsKey($serviceSid)) 'service SID assente dalla chiave CA'
+    Assert-True (-not $map.ContainsKey('S-1-5-32-545')) 'Users assente'
+    Assert-True (-not $map.ContainsKey('S-1-1-0')) 'Everyone assente'
+    $rejected = $false
+    try { [void](New-RestrictedAcl -ServiceSid $serviceSid -Directory -AllowServiceWrite -ExcludeService) } catch { $rejected = $true }
+    Assert-True $rejected 'AllowServiceWrite+ExcludeService rifiutato'
+}
+
+Run-Test 'Generazione CA e certificato server con SAN e export solo pubblico' {
+    Initialize-InstallerCertificateHelper
+    $ca = New-LocalCertificateAuthority -ValidityDays 3650 -KeySize 2048
+    $server = New-ServerCertificate -ListenAddress '192.168.1.213' -CaCertificatePem $ca.CertificatePem -CaPrivateKeyPem $ca.PrivateKeyPem -ValidityDays 397
+    Assert-True ($ca.CertificatePem -match '^-----BEGIN CERTIFICATE-----') 'CA PEM pubblico'
+    Assert-True ($ca.PrivateKeyPem -match '^-----BEGIN PRIVATE KEY-----') 'CA chiave PKCS8'
+    Assert-True ($server.CertificatePem -match '^-----BEGIN CERTIFICATE-----') 'server PEM pubblico'
+    Assert-True ($server.PrivateKeyPem -match '^-----BEGIN PRIVATE KEY-----') 'server chiave PKCS8'
+    Assert-True ($ca.CertificatePem -notmatch 'PRIVATE KEY') 'CA pubblico senza chiave'
+    Assert-True ($server.CertificatePem -notmatch 'PRIVATE KEY') 'server pubblico senza chiave'
+    Assert-Equal $null ([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateCertificateAuthority($ca.CertificatePem, $ca.PrivateKeyPem, [DateTimeOffset]::UtcNow)) 'CA valida'
+    Assert-Equal $null ([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate($server.CertificatePem, $server.PrivateKeyPem, $ca.CertificatePem, '192.168.1.213', [DateTimeOffset]::UtcNow)) 'server valido con SAN IP'
+    Assert-True (-not [string]::IsNullOrEmpty([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate($server.CertificatePem, $server.PrivateKeyPem, $ca.CertificatePem, '192.168.1.222', [DateTimeOffset]::UtcNow))) 'SAN IP diverso rifiutato'
+    Assert-True (-not [string]::IsNullOrEmpty([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate($server.CertificatePem, $ca.PrivateKeyPem, $ca.CertificatePem, '192.168.1.213', [DateTimeOffset]::UtcNow))) 'chiave server non corrispondente rifiutata'
+    Assert-True (-not [string]::IsNullOrEmpty([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateCertificateAuthority($ca.CertificatePem, $server.PrivateKeyPem, [DateTimeOffset]::UtcNow))) 'chiave CA non corrispondente rifiutata'
+
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('pfmonitor-ca-test-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    try {
+        $plan = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213'
+        Assert-Equal 'created' $plan.Action 'piano iniziale created'
+        $exportPath = Save-ManagedCertificatePlan -Plan $plan -DataDirectory $directory -ServiceSid $null
+        Assert-Equal ([IO.Path]::GetFullPath((Join-Path $directory 'ca.crt'))) $exportPath 'export predefinito ca.crt'
+        $exportBytes = [IO.File]::ReadAllBytes($exportPath)
+        $storedBytes = [IO.File]::ReadAllBytes((Join-Path $directory 'ca.crt'))
+        Assert-True ([Convert]::ToBase64String($exportBytes) -eq [Convert]::ToBase64String($storedBytes)) 'export coincide con ca.crt'
+        $exportText = [IO.File]::ReadAllText($exportPath)
+        Assert-True ($exportText -match '-----BEGIN CERTIFICATE-----') 'export contiene certificato'
+        Assert-True ($exportText -notmatch 'PRIVATE KEY') 'export non contiene chiavi private'
+        Assert-True ([IO.File]::Exists((Join-Path $directory 'ca.key'))) 'chiave CA conservata in dataDir'
+        Assert-True ([IO.File]::Exists((Join-Path $directory 'server.key'))) 'chiave server conservata in dataDir'
+
+        $customExport = Save-ManagedCertificatePlan -Plan $plan -DataDirectory $directory -ServiceSid $null -ExportCaTo (Join-Path $directory 'export\ca-pubblica.crt')
+        Assert-Equal ([IO.Path]::GetFullPath((Join-Path $directory 'export\ca-pubblica.crt'))) $customExport 'export personalizzato'
+        Assert-True ([IO.File]::ReadAllText($customExport) -notmatch 'PRIVATE KEY') 'export personalizzato solo pubblico'
+        Assert-True ([IO.File]::ReadAllText($customExport) -match '-----BEGIN CERTIFICATE-----') 'export personalizzato certificato'
+        $blocked = $false
+        try { Save-ManagedCertificatePlan -Plan $plan -DataDirectory $directory -ServiceSid $null -ExportCaTo (Join-Path $directory 'ca.key') | Out-Null } catch { $blocked = $true }
+        Assert-True $blocked 'ExportCaTo non puo sovrascrivere ca.key'
+    }
+    finally {
+        Remove-Item -LiteralPath $directory -Recurse -Force
+    }
+}
+
+Run-Test 'Piano certificati idempotente, rinnovo server, rotazione CA e cambio SAN' {
+    Initialize-InstallerCertificateHelper
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('pfmonitor-plan-test-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    try {
+        $plan1 = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213'
+        Assert-Equal 'created' $plan1.Action 'primo piano created'
+        [void](Save-ManagedCertificatePlan -Plan $plan1 -DataDirectory $directory -ServiceSid $null)
+        $caPath = Join-Path $directory 'ca.crt'
+        $caKeyPath = Join-Path $directory 'ca.key'
+        $serverPath = Join-Path $directory 'server.crt'
+        $serverKeyPath = Join-Path $directory 'server.key'
+        $caBytes1 = [IO.File]::ReadAllBytes($caPath)
+        $caKeyBytes1 = [IO.File]::ReadAllBytes($caKeyPath)
+        $serverBytes1 = [IO.File]::ReadAllBytes($serverPath)
+        $serverKeyBytes1 = [IO.File]::ReadAllBytes($serverKeyPath)
+
+        $keep = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213'
+        Assert-Equal 'kept' $keep.Action 'secondo piano kept'
+        Assert-True (-not $keep.WriteCaCertificate -and -not $keep.WriteCaPrivateKey -and -not $keep.WriteServerCertificate -and -not $keep.WriteServerPrivateKey) 'nessuna riscrittura'
+        $keepServerPem = $keep.ServerCertificatePem
+        Assert-True ($keepServerPem -eq [IO.File]::ReadAllText($serverPath)) 'contenuto server invariato'
+        [void](Save-ManagedCertificatePlan -Plan $keep -DataDirectory $directory -ServiceSid $null)
+        Assert-True ([Convert]::ToBase64String($caBytes1) -eq [Convert]::ToBase64String([IO.File]::ReadAllBytes($caPath))) 'ca.crt invariato dopo rerun'
+        Assert-True ([Convert]::ToBase64String($caKeyBytes1) -eq [Convert]::ToBase64String([IO.File]::ReadAllBytes($caKeyPath))) 'ca.key invariato dopo rerun'
+        Assert-True ([Convert]::ToBase64String($serverBytes1) -eq [Convert]::ToBase64String([IO.File]::ReadAllBytes($serverPath))) 'server.crt invariato dopo rerun'
+        Assert-True ([Convert]::ToBase64String($serverKeyBytes1) -eq [Convert]::ToBase64String([IO.File]::ReadAllBytes($serverKeyPath))) 'server.key invariato dopo rerun'
+        Assert-Equal 4 @([IO.Directory]::GetFiles($directory) | Where-Object { [IO.Path]::GetFileName($_) -in @('ca.crt','ca.key','server.crt','server.key') }).Count 'nessun file duplicato'
+
+        $renew = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213' -RenewCertificate
+        Assert-Equal 'renewed-server' $renew.Action 'rinnovo server'
+        Assert-True (-not $renew.WriteCaCertificate -and -not $renew.WriteCaPrivateKey) 'CA non riscritta'
+        Assert-True ($renew.WriteServerCertificate -and $renew.WriteServerPrivateKey) 'server riscritto'
+        [void](Save-ManagedCertificatePlan -Plan $renew -DataDirectory $directory -ServiceSid $null)
+        Assert-True ([Convert]::ToBase64String($caBytes1) -eq [Convert]::ToBase64String([IO.File]::ReadAllBytes($caPath))) 'ca.crt invariato dopo rinnovo server'
+        Assert-True ([Convert]::ToBase64String($caKeyBytes1) -eq [Convert]::ToBase64String([IO.File]::ReadAllBytes($caKeyPath))) 'ca.key invariato dopo rinnovo server'
+        Assert-True ([IO.File]::ReadAllText($serverPath) -ne [Text.Encoding]::UTF8.GetString($serverBytes1)) 'server.crt cambiato dopo rinnovo'
+        Assert-Equal $null ([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate([IO.File]::ReadAllText($serverPath), [IO.File]::ReadAllText($serverKeyPath), [IO.File]::ReadAllText($caPath), '192.168.1.213', [DateTimeOffset]::UtcNow)) 'nuovo server valido con stessa CA'
+
+        $changedIp = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.214'
+        Assert-Equal 'renewed-server' $changedIp.Action 'cambio IP PC rinnova il server con stessa CA'
+        [void](Save-ManagedCertificatePlan -Plan $changedIp -DataDirectory $directory -ServiceSid $null)
+        Assert-Equal $null ([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate([IO.File]::ReadAllText($serverPath), [IO.File]::ReadAllText($serverKeyPath), [IO.File]::ReadAllText($caPath), '192.168.1.214', [DateTimeOffset]::UtcNow)) 'nuovo SAN IP valido'
+        Assert-True (-not [string]::IsNullOrEmpty([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate([IO.File]::ReadAllText($serverPath), [IO.File]::ReadAllText($serverKeyPath), [IO.File]::ReadAllText($caPath), '192.168.1.213', [DateTimeOffset]::UtcNow))) 'vecchio SAN IP non piu valido'
+
+        $rotate = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.214' -RotateCa
+        Assert-Equal 'rotated-ca' $rotate.Action 'rotazione CA'
+        Assert-True ($rotate.WriteCaCertificate -and $rotate.WriteCaPrivateKey -and $rotate.WriteServerCertificate -and $rotate.WriteServerPrivateKey) 'rotazione riscrive tutto'
+        [void](Save-ManagedCertificatePlan -Plan $rotate -DataDirectory $directory -ServiceSid $null)
+        Assert-True ([IO.File]::ReadAllText($caPath) -ne [Text.Encoding]::UTF8.GetString($caBytes1)) 'CA cambiata dopo rotazione'
+        Assert-Equal $null ([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate([IO.File]::ReadAllText($serverPath), [IO.File]::ReadAllText($serverKeyPath), [IO.File]::ReadAllText($caPath), '192.168.1.214', [DateTimeOffset]::UtcNow)) 'nuovo server valido con nuova CA'
+        Assert-True (-not [string]::IsNullOrEmpty([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate([IO.File]::ReadAllText($serverPath), [IO.File]::ReadAllText($serverKeyPath), [Text.Encoding]::UTF8.GetString($caBytes1), '192.168.1.214', [DateTimeOffset]::UtcNow))) 'server non valido con vecchia CA'
+
+        $nowText = [IO.File]::ReadAllText($serverPath)
+        [IO.File]::WriteAllText($serverPath, "corrotto")
+        $repairServer = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.214'
+        Assert-Equal 'renewed-server' $repairServer.Action 'server corrotto rinnovato con CA esistente'
+        [void](Save-ManagedCertificatePlan -Plan $repairServer -DataDirectory $directory -ServiceSid $null)
+        Assert-True ([IO.File]::ReadAllText($serverPath) -ne 'corrotto') 'server ripristinato'
+
+        [IO.File]::WriteAllText($caPath, "CA corrotta")
+        $repairCa = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.214'
+        Assert-Equal 'rotated-ca' $repairCa.Action 'CA corrotta rigenerata'
+        [void](Save-ManagedCertificatePlan -Plan $repairCa -DataDirectory $directory -ServiceSid $null)
+        Assert-Equal $null ([HomeCanvasPcStats.Installer.CertificateHelper]::ValidateCertificateAuthority([IO.File]::ReadAllText($caPath), [IO.File]::ReadAllText($caKeyPath), [DateTimeOffset]::UtcNow)) 'CA ripristinata valida'
+    }
+    finally {
+        Remove-Item -LiteralPath $directory -Recurse -Force
+    }
+}
+
+Run-Test 'Scadenze automatiche di certificato server e CA' {
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('pfmonitor-expiry-test-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    try {
+        $now = [DateTimeOffset]::Parse('2026-12-19T12:00:00Z')
+        $plan = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213' -Now $now -CaValidityDays 3650 -ServerValidityDays 397
+        [void](Save-ManagedCertificatePlan -Plan $plan -DataDirectory $directory -ServiceSid $null)
+        $serverRenewTime = $plan.ServerNotAfter.AddDays(-10)
+        $renew = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213' -Now $serverRenewTime
+        Assert-Equal 'renewed-server' $renew.Action 'server in scadenza rinnovato'
+        [void](Save-ManagedCertificatePlan -Plan $renew -DataDirectory $directory -ServiceSid $null)
+        $caRenewTime = $plan.CaNotAfter.AddDays(-10)
+        $rotate = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213' -Now $caRenewTime
+        Assert-Equal 'rotated-ca' $rotate.Action 'CA in scadenza ruotata'
+    }
+    finally {
+        Remove-Item -LiteralPath $directory -Recurse -Force
+    }
+}
+
+Run-Test 'Metadati installazione stabili tra creazione e reinstallazione' {
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('pfmonitor-metadata-test-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    try {
+        $now = [DateTimeOffset]::Parse('2026-12-19T12:00:00.1234567Z')
+        $planCreated = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213' -Now $now
+        $exportPath = Join-Path $directory 'ca.crt'
+        $metaCreated = New-InstallMetadataJson -ListenAddress '192.168.1.213' -Port 8765 -PanelIp '192.168.1.221' -PanelUser 'semos' -ManagedCa $true -CaExportPath $exportPath -CertificatePlan $planCreated
+        [void](Save-ManagedCertificatePlan -Plan $planCreated -DataDirectory $directory -ServiceSid $null)
+        $planKept = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213' -Now $now
+        Assert-Equal 'kept' $planKept.Action 'secondo piano kept'
+        $metaKept = New-InstallMetadataJson -ListenAddress '192.168.1.213' -Port 8765 -PanelIp '192.168.1.221' -PanelUser 'semos' -ManagedCa $true -CaExportPath $exportPath -CertificatePlan $planKept
+        Assert-Equal $metaCreated $metaKept 'metadati identici byte per byte tra creazione e reinstallazione'
+        Assert-True ($metaCreated -match '"caExpiresUtc":"2036-12-16T12:00:00Z"') 'scadenza CA normalizzata al secondo'
+        Assert-True ($metaCreated -notmatch 'PRIVATE KEY|token"') 'metadati senza segreti'
+    }
+    finally {
+        Remove-Item -LiteralPath $directory -Recurse -Force
+    }
+}
+
+Run-Test 'Riepilogo finale minimo, comandi Pi e nessun token' {
+    $lines = Get-InstallSummaryLines `
+        -ListenAddress '192.168.1.213' `
+        -Port 8765 `
+        -PanelIp '192.168.1.221' `
+        -PanelUser 'pi' `
+        -CaCertificatePath 'C:\ProgramData\HomeCanvasPcStats\ca.crt' `
+        -InstallScriptPath 'C:\PFMonitor\host\install.ps1' `
+        -PanelCaScriptPath 'C:\PFMonitor\tools\install-panel-ca.sh' `
+        -CaExpires '2027-01-01 00:00 UTC' `
+        -ServerExpires '2026-12-31 00:00 UTC' `
+        -TokenGenerated
+    $text = $lines -join "`n"
+    Assert-True ($text -match 'https://192\.168\.1\.213:8765/v1/stats') 'URL widget HTTPS'
+    Assert-True ($text -match 'C:\\PFMonitor\\tools\\install-panel-ca\.sh') 'percorso script Pi'
+    Assert-True ($text -match 'scp "C:\\ProgramData\\HomeCanvasPcStats\\ca\.crt" pi@192\.168\.1\.221:/tmp/pfmonitor-ca\.crt') 'comando scp CA'
+    Assert-True ($text -match 'scp "C:\\PFMonitor\\tools\\install-panel-ca\.sh" pi@192\.168\.1\.221:/tmp/install-panel-ca\.sh') 'comando scp script'
+    Assert-True ($text -match 'ssh pi@192\.168\.1\.221 "chmod \+x /tmp/install-panel-ca\.sh && /tmp/install-panel-ca\.sh /tmp/pfmonitor-ca\.crt"') 'comando ssh'
+    Assert-True ($text -match 'prenotazione DHCP') 'nota IP stabile DHCP'
+    Assert-True ($text -match 'Se l''IP del pannello cambia') 'nota aggiornamento regola'
+    Assert-True ($text -match '-RenewCertificate') 'comando rinnovo server'
+    Assert-True ($text -match '-RotateCa') 'comando rotazione CA'
+    Assert-True ($text -match '-Verify') 'comando verifica'
+    Assert-True ($text -match 'Scadenza CA: 2027-01-01 00:00 UTC; scadenza certificato server: 2026-12-31 00:00 UTC') 'scadenze'
+    Assert-True ($text -match 'Il token generato e'' stato mostrato una sola volta') 'nota token senza valore'
+    Assert-True ($text -notmatch 'PRIVATE KEY|BEGIN CERTIFICATE') 'nessun materiale segreto o certificato nel riepilogo'
+    Assert-True ($text -notmatch 'Token: [A-Za-z0-9_-]{20,}') 'nessun token nel riepilogo'
+
+    $rotatedLines = Get-InstallSummaryLines -ListenAddress '192.168.1.213' -Port 8765 -PanelIp '192.168.1.221' -PanelUser 'semos' -CaCertificatePath 'C:\ca.crt' -InstallScriptPath 'C:\PFMonitor\host\install.ps1' -PanelCaScriptPath 'C:\PFMonitor\tools\install-panel-ca.sh' -CaExpires 'x' -ServerExpires 'y' -CaRotated -ServerRenewed
+    $rotatedText = $rotatedLines -join "`n"
+    Assert-True ($rotatedText -match 'semos@192\.168\.1\.221') 'utente pannello configurabile'
+    Assert-True ($rotatedText -match 'CA locale nuova o ruotata') 'nota rotazione CA'
+    Assert-True ($rotatedText -match 'Certificato server rinnovato con la stessa CA') 'nota rinnovo server'
+    Assert-True ($rotatedText -notmatch 'Token:') 'nessuna nota token se non generato'
+}
+
+Run-Test 'Token e configurazione senza segreti in file o riepilogo' {
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('pfmonitor-token-test-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    try {
+        $material = New-TokenMaterial
+        $tokenPath = Join-Path $directory 'token.json'
+        Write-Utf8FileAtomic -Path $tokenPath -Content $material.Json
+        $configPath = Join-Path $directory 'config.json'
+        $config = '{"listenAddress":"192.168.1.213","port":8765,"tokenRequired":true}'
+        Write-Utf8FileAtomic -Path $configPath -Content $config
+        $metadataPath = Join-Path $directory 'install.json'
+        $metadata = [ordered]@{ listenAddress = '192.168.1.213'; port = 8765; panelIp = '192.168.1.221'; panelUser = 'pi'; managedCa = $true; caExportPath = (Join-Path $directory 'ca.crt'); caExpiresUtc = ''; serverExpiresUtc = '' } | ConvertTo-Json -Compress
+        Write-Utf8FileAtomic -Path $metadataPath -Content $metadata
+        $summary = (Get-InstallSummaryLines -ListenAddress '192.168.1.213' -Port 8765 -PanelIp '192.168.1.221' -PanelUser 'pi' -CaCertificatePath (Join-Path $directory 'ca.crt') -InstallScriptPath 'C:\PFMonitor\host\install.ps1' -PanelCaScriptPath 'C:\PFMonitor\tools\install-panel-ca.sh' -CaExpires 'x' -ServerExpires 'y' -TokenGenerated) -join "`n"
+
+        foreach ($path in @($tokenPath, $configPath, $metadataPath)) {
+            $content = [IO.File]::ReadAllText($path)
+            Assert-True ($content -notmatch [regex]::Escape($material.Token)) ("token assente da {0}" -f [IO.Path]::GetFileName($path))
+        }
+        Assert-True ($summary -notmatch [regex]::Escape($material.Token)) 'token assente dal riepilogo'
+
+        $installText = [IO.File]::ReadAllText((Join-Path $hostDir 'install.ps1'))
+        Assert-True ($installText -notmatch 'ConvertTo-Json.*generatedToken') 'token non incluso nel metadata JSON'
+        Assert-True ($installText -notmatch 'Write-Utf8FileAtomic[^\n]*generatedToken|Write-RestrictedUtf8FileAtomic[^\n]*generatedToken') 'token non scritto su file'
+        $summaryFunction = [IO.File]::ReadAllText((Join-Path $hostDir 'InstallerCertificates.ps1'))
+        $summaryStart = $summaryFunction.IndexOf('function Get-InstallSummaryLines')
+        $summaryEnd = $summaryFunction.IndexOf('function ', $summaryStart + 10)
+        if ($summaryEnd -lt 0) { $summaryEnd = $summaryFunction.Length }
+        $summaryBlock = $summaryFunction.Substring($summaryStart, $summaryEnd - $summaryStart)
+        Assert-True ($summaryBlock -notmatch '\$Token\b') 'la funzione riepilogo non accetta token'
+    }
+    finally {
+        Remove-Item -LiteralPath $directory -Recurse -Force
+    }
+}
+
+Run-Test 'Flusso di verifica post-installazione con esito e messaggi azionabili' {
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('pfmonitor-verify-test-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    try {
+        $ca = New-LocalCertificateAuthority -ValidityDays 3650 -KeySize 2048
+        $plan = Resolve-CertificatePlan -DataDirectory $directory -ListenAddress '192.168.1.213'
+        $exportPath = Save-ManagedCertificatePlan -Plan $plan -DataDirectory $directory -ServiceSid $null
+        Write-Utf8FileAtomic -Path (Join-Path $directory 'config.json') -Content '{"listenAddress":"192.168.1.213","port":8765,"tokenRequired":false}'
+        $metadata = [ordered]@{ listenAddress = '192.168.1.213'; port = 8765; panelIp = '192.168.1.221'; panelUser = 'pi'; managedCa = $true; caExportPath = $exportPath; caExpiresUtc = ''; serverExpiresUtc = '' } | ConvertTo-Json -Compress
+        Write-Utf8FileAtomic -Path (Join-Path $directory 'install.json') -Content $metadata
+
+        $config = Get-InstalledHostConfiguration -DataDirectory $directory
+        Assert-Equal '192.168.1.213' $config.ListenAddress 'config letta'
+        Assert-Equal 8765 $config.Port 'porta letta'
+        Assert-True (-not $config.TokenRequired) 'tokenRequired letto'
+        $healthBody = Test-HealthResponseBody -Body '{"status":"ok","version":"0.1.0"}'
+        Assert-True $healthBody.Ok 'corpo health valido'
+        Assert-Equal '0.1.0' $healthBody.Version 'versione health'
+        Assert-True (-not (Test-HealthResponseBody -Body '{"status":"bad","version":"0.1.0"}').Ok) 'status health non ok rifiutato'
+        Assert-True (-not (Test-HealthResponseBody -Body 'not-json').Ok) 'json health non valido rifiutato'
+
+        $missing = $false
+        try { [void](Get-InstalledHostConfiguration -DataDirectory (Join-Path $directory 'assente')) } catch { $missing = ($_.Exception.Message -match 'install\.ps1') }
+        Assert-True $missing 'config mancante con messaggio azionabile'
+
+        $script:verifyTestMode = 'ok'
+        function Get-HostServiceCheck { param([string]$ExecutablePath) return [pscustomobject]@{ Ok = $true; Problems = @(); Description = 'servizio finto OK' } }
+        function Get-FirewallRuleCheck {
+            param([string]$RuleName, [int]$Port, [string]$ProgramPath, [string]$ListenAddress, [string]$PanelIp)
+            if ($script:verifyTestMode -eq 'wrong-ip') {
+                return [pscustomobject]@{ Ok = $false; Problems = @(("IP del pannello atteso 192.168.1.221, trovato 192.168.1.222. Rieseguire install.ps1 -PanelIp 192.168.1.221.")); Description = '' }
+            }
+            return [pscustomobject]@{ Ok = $true; Problems = @(); Description = 'firewall finto OK' }
+        }
+        function Invoke-HostHealthRequest {
+            param([string]$ListenAddress, [int]$Port, [string]$CaCertificatePath, [string]$ExpectedServerCertificatePath, [AllowNull()][string]$Token, [bool]$TokenRequired, [int]$TimeoutMilliseconds = 5000)
+            if ($script:verifyTestMode -eq 'health-fail') {
+                return [pscustomobject]@{ Ok = $false; Reason = 'Token rifiutato (401) da /v1/health: aggiornare il token nel widget.'; Summary = '' }
+            }
+            return [pscustomobject]@{ Ok = $true; Reason = ''; Summary = 'GET /v1/health con verifica TLS e CA: HTTP 200.' }
+        }
+
+        $output = @(Invoke-PostInstallVerification -DataDirectory $directory -InstallDirectory (Join-Path $directory 'ProgramFiles') -PanelIp '192.168.1.221' -Token 'token-finto-non-stampare-123' -QuietSuccess:$false)
+        $outputText = $output -join "`n"
+        Assert-True ($outputText -match 'Verifica post-installazione completata: OK') 'esito verifica positivo'
+        Assert-True ($outputText -notmatch 'token-finto-non-stampare-123') 'token assente dall''output di verifica'
+
+        $script:verifyTestMode = 'wrong-ip'
+        $ipFailure = $false
+        try { [void](Invoke-PostInstallVerification -DataDirectory $directory -InstallDirectory (Join-Path $directory 'ProgramFiles') -PanelIp '192.168.1.222' -QuietSuccess) } catch { $ipFailure = ($_.Exception.Message -match 'IP del pannello atteso') }
+        Assert-True $ipFailure 'IP pannello errato fallisce con messaggio azionabile'
+
+        $script:verifyTestMode = 'health-fail'
+        $healthFailure = $false
+        try { [void](Invoke-PostInstallVerification -DataDirectory $directory -InstallDirectory (Join-Path $directory 'ProgramFiles') -PanelIp '192.168.1.221' -QuietSuccess) } catch { $healthFailure = ($_.Exception.Message -match 'Token rifiutato \(401\)') }
+        Assert-True $healthFailure 'errore token/health fallisce con messaggio azionabile'
+    }
+    finally {
+        Remove-Item -LiteralPath $directory -Recurse -Force
+    }
 }
 
 Write-Output ("Risultato: {0} superati, {1} non superati" -f $passed, $failed)
