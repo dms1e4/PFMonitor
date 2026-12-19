@@ -1,0 +1,2 @@
+# Gli script eseguiti su Linux/Pi devono avere fine riga LF anche con checkout Windows.
+*.sh text eol=lf

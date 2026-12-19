@@ -2,13 +2,14 @@
 
 Monitoraggio locale delle metriche di un PC Windows (CPU %, temperatura CPU, GPU %, temperatura GPU) mostrate in un widget HomeCanvas sul Raspberry Pi. Il progetto è un monorepo privato; il piano di riferimento è [`PIANO_PC_STATS.md`](PIANO_PC_STATS.md).
 
-## Stato: Fase 3 — base host completata (#20); prossime #21, #22, #23
+## Stato: Fase 3 — base host (#20) e setup guidato host/CA (#23) completati; Fase 4 widget (#21) completata; prossime #22, #24
 
 - **Esito #20 (19/12/2026):** servizio, API HTTPS, token, installer/uninstaller e firewall verificati sul PC e sul Pi reali; evidenze sanificate in [`docs/fase-3-report.md`](docs/fase-3-report.md). Il budget risorse è stato rivisto con approvazione esplicita dell'utente: working set ≤ 80 MB, private bytes ≤ 25 MB, CPU media < 0,5% al polling ogni 2 s e ≈ 0 a riposo. Lo stato di test sul PC è stato ripulito.
+- **Setup guidato host/CA e verifica (#23, 19/12/2026):** `host/install.ps1` genera e gestisce in modo idempotente CA locale e certificato server con SAN `IP:<IP del PC>`, esporta solo il certificato pubblico della CA (`%ProgramData%\HomeCanvasPcStats\ca.crt` o `-ExportCaTo`), gestisce conservazione/rinnovo (`-RenewCertificate`) e rotazione (`-RotateCa`), stampa il riepilogo con URL, scadenze, comandi `scp`/`ssh` esatti per il Pi e nota DHCP/IP firewall, ed esegue la verifica post-installazione (`-Verify` o automatica) di servizio, firewall, certificati/CA e `GET /v1/health` via HTTPS con verifica TLS ancorata alla CA locale e al certificato server. `tools/install-panel-ca.sh` installa in modo idempotente il solo certificato pubblico in `/usr/local/share/ca-certificates/`, esegue `update-ca-certificates`, riavvia `homecanvas.service` utente se presente e verifica con `openssl verify`. Verifica reale su PC `SIMONE` e Pi `raspi-canvas` completata con evidenze sanificate in [`docs/fase-3-setup-report.md`](docs/fase-3-setup-report.md).
 - **Contratto API** (schema 1, endpoint `GET /v1/health` e `GET /v1/stats`, codici `issues`, casi `null`, TLS e autenticazione): [`docs/api.md`](docs/api.md).
 - **Core** (`net10.0`, testabile su Linux): modelli e parser/serializzatore del contratto JSON, logica pura di campionamento e hosting (configurazione, token hash, routing/auth, parser HTTP) in `host/HomeCanvasPcStats.Core/`.
 - **Host Windows** (`net10.0-windows`): servizio Windows senza GUI, listener HTTPS/1.1 minimale su `SslStream` (TLS 1.2/1.3, nessun listener HTTP), soli `GET /v1/health` e `GET /v1/stats`, token bearer opzionale con hash salato e rotazione atomica, CLI `--once`, `--version`, `--rotate-token`. Provider Windows per `GetSystemTimes`, DXGI, LibreHardwareMonitorLib (`0.9.6`) e fallback PDH `GPU Engine` (`System.Diagnostics.PerformanceCounter` `10.0.16`).
-- **Installer di base** (`host/install.ps1`, `host/uninstall.ps1`, `host/build.ps1`): servizio con account virtuale `NT SERVICE\HomeCanvasPcStats`, ACL minime in `%ProgramData%\HomeCanvasPcStats\`, firewall TCP/porta/programma/profilo Private/IP esatto del pannello, pubblicazione self-contained single-file `win-x64` con Workstation GC e ReadyToRun. La generazione guidata di CA/certificato, l'export della CA pubblica, `-Verify`, `tools/install-panel-ca.sh` e la guida passo-passo restano nelle issue #23/#25.
+- **Installer e setup guidato** (`host/install.ps1`, `host/InstallerCertificates.ps1`, `host/InstallerVerify.ps1`, `host/uninstall.ps1`, `host/build.ps1`): servizio con account virtuale `NT SERVICE\HomeCanvasPcStats`, ACL minime in `%ProgramData%\HomeCanvasPcStats\`, firewall TCP/porta/programma/profilo Private/IP esatto del pannello, pubblicazione self-contained single-file `win-x64` con Workstation GC e ReadyToRun. CA locale e certificato server (RSA 3072/2048, SHA-256, SAN `IP:<IP ascolto>`, EKU `serverAuth`, CA 3650 giorni, server 397 giorni) generati e gestiti in modo idempotente; `ca.crt` pubblico esportato, `ca.key` in `%ProgramData%` con ACL solo SYSTEM/Administrators (non leggibile dal servizio); `install.json` non segreto per la verifica; `-Verify`, `-RenewCertificate`, `-RotateCa`, `-ExportCaTo`, `-PanelUser`. La temperatura CPU via ACL PawnIO resta in #22; la guida passo-passo multi-dispositivo in #25.
 - **Limite CPU oltre 64 processori:** `GetSystemTimes` copre solo il processor group chiamante; l'host rileva più processor group attivi e restituisce `cpu.usage: null` con `cpu_usage_unavailable` invece di una percentuale parziale.
 - **Temperatura CPU:** resta letta via LHM; con l'ACL predefinita di PawnIO e privilegi minimi produce `cpu.temp: null` e `cpu_temp_unavailable` fino alla issue #22. I valori reali dipendono da hardware e driver e vanno verificati sul target.
 - **Widget** `dms1e4_pc_stats`: scheletro in `widgets/dms1e4_pc_stats/` con parser del contratto e tile minimale; UI completa, cache e stati di errore nella Fase 4 (#21/#24).
@@ -37,17 +38,22 @@ host/
   HomeCanvasPcStats.Tests/      # test Core (net10.0, girano anche su Linux)
   HomeCanvasPcStats.Host.Tests/ # test host Windows (TLS, API, certificato, CLI)
   HomeCanvasPcStats.slnx
-  InstallerCommon.ps1           # funzioni PowerShell testabili (ACL, firewall, token)
-  install.ps1                   # servizio, certificato, firewall, token
+  InstallerCommon.ps1           # funzioni PowerShell testabili (ACL, firewall, token, scrittura atomica)
+  InstallerCertificates.ps1     # CA/certificato server, piano idempotente, export CA, riepilogo
+  InstallerVerify.ps1           # verifica servizio, firewall, certificati e /v1/health TLS
+  install.ps1                   # servizio, certificato/CA, firewall, token, riepilogo, -Verify
   uninstall.ps1                 # rimozione servizio e regola propria
   build.ps1                     # publish self-contained single-file win-x64
   tests/                        # test delle funzioni PowerShell
 widgets/dms1e4_pc_stats/        # add-on HomeCanvas (scheletro + parser + test)
 tools/                          # catalogue.py e strumenti della libreria + fake_host.py
+tools/install-panel-ca.sh       # installazione idempotente CA pubblica sul Pi via SSH
+tools/test_install_panel_ca.sh  # test automatico dello script Pi (CI Linux)
 templates/                      # template add-on (dart, json)
 docs/api.md                     # contratto API
 docs/fase-0-report.md           # evidenze Fase 0
 docs/fase-3-report.md           # evidenze verifica reale Fase 3 (#20)
+docs/fase-3-setup-report.md     # evidenze verifica reale setup guidato (#23)
 .github/workflows/check.yml     # CI: safety/tools, widget, Core, host, publish indice
 app-ref                         # commit HomeCanvas usato per widget e test
 .flutter-version                # versione Flutter fissata
@@ -55,11 +61,13 @@ app-ref                         # commit HomeCanvas usato per widget e test
 
 ## Dati e sicurezza dell'host
 
-- Directory dati: `%ProgramData%\HomeCanvasPcStats\` con ACL protetta (amministratori/SYSTEM controllo completo, `NT SERVICE\HomeCanvasPcStats` sola lettura). Contiene `config.json`, `server.crt`, `server.key`, l'eventuale `token.json` (solo sale e hash salato, mai il token in chiaro) e la sottocartella `bundle` scrivibile dal solo servizio per l'estrazione single-file.
+- Directory dati: `%ProgramData%\HomeCanvasPcStats\` con ACL protetta (amministratori/SYSTEM controllo completo, `NT SERVICE\HomeCanvasPcStats` sola lettura). Contiene `config.json`, `ca.crt` (solo certificato pubblico della CA), `ca.key` (chiave privata CA, ACL solo SYSTEM/Administrators: il servizio non la legge), `server.crt`, `server.key`, `install.json` (metadati non segreti: IP/porta/IP pannello/utente, percorso CA esportato, scadenze; usato da `-Verify`), l'eventuale `token.json` (solo sale e hash salato, mai il token in chiaro) e la sottocartella `bundle` scrivibile dal solo servizio per l'estrazione single-file.
 - `config.json`: `listenAddress` (IPv4 privato esatto), `port` (default `8765`), `tokenRequired` booleano. Se `tokenRequired` è `true`, la mancanza o il danneggiamento di `token.json` fanno fallire l'avvio o rispondere `500` (fail-closed), mai disabilitare l'autenticazione.
 - Il listener accetta solo TLS 1.2/1.3, una richiesta per connessione (`Connection: close`), header entro 8 KiB e al massimo 16 connessioni; non esiste alcun listener o fallback HTTP. Il certificato server deve essere PEM con chiave privata, SAN `IP:<IP ascolto>`, EKU `serverAuth` e chiave RSA ≥2048 o ECDSA ≥256; viene validato all'avvio.
 - Il token è opzionale (difesa aggiuntiva): 32 byte casuali base64url, hash `SHA-256(salt || token)` con confronto a tempo costante. `--rotate-token` richiede privilegi amministrativi, aggiorna `token.json` atomicamente e mostra il nuovo token una sola volta; il servizio lo rilegge a ogni richiesta, quindi il token precedente smette subito di funzionare senza riavvio. Se il token non è configurato, `--rotate-token` non lo abilita: usare `install.ps1 -GenerateToken`.
-- `install.ps1` richiede elevazione, un certificato server PEM fornito (`-CertificatePath`/`-PrivateKeyPath`, obbligatori al primo install), `-PanelIp` e, se il PC ha più indirizzi privati attivi, `-ListenAddress`; la rete deve essere impostata come Privata. Non scarica né installa PawnIO e non modifica l'ACL del device. Senza `-GenerateToken` il token esistente viene conservato; con `-GenerateToken` viene sostituito e mostrato una sola volta. Non crea file di riepilogo con segreti.
+- `install.ps1` richiede elevazione, `-PanelIp` e, se il PC ha più indirizzi privati attivi, `-ListenAddress`; la rete deve essere impostata come Privata. Senza `-CertificatePath`/`-PrivateKeyPath` (modalità consigliata) genera e conserva in modo idempotente CA locale (3650 giorni) e certificato server (397 giorni, SAN `IP:<ListenAddress>`): se validi e non in scadenza li lascia invariati byte per byte; rinnova il server con la stessa CA se `-RenewCertificate`, se il SAN/IP cambia o se scade entro 30 giorni; ruota CA e server se `-RotateCa`, se la CA scade entro 90 giorni o non è valida; sostituisce i file atomicamente senza duplicati. Esporta il solo pubblico `ca.crt` in `%ProgramData%\HomeCanvasPcStats\ca.crt` oppure in `-ExportCaTo`; non esporta mai `ca.key`/`server.key`. `-PanelUser` (default `pi`) compare nei comandi `scp`/`ssh` stampati nel riepilogo. `-CertificatePath`/`-PrivateKeyPath` restano supportati come modalità esplicita avanzata (nessuna CA locale generata/esportata). Non scarica né installa PawnIO e non modifica l'ACL del device. Senza `-GenerateToken` il token esistente viene conservato; con `-GenerateToken` viene sostituito e mostrato una sola volta. Il riepilogo non contiene mai il token, chiavi private o certificati privati; al termine l'installer esegue la verifica post-installazione e fallisce con messaggi azionabili se servizio, firewall, certificati o `/v1/health` non sono corretti.
+- `install.ps1 -Verify [-PanelIp <IP pannello>]` esegue solo la verifica: servizio `HomeCanvasPcStats` in esecuzione con account/percorso attesi; regola firewall `HomeCanvasPcStats HTTPS` con TCP/porta/programma/profilo Private/IP locale/IP esatto del pannello (se l'IP del Pi è cambiato indica come aggiornarla); validità di CA/server/chiave e corrispondenza del `ca.crt` esportato; `GET /v1/health` via HTTPS con verifica TLS ancorata alla CA locale e al certificato server installato, senza callback che ignorino errori. Con il token generato nella stessa esecuzione verifica `200` con Bearer; se il token non è disponibile (reinstallazione o `-Verify` successivo) verifica `401` con `WWW-Authenticate: Bearer` e token assente/errato viene rifiutato se fornito. Nessun token viene stampato o salvato.
+- `tools/install-panel-ca.sh [ca.crt]` (default `/tmp/pfmonitor-ca.crt`) va eseguito sul Pi tramite i comandi `scp`/`ssh` del riepilogo: rifiuta file con chiavi private o non CA, installa solo il certificato pubblico in `/usr/local/share/ca-certificates/pfmonitor-host-ca.crt` (root:root 0644) in modo atomico, esegue `update-ca-certificates`, verifica con `openssl verify` contro il bundle di sistema, riavvia `homecanvas.service` utente se presente/attivo e stampa un esito chiaro. È idempotente e non richiede né salva chiavi private.
 - `uninstall.ps1` rimuove solo il servizio e la regola firewall `HomeCanvasPcStats HTTPS`; senza `-RemoveData` lascia i dati in `%ProgramData%`. Non tocca PawnIO né regole o servizi estranei.
 
 ## Verifiche locali
@@ -77,36 +85,67 @@ dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Relea
 dotnet build host/HomeCanvasPcStats/HomeCanvasPcStats.csproj -c Release
 dotnet test host/HomeCanvasPcStats.Host.Tests/HomeCanvasPcStats.Host.Tests.csproj -c Release
 
-# Installer: funzioni PowerShell e pubblicazione single-file (Windows PowerShell)
+# CLI senza privilegi amministrativi (dopo la pubblicazione)
+.\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe --version
+.\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe --once
+
+# Installer: funzioni PowerShell, certificati/riepilogo/verifica e pubblicazione single-file (Windows PowerShell)
 powershell -NoProfile -ExecutionPolicy Bypass -File host/tests/installer-scripts.tests.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File host/build.ps1
+
+# Script CA del Pi: test Linux idempotente e rifiuto chiavi private/non CA (CI Ubuntu)
+bash tools/test_install_panel_ca.sh
 
 # Widget dentro HomeCanvas (stesse operazioni della CI)
 bash tools/try.sh
 ```
 
-### Uso base dell'host (issue #20)
+### Installazione guidata su PC Windows e Pi (issue #23)
 
 ```powershell
-# Eseguire prima la pubblicazione (produce host\artifacts\publish\win-x64\HomeCanvasPcStats.exe)
+# 1) Pubblicare l'host (produce host\artifacts\publish\win-x64\HomeCanvasPcStats.exe)
 powershell -NoProfile -ExecutionPolicy Bypass -File host\build.ps1
 
-# CLI senza privilegi amministrativi
-.\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe --version
-.\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe --once
+# 2) Installare/aggiornare da PowerShell amministratore.
+#    Genera CA locale e certificato server con SAN IP del PC, esporta ca.crt,
+#    crea servizio, firewall ristretto e (se richiesto) token; verifica tutto.
+#    Il comando stampa il token una sola volta e il riepilogo con URL, percorso
+#    CA e comandi scp/ssh per il Pi.
+.\host\install.ps1 -PanelIp 192.168.1.221 -ListenAddress 192.168.1.213 -PanelUser pi -GenerateToken
 
-# Installazione base da PowerShell amministratore (il certificato server deve avere SAN IP del PC)
-.\host\install.ps1 -PanelIp 192.168.1.221 -ListenAddress 192.168.1.213 `
-  -CertificatePath .\server.crt -PrivateKeyPath .\server.key -GenerateToken
+# 3) Eseguire i comandi scp/ssh stampati nel riepilogo (da un altro computer),
+#    ad esempio con CA predefinita C:\ProgramData\HomeCanvasPcStats\ca.crt:
+scp "C:\ProgramData\HomeCanvasPcStats\ca.crt" pi@192.168.1.221:/tmp/pfmonitor-ca.crt
+scp "C:\PFMonitor\tools\install-panel-ca.sh" pi@192.168.1.221:/tmp/install-panel-ca.sh
+ssh pi@192.168.1.221 "chmod +x /tmp/install-panel-ca.sh && /tmp/install-panel-ca.sh /tmp/pfmonitor-ca.crt"
 
-# Rotazione token da PowerShell amministratore (stampa il nuovo token una sola volta)
+# 4) Verifica successiva senza modifiche (servizio, firewall, certificati/CA e /v1/health)
+.\host\install.ps1 -Verify -PanelIp 192.168.1.221
+
+# Esportare il solo certificato pubblico CA in un percorso leggibile dall'utente
+.\host\install.ps1 -PanelIp 192.168.1.221 -ListenAddress 192.168.1.213 -ExportCaTo C:\Users\tuoutente\Desktop\pfmonitor-ca.crt
+
+# Rinnovo certificato server con la stessa CA (nessuna azione sul Pi)
+.\host\install.ps1 -PanelIp 192.168.1.221 -ListenAddress 192.168.1.213 -RenewCertificate
+
+# Rotazione CA + certificato server (poi rieseguire i comandi scp/ssh sul Pi)
+.\host\install.ps1 -PanelIp 192.168.1.221 -ListenAddress 192.168.1.213 -RotateCa
+
+# Se l'IP del Pi cambia: aggiornare la regola firewall senza ruotare i certificati
+.\host\install.ps1 -PanelIp 192.168.1.222 -ListenAddress 192.168.1.213
+
+# Rotazione token (PowerShell amministratore; mostra il nuovo token una sola volta)
 & 'C:\Program Files\HomeCanvasPcStats\HomeCanvasPcStats.exe' --rotate-token
 
 # Rimozione (senza -RemoveData conserva i dati in ProgramData)
 .\host\uninstall.ps1
 ```
 
-La generazione della CA locale, l'esportazione del solo certificato pubblico, `tools/install-panel-ca.sh`, il riepilogo guidato con comandi `scp`/`ssh` e il controllo `-Verify` sono previsti dalla issue #23. La modifica dell'ACL PawnIO per la temperatura CPU resta nella issue #22 e richiede conferma esplicita prima di essere eseguita. La verifica reale della base #20 e la pulizia dello stato di test sono documentate in [`docs/fase-3-report.md`](docs/fase-3-report.md).
+- L'IP del pannello deve restare stabile con prenotazione DHCP: la regola firewall accetta solo quell'IP esatto. Se cambia, rieseguire l'installer con il nuovo `-PanelIp` (i certificati validi vengono conservati e il riepilogo indica il comando esatto).
+- Scadenze predefinite: CA locale 3650 giorni, certificato server 397 giorni. L'installer rinnova automaticamente il solo server se scade entro 30 giorni o se cambia l'IP/SAN del PC; ruota CA e server se la CA scade entro 90 giorni o con `-RotateCa`. Dopo una rotazione CA vanno rieseguiti i comandi `scp`/`ssh` sul Pi (lo script del Pi sostituisce il certificato pubblico e riavvia HomeCanvas).
+- `C:\ProgramData\HomeCanvasPcStats\ca.key` (chiave privata CA) ha ACL solo SYSTEM/Administrators e non è usata dal servizio; non copiarla sul Pi né committarla. Il solo `ca.crt` pubblico va trasferito con `scp`.
+- La modalità con certificato esterno (`-CertificatePath`/`-PrivateKeyPath`) resta supportata per usi avanzati, ma non genera/esporta una CA locale né guida la fiducia del Pi.
+- La verifica reale sul PC/Pi è completata (evidenze sanificate in [`docs/fase-3-setup-report.md`](docs/fase-3-setup-report.md)); la guida utente passo-passo multi-dispositivo resta nella issue #25. La modifica dell'ACL PawnIO per la temperatura CPU resta nella issue #22 e richiede conferma esplicita prima di essere eseguita.
 
 ### Fake host HTTPS
 
