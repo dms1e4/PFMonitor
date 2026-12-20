@@ -3,7 +3,8 @@
 - **Data:** 20/12/2026
 - **Issue:** #46 — `Fase 4: rifacimento grafico/layout responsive del widget per ogni proporzione`
 - **Branch:** `fase-4/layout-responsive-widget`
-- **Stato:** implementazione, test automatici, export single-file, screenshot e documentazione completati sull’`app-ref` fissato; **verifica visiva manuale sul Raspberry Pi reale da completare** (in questo ambiente il Pi risponde su SSH ma l’accesso batch non è disponibile: `Permission denied (publickey,password)`, quindi non è stato possibile caricare il Custom widget né guardare il pannello). CI/PR da eseguire dopo il push.
+- **PR:** #48 — check CI verdi (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility (HomeCanvas app-ref)`)
+- **Stato:** implementazione, test automatici, export single-file, screenshot e documentazione completati sull’`app-ref` fissato; **verifica visiva manuale sul Raspberry Pi reale da completare** (in questo ambiente il Pi risponde su SSH ma l’accesso batch non è disponibile: `Permission denied (publickey,password)`, quindi non è stato possibile caricare il Custom widget né guardare il pannello).
 - **Ambito:** layout e presentazione del solo widget `dms1e4_pc_stats` (+ export single-file derivato, test, screenshot e documentazione). Nessuna modifica a host, API, payload, token, TLS, rete, firewall, permessi, cache, polling o sicurezza; nessuna nuova dipendenza, font o asset.
 
 ## 1. Verifica del contratto HomeCanvas sull’`app-ref` fissato
