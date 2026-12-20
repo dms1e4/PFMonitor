@@ -176,6 +176,10 @@ void main() {
       expect(options['token']!.help, contains('unencrypted'));
 
       expect(t.preview, isNotEmpty);
+      expect(t.description, contains('2x2'));
+      expect(t.description, contains('3x3'));
+      expect(options['name']!.help, contains('3x3'));
+      expect(options['name']!.help, contains('2x2'));
     });
   });
 
@@ -1334,6 +1338,274 @@ void main() {
         );
       }
     }
+
+    const extremeSizes = <String, Size>{
+      '4x2': Size(440, 190),
+      '6x2': Size(660, 190),
+      '12x2': Size(1320, 190),
+      '2x4': Size(220, 380),
+      '2x6': Size(220, 570),
+      '2x8': Size(220, 760),
+      '12x8': Size(1800, 1100),
+    };
+
+    for (final entry in extremeSizes.entries) {
+      for (final scale in <double>[1.0, 1.6, 2.0]) {
+        testWidgets(
+          'fits extreme ${entry.key} with text scale $scale and long names',
+          (tester) async {
+            tester.view.physicalSize = Size(
+              entry.value.width + 40,
+              entry.value.height + 40,
+            );
+            tester.view.devicePixelRatio = 1.0;
+            addTearDown(tester.view.resetPhysicalSize);
+            addTearDown(tester.view.resetDevicePixelRatio);
+            final cache = PcStatsCache();
+            await tester.pumpWidget(
+              _host(
+                PcStatsTile(
+                  w: _ctx({
+                    'address': 'https://192.168.1.213:8765',
+                    'name': 'PC Studio Principale',
+                  }),
+                  cache: cache,
+                  fetcher: (_) async =>
+                      PcStatsSnapshot.parse(_longNamesStatsBody),
+                ),
+                size: entry.value,
+                textScale: scale,
+              ),
+            );
+            await _pumpFetch(tester);
+            expect(
+              tester.takeException(),
+              isNull,
+              reason: '${entry.key} @ $scale',
+            );
+            expect(find.text('12%'), findsOneWidget);
+            expect(find.text('54 °C'), findsOneWidget);
+            expect(find.text('33%'), findsOneWidget);
+            expect(find.text('61 °C'), findsOneWidget);
+            expect(find.text('PC Studio Principale'), findsOneWidget);
+            await tester.pumpWidget(const SizedBox());
+          },
+        );
+      }
+    }
+
+    testWidgets(
+      'places metrics side by side on wide tiles and stacked on tall tiles',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        Future<void> pumpAt(Size size) async {
+          await tester.pumpWidget(
+            _host(
+              PcStatsTile(
+                w: _ctx({'address': 'https://192.168.1.213:8765'}),
+                cache: PcStatsCache(),
+                fetcher: (_) async =>
+                    PcStatsSnapshot.parse(_longNamesStatsBody),
+              ),
+              size: size,
+            ),
+          );
+          await _pumpFetch(tester);
+          expect(tester.takeException(), isNull);
+        }
+
+        await pumpAt(const Size(660, 190));
+        final wideCpu = tester.getCenter(find.text('12%'));
+        final wideGpu = tester.getCenter(find.text('33%'));
+        expect(wideGpu.dx, greaterThan(wideCpu.dx + 100));
+        expect((wideGpu.dy - wideCpu.dy).abs(), lessThan(4));
+
+        await tester.pumpWidget(const SizedBox());
+        await pumpAt(const Size(220, 570));
+        final tallCpu = tester.getCenter(find.text('12%'));
+        final tallGpu = tester.getCenter(find.text('33%'));
+        expect(tallGpu.dy, greaterThan(tallCpu.dy + 80));
+        expect((tallCpu.dx - tallGpu.dx).abs(), lessThan(4));
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'fits every state at extreme wide and tall sizes without overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(1000, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        const sizes = <Size>[Size(880, 190), Size(220, 570)];
+        const scales = <double>[1.0, 2.0];
+        final errorCases = <Object>[
+          const PcStatsTlsException(),
+          const PcStatsUnreachableException(),
+          const PcStatsTimeoutException(),
+          const PcStatsHttpException(401),
+          const PcStatsHttpException(500),
+          const PcStatsUnsupportedSchemaException(2),
+          PcStatsFormatException('bad'),
+        ];
+        final health = const PcStatsHealth(status: 'ok', version: '1.0.0');
+
+        Future<void> clear() async {
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump();
+        }
+
+        for (final size in sizes) {
+          for (final scale in scales) {
+            final reason = '${size.width}x${size.height} @ $scale';
+
+            await tester.pumpWidget(
+              _host(
+                PcStatsTile(w: _ctx(), cache: PcStatsCache()),
+                size: size,
+                textScale: scale,
+              ),
+            );
+            await _pumpFetch(tester);
+            expect(tester.takeException(), isNull, reason: reason);
+            expect(find.text(pcStatsMissingAddressMessage), findsOneWidget);
+            await clear();
+
+            await tester.pumpWidget(
+              _host(
+                PcStatsTile(
+                  w: _ctx({'address': 'http://192.168.1.213:8765'}),
+                  cache: PcStatsCache(),
+                ),
+                size: size,
+                textScale: scale,
+              ),
+            );
+            await _pumpFetch(tester);
+            expect(tester.takeException(), isNull, reason: reason);
+            expect(find.text(pcStatsInvalidAddressMessage), findsOneWidget);
+            await clear();
+
+            final pending = Completer<PcStatsSnapshot>();
+            await tester.pumpWidget(
+              _host(
+                PcStatsTile(
+                  w: _ctx({'address': 'https://192.168.1.213:8765'}),
+                  cache: PcStatsCache(),
+                  fetcher: (_) => pending.future,
+                ),
+                size: size,
+                textScale: scale,
+              ),
+            );
+            await tester.pump();
+            await tester.pump();
+            expect(tester.takeException(), isNull, reason: reason);
+            expect(find.text(pcStatsLoadingMessage), findsOneWidget);
+            pending.complete(PcStatsSnapshot.parse(_statsBody));
+            await _pumpFetch(tester);
+            expect(find.text('12%'), findsOneWidget);
+            await clear();
+
+            for (final error in errorCases) {
+              await tester.pumpWidget(
+                _host(
+                  PcStatsTile(
+                    w: _ctx({'address': 'https://192.168.1.213:8765'}),
+                    cache: PcStatsCache(),
+                    fetcher: (_) async => throw error,
+                    healthFetcher: (_) async => health,
+                  ),
+                  size: size,
+                  textScale: scale,
+                ),
+              );
+              await _pumpFetch(tester);
+              expect(
+                tester.takeException(),
+                isNull,
+                reason: '$reason ${error.runtimeType}',
+              );
+              expect(find.text(pcStatsErrorFor(error).message), findsOneWidget);
+              expect(find.byKey(pcStatsVerifyKey), findsOneWidget);
+              if (error is PcStatsTlsException) {
+                await tester.tap(find.byKey(pcStatsVerifyKey));
+                await tester.pump();
+                await tester.pump();
+                expect(
+                  tester.takeException(),
+                  isNull,
+                  reason: '$reason verify',
+                );
+                expect(find.byKey(pcStatsVerifyResultKey), findsOneWidget);
+                expect(
+                  find.text(pcStatsConnectionOkMessage(health)),
+                  findsOneWidget,
+                );
+              }
+              await clear();
+            }
+
+            await tester.pumpWidget(
+              _host(
+                PcStatsTile(
+                  w: _ctx({'address': 'https://192.168.1.213:8765'}),
+                  cache: PcStatsCache(),
+                  fetcher: (_) async => PcStatsSnapshot.parse(_allNullBody),
+                ),
+                size: size,
+                textScale: scale,
+              ),
+            );
+            await _pumpFetch(tester);
+            expect(tester.takeException(), isNull, reason: reason);
+            expect(find.text('n/d'), findsNWidgets(4));
+            expect(find.byKey(pcStatsNoticeKey), findsOneWidget);
+            await clear();
+
+            final cachedDestination = Uri.parse('https://192.168.1.214:8765');
+            final t0 = DateTime.utc(2026, 12, 19, 12);
+            final cache = PcStatsCache();
+            cache.write(
+              cachedDestination,
+              PcStatsSnapshot.parse(_missingCpuTempBody),
+              at: t0,
+            );
+            await tester.pumpWidget(
+              _host(
+                PcStatsTile(
+                  w: _ctx({'address': cachedDestination.toString()}),
+                  cache: cache,
+                  clock: () => t0.add(const Duration(seconds: 31)),
+                  fetcher: (_) async =>
+                      throw const PcStatsUnreachableException(),
+                ),
+                size: size,
+                textScale: scale,
+              ),
+            );
+            await _pumpFetch(tester);
+            expect(tester.takeException(), isNull, reason: reason);
+            expect(
+              tester.widget<Opacity>(find.byKey(pcStatsMetricsKey)).opacity,
+              0.55,
+            );
+            expect(find.text('3%'), findsOneWidget);
+            expect(find.text('n/d'), findsOneWidget);
+            expect(find.byKey(pcStatsErrorKey), findsOneWidget);
+            expect(find.byKey(pcStatsNoticeKey), findsOneWidget);
+            expect(find.text('Ultimo dato: 31 s fa'), findsOneWidget);
+            await clear();
+          }
+        }
+      },
+    );
 
     testWidgets('fits 2x2 with enlarged text and an error banner', (
       tester,

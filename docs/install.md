@@ -494,8 +494,21 @@ Entrambi i percorsi portano allo stesso tile **PC stats** (tipo `dms1e4_pc_stats
 
 1. Tornare al **Dashboard** con `← Dashboard` (oppure `http://<IP_PI>:8090/`). Se l'editor era già aperto, ricaricare la pagina se il nuovo widget non compare ancora nella palette.
 2. Nella barra dei numeri di pagina sopra l'anteprima fare clic su **+** (tooltip **Add a page**): viene creata e selezionata una nuova pagina vuota, ad esempio **Page 2**. In questo modo le pagine esistenti non vengono modificate.
-3. Nel pannello laterale **Add a widget** aprire il gruppo **Home lab** e fare clic su **🖥️ PC stats** (descrizione: “CPU and GPU usage and temperatures of a Windows PC on your home network.”). Il tile viene aggiunto alla pagina di prova nella prima posizione libera, dimensione predefinita 3×3 (minima 2×2), e appare selezionato.
-4. Nel pannello **Widget** compaiono le opzioni del tile. Non serve ridimensionarlo per la prova; eventualmente si può trascinare l'angolo per ridurlo fino a 2×2. Le dimensioni consigliate e il comportamento nelle diverse proporzioni, comprese quelle estreme, saranno aggiornati con il rifacimento del layout responsive (#46).
+3. Nel pannello laterale **Add a widget** aprire il gruppo **Home lab** e fare clic su **🖥️ PC stats** (descrizione: “CPU and GPU usage and temperatures of a Windows PC on your home network. Fits any tile from 2x2 up; 3x3 recommended.”). Il tile viene aggiunto alla pagina di prova nella prima posizione libera, dimensione predefinita 3×3 (minima 2×2), e appare selezionato.
+4. Nel pannello **Widget** compaiono le opzioni del tile. Non serve ridimensionarlo per la prova; le dimensioni consigliate e i limiti pratici sono descritti qui sotto.
+
+   **Dimensioni consigliate e comportamento del layout responsive (#46):**
+
+   | Dimensione | Uso consigliato | Comportamento |
+   |---|---|---|
+   | **3×3** (predefinita) | Scelta consigliata sulla pagina principale | Header, CPU e GPU impilate con percentuali e temperature grandi e leggibili |
+   | **3×2** e **4×3** | Alternative consigliate su pagine con più tile | Su 3×2 CPU e GPU sono affiancate; su 4×3 restano affiancate con più spazio verticale |
+   | **6×2**, **4×2**, **12×2** (larghe e basse) | Titoli/riepiloghi orizzontali | CPU e GPU affiancate in due colonne: percentuali, temperature e barre di utilizzo sfruttano la larghezza |
+   | **2×4**, **2×6**, **2×8** (strette e alte) | Colonne strette del pannello | Header compatto e metriche impilate; il nome lungo va a capo o si tronca con tooltip, senza ridurre percentuali e temperature |
+   | **2×2** (minima) | Spazio ridotto | Layout compatto: percentuali e temperature restano leggibili; nomi lunghi e note possono andare a capo o troncarsi con tooltip; i messaggi di errore restano azionabili |
+
+   - **Limiti massimi HomeCanvas:** nell'`app-ref` fissato (`9e3b440...`, HomeCanvas 2.1.1+14) `DashboardWidgetType` espone solo `defaultWidth`/`defaultHeight`/`minWidth`/`minHeight` (nessun `maxWidth`, `maxHeight` o vincolo di proporzione) e la griglia `DashboardGrid` è 12×8; l'editor limita il ridimensionamento alla griglia e ai minimi del widget. Il widget dichiara quindi `minWidth: 2`, `minHeight: 2`, default 3×3 e `fitsItself: true`; non è possibile impostare limiti massimi senza modificare HomeCanvas. Il layout adattivo copre tutte le proporzioni raggiungibili nella griglia 12×8, comprese 12×2 e 2×8, senza rompere i tile già configurati.
+   - **Testo ingrandito:** con testo di sistema/HomeCanvas fino a 2,0 il layout ricalcola spazi e dimensioni; dentro il tile la scala del testo viene limitata a 1,6 per preservare gerarchia e leggibilità, con valori principali (percentuali/temperature) non sotto i 18 px e testi secondari non sotto i 10,5 px sul pannello. Non viene più ridotto indistintamente l'intero contenuto con `FittedBox`: nomi e messaggi lunghi usano ellissi con tooltip quando lo spazio non basta.
 
 ### 7.6 Configurare le opzioni del tile
 
@@ -550,7 +563,7 @@ Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 - [ ] `install.ps1 -Verify -PanelIp <IP_PI>` stampa tutti `[OK]` (o `[WARN]` PawnIO se non installato) e `Verifica post-installazione completata: OK.`.
 - [ ] Dal Pi `curl` a `/v1/health` restituisce `HTTP=401` (con token) o `HTTP=200` (senza token), senza errori TLS.
 - [ ] Sul pannello è attivo **Widgets written in Dart**; nell'editor il Custom widget risulta `built in and running` e **Saved** dopo la configurazione del tile.
-- [ ] Il tile **PC stats** sul pannello mostra CPU e GPU; `cpu.temp` è numerico con PawnIO/ACL oppure `n/d` con nota `cpu_temp_unavailable` senza PawnIO.
+- [ ] Il tile **PC stats** sul pannello mostra CPU e GPU; `cpu.temp` è numerico con PawnIO/ACL oppure `n/d` con nota `cpu_temp_unavailable` senza PawnIO. Alla dimensione consigliata 3×3 e nelle combinazioni estreme larghe/basse (es. 6×2) e strette/alte (es. 2×6) percentuali e temperature restano leggibili senza overflow né ritagli; i tile larghi mostrano CPU e GPU affiancate.
 - [ ] Nessun token, chiave privata, password o certificato privato in screenshot, log, issue o repository.
 
 ## 9. Manutenzione: aggiornamenti, IP, token e certificati
