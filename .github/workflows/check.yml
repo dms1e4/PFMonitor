@@ -119,6 +119,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Test Core (net10.0)
         run: dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Release --nologo
+      - name: Test Setup Core (net10.0)
+        run: dotnet test host/PFMonitor.Setup.Core.Tests/PFMonitor.Setup.Core.Tests.csproj -c Release --nologo
 
   host:
     name: Host build and tests (Windows)
@@ -139,8 +141,14 @@ jobs:
         run: dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Release --nologo
       - name: Test installer script functions
         run: powershell -NoProfile -ExecutionPolicy Bypass -File host/tests/installer-scripts.tests.ps1
+      - name: Test Setup Core on Windows
+        run: dotnet test host/PFMonitor.Setup.Core.Tests/PFMonitor.Setup.Core.Tests.csproj -c Release --nologo
+      - name: Test wizard Windows probe
+        run: dotnet test host/PFMonitor.Setup.Tests/PFMonitor.Setup.Tests.csproj -c Release --nologo
       - name: Publish self-contained single-file host
         run: powershell -NoProfile -ExecutionPolicy Bypass -File host/build.ps1
+      - name: Publish self-contained single-file wizard
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File host/build-wizard.ps1
 
   publish:
     name: Publish the catalogue

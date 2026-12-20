@@ -189,7 +189,7 @@ Run-Test 'Write-Utf8FileAtomic crea e sostituisce senza BOM ne residui' {
 }
 
 Run-Test 'Sintassi script PowerShell e vincoli statici' {
-    foreach ($name in @('install.ps1', 'uninstall.ps1', 'build.ps1', 'InstallerCommon.ps1', 'InstallerCertificates.ps1', 'InstallerPawnio.ps1', 'InstallerVerify.ps1')) {
+    foreach ($name in @('install.ps1', 'uninstall.ps1', 'build.ps1', 'build-wizard.ps1', 'InstallerCommon.ps1', 'InstallerCertificates.ps1', 'InstallerPawnio.ps1', 'InstallerVerify.ps1')) {
         $path = Join-Path $hostDir $name
         $tokens = $null
         $errors = $null
@@ -631,6 +631,61 @@ Run-Test 'Flusso di verifica post-installazione con esito e messaggi azionabili'
     }
     finally {
         Remove-Item -LiteralPath $directory -Recurse -Force
+    }
+}
+
+Run-Test 'Wizard statico: build self-contained, UAC, nessun download o token su file' {
+    $root = Split-Path -Parent $hostDir
+    $buildWizardPath = Join-Path $hostDir 'build-wizard.ps1'
+    $buildWizard = [IO.File]::ReadAllText($buildWizardPath, [Text.Encoding]::UTF8)
+    Assert-True ($buildWizard -match 'PFMonitor\.Setup\.csproj') 'pubblica il progetto wizard'
+    Assert-True ($buildWizard -match 'PublishSingleFile=true') 'wizard single-file'
+    Assert-True ($buildWizard -match 'PublishReadyToRun=true') 'wizard ReadyToRun'
+    Assert-True ($buildWizard -match 'PublishTrimmed=false') 'wizard senza trimming'
+    Assert-True ($buildWizard -match 'PublishAot=false') 'wizard senza NativeAOT'
+    Assert-True ($buildWizard -match 'Get-FileHash -Algorithm SHA256') 'stampa SHA-256 del wizard'
+
+    $wizardProject = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup\PFMonitor.Setup.csproj'), [Text.Encoding]::UTF8)
+    Assert-True ($wizardProject -match 'PFMonitor\.Setup\.Core') 'riferimento al core testabile del wizard'
+    Assert-True ($wizardProject -match 'ApplicationManifest') 'manifest applicazione'
+    $manifest = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup\app.manifest'), [Text.Encoding]::UTF8)
+    Assert-True ($manifest -match 'requireAdministrator') 'elevazione UAC richiesta'
+
+    $wizard = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup\WizardForm.cs'), [Text.Encoding]::UTF8)
+    Assert-True ($wizard -match 'TokenVault') 'token gestito da TokenVault in memoria'
+    Assert-True ($wizard -match '_tokenVault\.Redact') 'output/log sanitizzati con redazione token'
+    Assert-True ($wizard -match 'TokenPlaceholder|MaskedDisplay|TryCopyTo') 'token mascherato con copia senza scrittura'
+    Assert-True ($wizard -match 'CaCertificateGuard\.ValidatePublicCaFile') 'controllo certificato pubblico prima del trasferimento'
+    Assert-True ($wizard -match 'CommandBuilder\.BuildInstall') 'riusa host\install.ps1'
+    Assert-True ($wizard -match 'CommandBuilder\.BuildVerify') 'riusa -Verify'
+    Assert-True ($wizard -match 'CommandBuilder\.BuildUninstall') 'riusa host\uninstall.ps1'
+    Assert-True ($wizard -match 'CommandBuilder\.BuildRenewCertificate') 'riusa -RenewCertificate'
+    Assert-True ($wizard -match 'CommandBuilder\.BuildRotateCa') 'riusa -RotateCa'
+    Assert-True ($wizard -match 'CommandBuilder\.BuildRotateToken') 'riusa --rotate-token'
+    Assert-True ($wizard -match 'ProcessRunner\.RunVisibleConsole') 'finestra OpenSSH interattiva per CA/sudo'
+    Assert-True ($wizard -match 'PnPUtil|pnputil|BuildRestartPawnIoDevice') 'riavvio device PawnIO con pnputil'
+    Assert-True ($wizard -match 'BuildRestartService') 'riavvio servizio con Restart-Service'
+    Assert-True ($wizard -notmatch 'LocalSystem') 'nessun uso di LocalSystem'
+    Assert-True ($wizard -notmatch 'Invoke-WebRequest|DownloadFile|WebClient|Start-BITSTransfer') 'nessun download automatico'
+    Assert-True ($wizard -notmatch 'Start-Transcript') 'nessuna trascrizione su file'
+    Assert-True ($wizard -notmatch 'WriteAllText\([^\)]*[Tt]oken|AppendAllText\([^\)]*[Tt]oken') 'token mai scritto su file'
+    Assert-True ($wizard -notmatch 'Console\.WriteLine[^\n]*[Tt]oken') 'token mai stampato su console'
+
+    $coreCommand = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup.Core\CommandBuilder.cs'), [Text.Encoding]::UTF8)
+    Assert-True ($coreCommand -match 'install-panel-ca\.sh') 'usa tools\install-panel-ca.sh'
+    Assert-True ($coreCommand -match 'ssh -t') 'comando ssh -t per sudo'
+    Assert-True ($coreCommand -match 'ca\.key|server\.key|server\.crt') 'blocca nomi di file privati'
+    $corePolicy = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup.Core\PawnIoPolicy.cs'), [Text.Encoding]::UTF8)
+    Assert-True ($corePolicy -match '1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032') 'hash PawnIO verificato'
+    Assert-True ($corePolicy -match 'namazso\.eu') 'firmatario PawnIO verificato'
+    Assert-True ($corePolicy -match 'https://github\.com/namazso/PawnIO') 'riferimento ufficiale PawnIO'
+    Assert-True ($corePolicy -match 'LibreHardwareMonitor/wiki/PawnIO') 'riferimento wiki LibreHardwareMonitor'
+    Assert-True ($corePolicy -match 'cpu_temp_unavailable') 'percorso senza PawnIO documentato'
+    Assert-True ($corePolicy -notmatch 'HttpClient|WebClient|WebRequest|Invoke-WebRequest|DownloadFile') 'nessun download nel core del wizard'
+
+    foreach ($scanRoot in @((Join-Path $root 'host'), (Join-Path $root 'tools'), (Join-Path $root 'exports'))) {
+        $pawnArtifacts = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File -Filter 'PawnIO_setup.exe' -ErrorAction SilentlyContinue)
+        Assert-Equal 0 $pawnArtifacts.Count 'nessun artefatto PawnIO incluso nel pacchetto'
     }
 }
 

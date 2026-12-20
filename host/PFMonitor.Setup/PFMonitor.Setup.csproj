@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>PFMonitor.Setup</RootNamespace>
+    <AssemblyName>PFMonitor.Setup</AssemblyName>
+    <Version>0.1.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>PFMonitor Setup</AssemblyTitle>
+    <Product>PFMonitor Setup Wizard</Product>
+    <Description>Wizard guidato per installare e mantenere l'host HomeCanvas PC stats su Windows con consenso esplicito e verifica.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PFMonitor.Setup.Core\PFMonitor.Setup.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PFMonitor.Setup.Tests" />
+  </ItemGroup>
+
+</Project>
