@@ -238,7 +238,7 @@ internal sealed class WindowsSystemProbe
                     wrapper,
                 },
                 _paths.PackageRoot,
-                30000);
+                60000);
             if (result.Started && result.ExitCode == 0)
             {
                 var json = ExtractJsonObject(result.StdOut);

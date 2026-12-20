@@ -10,12 +10,25 @@ internal sealed record ProcessResult(int ExitCode, string StdOut, string StdErr,
 
 internal static class ProcessRunner
 {
+    public static string ResolveExecutable(string fileName)
+    {
+        if (!string.Equals(fileName, "powershell.exe", StringComparison.OrdinalIgnoreCase))
+            return fileName;
+        var full = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
+            "WindowsPowerShell",
+            "v1.0",
+            "powershell.exe");
+        return File.Exists(full) ? full : fileName;
+    }
+
     public static ProcessResult Run(
         string fileName,
         IEnumerable<string> arguments,
         string? workingDirectory = null,
         int timeoutMilliseconds = 120000)
     {
+        fileName = ResolveExecutable(fileName);
         var startInfo = new ProcessStartInfo
         {
             FileName = fileName,
@@ -110,7 +123,7 @@ internal static class ProcessRunner
         {
             var startInfo = new ProcessStartInfo
             {
-                FileName = fileName,
+                FileName = ResolveExecutable(fileName),
                 Arguments = arguments,
                 UseShellExecute = true,
                 WorkingDirectory = workingDirectory ?? Environment.CurrentDirectory,

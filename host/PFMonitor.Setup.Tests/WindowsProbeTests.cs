@@ -73,14 +73,13 @@ public class WindowsProbeTests
     [Fact]
     public void InspectPawnIoArtifact_LeggeFirmaAuthenticodeDiUnFileDiSistema()
     {
-        var systemDir = Environment.SystemDirectory;
-        var notepad = Path.Combine(systemDir, "notepad.exe");
-        if (!File.Exists(notepad))
+        var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (!File.Exists(powershell))
             return;
         using var package = new TempPackage();
         var probe = new WindowsSystemProbe(package.Paths);
-        var info = probe.InspectPawnIoArtifact(notepad);
-        Assert.Equal(WindowsSystemProbe.TryComputeSha256(notepad), info.Sha256);
+        var info = probe.InspectPawnIoArtifact(powershell);
+        Assert.Equal(WindowsSystemProbe.TryComputeSha256(powershell), info.Sha256);
         Assert.Equal("Valid", info.SignatureStatus);
         Assert.False(string.IsNullOrWhiteSpace(info.SignerSubject));
         Assert.False(string.IsNullOrWhiteSpace(info.SignerName));
