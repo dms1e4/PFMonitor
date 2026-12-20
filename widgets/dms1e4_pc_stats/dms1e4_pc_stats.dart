@@ -32,6 +32,11 @@ const Duration pcStatsCacheFreshFor = Duration(seconds: 30);
 /// Numero massimo di destinazioni conservate in memoria dalla cache LRU.
 const int pcStatsCacheCapacity = 16;
 
+/// Limite del testo ingrandito dal sistema/HomeCanvas dentro il tile: oltre
+/// questa soglia il layout compatta i contenuti invece di ridurli o farli
+/// uscire dal riquadro. Il valore predefinito del pannello è 1,0.
+const double pcStatsMaxTextScale = 1.6;
+
 const String pcStatsMissingAddressMessage =
     "Apri le impostazioni del tile e inserisci l'indirizzo HTTPS del PC "
     '(es. https://192.168.1.213:8765).';
@@ -812,6 +817,58 @@ IconData _errorIcon(PcStatsErrorKind kind) {
   }
 }
 
+const double _pcStatsMinTextPx = 10.5;
+const double _pcStatsMinValuePx = 18.0;
+
+double _pcStatsTextScale(BuildContext context) {
+  final scale = MediaQuery.textScalerOf(context).scale(1.0);
+  return scale <= 0 ? 1.0 : scale;
+}
+
+TextStyle _pcStatsMergedStyle(BuildContext context, TextStyle style) =>
+    DefaultTextStyle.of(context).style.merge(style);
+
+Size _pcStatsMeasure(
+  BuildContext context,
+  String text,
+  TextStyle style, {
+  double maxWidth = double.infinity,
+  int? maxLines,
+}) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: _pcStatsMergedStyle(context, style)),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: maxLines,
+    ellipsis: maxLines == null ? null : '…',
+  );
+  painter.layout(maxWidth: math.max(0.0, maxWidth));
+  final size = Size(painter.width, painter.height);
+  painter.dispose();
+  return size;
+}
+
+double _pcStatsFitBase({
+  required double minBase,
+  required double maxBase,
+  required bool Function(double base) fits,
+}) {
+  if (maxBase <= minBase) return minBase;
+  if (!fits(minBase)) return minBase;
+  if (fits(maxBase)) return maxBase;
+  var lo = minBase;
+  var hi = maxBase;
+  for (var i = 0; i < 18; i++) {
+    final mid = (lo + hi) / 2;
+    if (fits(mid)) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
 class _PcStatsMessageView extends StatelessWidget {
   const _PcStatsMessageView({
     required this.theme,
@@ -839,113 +896,376 @@ class _PcStatsMessageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
-          return const SizedBox.shrink();
-        }
-        final minSide = math.min(constraints.maxWidth, constraints.maxHeight);
-        final pad = (minSide * 0.06).clamp(6.0, 16.0).toDouble();
-        final maxWidth = math.max(20.0, constraints.maxWidth - pad * 2);
-        final iconColor = color ?? theme.textSecondary;
-        final status = StatusColours.of(theme);
-        return Padding(
-          padding: EdgeInsets.all(pad),
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxWidth),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (progress)
-                      SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: theme.accent,
-                        ),
-                      )
-                    else if (icon != null)
-                      Icon(icon, size: 28, color: iconColor),
-                    const SizedBox(height: 8),
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
+    final media = MediaQuery.of(context);
+    final rawScale = media.textScaler.scale(1.0);
+    final scaler = rawScale > pcStatsMaxTextScale
+        ? TextScaler.linear(pcStatsMaxTextScale)
+        : media.textScaler;
+    return MediaQuery(
+      data: media.copyWith(textScaler: scaler),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
+            return const SizedBox.shrink();
+          }
+          final width = constraints.maxWidth;
+          final height = constraints.maxHeight;
+          final minSide = math.min(width, height);
+          final pad = (minSide * 0.055).clamp(6.0, 14.0).toDouble();
+          final innerW = math.max(0.0, width - pad * 2);
+          final innerH = math.max(0.0, height - pad * 2);
+          if (innerW <= 0 || innerH <= 0) return const SizedBox.shrink();
+
+          final gap = (math.min(innerW, innerH) * 0.03)
+              .clamp(3.0, 7.0)
+              .toDouble();
+          final scale = _pcStatsTextScale(context);
+          final status = StatusColours.of(theme);
+          final iconColor = color ?? theme.textSecondary;
+          final wide = innerW >= 280 && innerW >= innerH * 1.35;
+
+          final preferredTitle = (minSide * 0.05).clamp(12.0, 17.0).toDouble();
+          final preferredMessage = (minSide * 0.06)
+              .clamp(13.0, 17.0)
+              .toDouble();
+          final preferredButton = (minSide * 0.05).clamp(11.5, 14.0).toDouble();
+          final preferredResult = (minSide * 0.048)
+              .clamp(11.0, 13.0)
+              .toDouble();
+
+          final indicatorSize = (minSide * 0.11).clamp(18.0, 32.0).toDouble();
+          final buttonLabel = verifying
+              ? pcStatsVerifyingMessage
+              : pcStatsVerifyConnectionLabel;
+          final messageMaxLines = wide ? 3 : (innerH >= 300 ? 5 : 4);
+          final titleMaxLines = wide ? 2 : 1;
+          const resultMaxLines = 2;
+          final leftW = wide
+              ? (innerW * 0.30).clamp(72.0, 220.0).toDouble()
+              : innerW;
+          final rightW = wide ? math.max(1.0, innerW - leftW - gap) : innerW;
+
+          TextStyle titleStyle(double base) => TextStyle(
+            color: theme.textSecondary,
+            fontSize: base,
+            fontWeight: FontWeight.w600,
+            height: 1.15,
+          );
+          TextStyle messageStyle(double base) => TextStyle(
+            color: color ?? theme.textPrimary,
+            fontSize: base,
+            height: 1.25,
+          );
+          TextStyle buttonStyle(double base) => TextStyle(
+            fontSize: base,
+            fontWeight: FontWeight.w600,
+            height: 1.15,
+          );
+          TextStyle resultStyle(double base) => TextStyle(
+            color: verifyIsError ? status.bad : status.good,
+            fontSize: base,
+            fontWeight: FontWeight.w600,
+            height: 1.2,
+          );
+
+          _MessagePlan? planAt(double factor) {
+            final titleBase = preferredTitle * factor;
+            final messageBase = preferredMessage * factor;
+            final buttonBase = preferredButton * factor;
+            final resultBase = preferredResult * factor;
+
+            final titleHeight =
+                _pcStatsMeasure(
+                  context,
+                  title,
+                  titleStyle(titleBase),
+                  maxWidth: wide ? leftW : innerW,
+                  maxLines: titleMaxLines,
+                ).height +
+                0.5;
+            final messageHeight =
+                _pcStatsMeasure(
+                  context,
+                  message,
+                  messageStyle(messageBase),
+                  maxWidth: rightW,
+                  maxLines: messageMaxLines,
+                ).height +
+                0.5;
+
+            var buttonHeight = 0.0;
+            var buttonIconSize = 0.0;
+            if (onVerify != null) {
+              buttonIconSize = (buttonBase * scale * 1.15)
+                  .clamp(13.0, 20.0)
+                  .toDouble();
+              final labelSize = _pcStatsMeasure(
+                context,
+                buttonLabel,
+                buttonStyle(buttonBase),
+                maxWidth: rightW,
+                maxLines: 1,
+              );
+              final needed = buttonIconSize + 8 + labelSize.width + 16 + 2;
+              if (needed > rightW + 0.5) return null;
+              buttonHeight = math.max(buttonIconSize, labelSize.height) + 10;
+            }
+
+            var resultHeight = 0.0;
+            if (verifyMessage != null) {
+              resultHeight =
+                  _pcStatsMeasure(
+                    context,
+                    verifyMessage!,
+                    resultStyle(resultBase),
+                    maxWidth: rightW,
+                    maxLines: resultMaxLines,
+                  ).height +
+                  0.5;
+            }
+
+            final itemGap = (gap * 0.6).clamp(2.0, 5.0).toDouble();
+            if (wide) {
+              final leftHeight = indicatorSize + itemGap + titleHeight;
+              if (leftHeight > innerH + 0.5) return null;
+              var rightHeight = messageHeight;
+              if (onVerify != null) rightHeight += itemGap + buttonHeight;
+              if (verifyMessage != null) rightHeight += itemGap + resultHeight;
+              if (rightHeight > innerH + 0.5) return null;
+            } else {
+              var totalHeight =
+                  indicatorSize +
+                  itemGap +
+                  titleHeight +
+                  itemGap +
+                  messageHeight;
+              if (onVerify != null) totalHeight += itemGap + buttonHeight;
+              if (verifyMessage != null) totalHeight += itemGap + resultHeight;
+              if (totalHeight > innerH + 0.5) return null;
+            }
+
+            return _MessagePlan(
+              titleBase: titleBase,
+              messageBase: messageBase,
+              buttonBase: buttonBase,
+              resultBase: resultBase,
+              buttonIconSize: buttonIconSize,
+              buttonHeight: buttonHeight,
+              titleHeight: titleHeight,
+              messageHeight: messageHeight,
+              resultHeight: resultHeight,
+              itemGap: itemGap,
+              leftWidth: leftW,
+              rightWidth: rightW,
+              indicatorSize: indicatorSize,
+              buttonLabel: buttonLabel,
+            );
+          }
+
+          var minFactor = <double>[
+            _pcStatsMinTextPx / (preferredTitle * scale),
+            _pcStatsMinTextPx / (preferredMessage * scale),
+            if (onVerify != null) _pcStatsMinTextPx / (preferredButton * scale),
+            if (verifyMessage != null)
+              _pcStatsMinTextPx / (preferredResult * scale),
+          ].reduce(math.max);
+          while (planAt(minFactor) == null && minFactor > 0.25) {
+            minFactor *= 0.9;
+          }
+          final maxFactor = math.max(1.0, minFactor);
+          final chosenFactor = planAt(minFactor) == null
+              ? minFactor
+              : _pcStatsFitBase(
+                  minBase: minFactor,
+                  maxBase: maxFactor,
+                  fits: (factor) => planAt(factor) != null,
+                );
+          final plan = planAt(chosenFactor) ?? planAt(minFactor)!;
+
+          final indicator = SizedBox(
+            width: plan.indicatorSize,
+            height: plan.indicatorSize,
+            child: Center(
+              child: progress
+                  ? CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: theme.accent,
+                    )
+                  : (icon != null
+                        ? Icon(icon, size: plan.indicatorSize, color: iconColor)
+                        : null),
+            ),
+          );
+
+          final titleWidget = Text(
+            title,
+            textAlign: TextAlign.center,
+            maxLines: titleMaxLines,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle(plan.titleBase),
+          );
+
+          final messageWidget = Tooltip(
+            message: message,
+            child: Text(
+              message,
+              textAlign: wide ? TextAlign.left : TextAlign.center,
+              maxLines: messageMaxLines,
+              overflow: TextOverflow.ellipsis,
+              style: messageStyle(plan.messageBase),
+            ),
+          );
+
+          final buttonWidget = onVerify == null
+              ? null
+              : SizedBox(
+                  height: plan.buttonHeight,
+                  child: TextButton.icon(
+                    key: pcStatsVerifyKey,
+                    onPressed: verifying ? null : onVerify,
+                    icon: Icon(Icons.network_check, size: plan.buttonIconSize),
+                    label: Text(
+                      plan.buttonLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: theme.textSecondary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: color ?? theme.textPrimary,
-                        fontSize: 14,
-                        height: 1.25,
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.accent,
+                      disabledForegroundColor: theme.textSecondary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
                       ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: buttonStyle(plan.buttonBase),
                     ),
-                    if (onVerify != null) ...[
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        key: pcStatsVerifyKey,
-                        onPressed: verifying ? null : onVerify,
-                        icon: const Icon(Icons.network_check, size: 16),
-                        label: Text(
-                          verifying
-                              ? pcStatsVerifyingMessage
-                              : pcStatsVerifyConnectionLabel,
-                        ),
-                        style: TextButton.styleFrom(
-                          foregroundColor: theme.accent,
-                          disabledForegroundColor: theme.textSecondary,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          textStyle: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      if (verifyMessage != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          verifyMessage!,
-                          key: pcStatsVerifyResultKey,
-                          textAlign: TextAlign.center,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: verifyIsError ? status.bad : status.good,
-                            fontSize: 12,
-                            height: 1.2,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ],
-                ),
+                  ),
+                );
+
+          final resultWidget = verifyMessage == null
+              ? null
+              : SizedBox(
+                  width: plan.rightWidth,
+                  child: Text(
+                    verifyMessage!,
+                    key: pcStatsVerifyResultKey,
+                    textAlign: wide ? TextAlign.left : TextAlign.center,
+                    maxLines: resultMaxLines,
+                    overflow: TextOverflow.ellipsis,
+                    style: resultStyle(plan.resultBase),
+                  ),
+                );
+
+          final Widget content;
+          if (wide) {
+            final left = SizedBox(
+              width: plan.leftWidth,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(child: indicator),
+                  SizedBox(height: plan.itemGap),
+                  titleWidget,
+                ],
               ),
-            ),
-          ),
-        );
-      },
+            );
+            final right = Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  messageWidget,
+                  if (buttonWidget != null) ...[
+                    SizedBox(height: plan.itemGap),
+                    Align(alignment: Alignment.centerLeft, child: buttonWidget),
+                  ],
+                  if (resultWidget != null) ...[
+                    SizedBox(height: plan.itemGap),
+                    resultWidget,
+                  ],
+                ],
+              ),
+            );
+            content = SizedBox(
+              width: innerW,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  left,
+                  SizedBox(width: gap),
+                  right,
+                ],
+              ),
+            );
+          } else {
+            content = SizedBox(
+              width: innerW,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  indicator,
+                  SizedBox(height: plan.itemGap),
+                  titleWidget,
+                  SizedBox(height: plan.itemGap),
+                  messageWidget,
+                  if (buttonWidget != null) ...[
+                    SizedBox(height: plan.itemGap),
+                    Center(child: buttonWidget),
+                  ],
+                  if (resultWidget != null) ...[
+                    SizedBox(height: plan.itemGap),
+                    resultWidget,
+                  ],
+                ],
+              ),
+            );
+          }
+
+          return Padding(
+            padding: EdgeInsets.all(pad),
+            child: Center(child: content),
+          );
+        },
+      ),
     );
   }
+}
+
+class _MessagePlan {
+  const _MessagePlan({
+    required this.titleBase,
+    required this.messageBase,
+    required this.buttonBase,
+    required this.resultBase,
+    required this.buttonIconSize,
+    required this.buttonHeight,
+    required this.titleHeight,
+    required this.messageHeight,
+    required this.resultHeight,
+    required this.itemGap,
+    required this.leftWidth,
+    required this.rightWidth,
+    required this.indicatorSize,
+    required this.buttonLabel,
+  });
+
+  final double titleBase;
+  final double messageBase;
+  final double buttonBase;
+  final double resultBase;
+  final double buttonIconSize;
+  final double buttonHeight;
+  final double titleHeight;
+  final double messageHeight;
+  final double resultHeight;
+  final double itemGap;
+  final double leftWidth;
+  final double rightWidth;
+  final double indicatorSize;
+  final String buttonLabel;
 }
 
 class _PcStatsDataView extends StatelessWidget {
@@ -969,126 +1289,354 @@ class _PcStatsDataView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
-          return const SizedBox.shrink();
-        }
-        final minSide = math.min(constraints.maxWidth, constraints.maxHeight);
-        final pad = (minSide * 0.06).clamp(6.0, 16.0).toDouble();
-        final innerW = math.max(0.0, constraints.maxWidth - pad * 2);
-        final innerH = math.max(0.0, constraints.maxHeight - pad * 2);
-        final unit = math
-            .min(innerW / 18, innerH / 14)
-            .clamp(4.0, 22.0)
-            .toDouble();
-        final headerH = math.min(38.0, innerH * 0.17);
-        final baseFooterH = math.min(32.0, innerH * 0.15);
-        final footerLines =
-            (error != null ? 1 : 0) + (cpuTempUnavailableNote != null ? 1 : 0);
-        final footerH = footerLines == 0
-            ? 0.0
-            : baseFooterH * (footerLines == 2 ? 1.7 : 1.0);
-        final footerLineH = footerLines == 0 ? footerH : footerH / footerLines;
-        final gap = math.min(innerH * 0.03, unit * 0.35);
-        final status = StatusColours.of(theme);
-        return Padding(
-          padding: EdgeInsets.all(pad),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: headerH,
-                child: _Header(
+    final media = MediaQuery.of(context);
+    final rawScale = media.textScaler.scale(1.0);
+    final scaler = rawScale > pcStatsMaxTextScale
+        ? TextScaler.linear(pcStatsMaxTextScale)
+        : media.textScaler;
+    return MediaQuery(
+      data: media.copyWith(textScaler: scaler),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
+            return const SizedBox.shrink();
+          }
+          final width = constraints.maxWidth;
+          final height = constraints.maxHeight;
+          final minSide = math.min(width, height);
+          final pad = (minSide * 0.055).clamp(6.0, 14.0).toDouble();
+          final innerW = math.max(0.0, width - pad * 2);
+          final innerH = math.max(0.0, height - pad * 2);
+          if (innerW <= 0 || innerH <= 0) return const SizedBox.shrink();
+
+          final aspect = innerW / innerH;
+          final gap = (math.min(innerW, innerH) * 0.03)
+              .clamp(3.0, 6.0)
+              .toDouble();
+          final compactHeight = innerH < 220;
+          final footerLines =
+              (error != null ? 1 : 0) +
+              (cpuTempUnavailableNote != null ? 1 : 0);
+          final footerMaxLines = compactHeight
+              ? 1
+              : (aspect < 0.75 || innerH > 450 ? 3 : 2);
+          final footerBudget = footerLines == 0
+              ? 0.0
+              : innerH *
+                    (compactHeight
+                        ? (footerLines > 1 ? 0.20 : 0.15)
+                        : (footerLines > 1 ? 0.30 : 0.24));
+          final footerPlan = _planPcStatsFooter(
+            context: context,
+            width: innerW,
+            error: error?.message,
+            note: cpuTempUnavailableNote,
+            budget: footerBudget,
+            maxLines: footerMaxLines,
+          );
+
+          final headerMaxHeight =
+              innerH * (footerPlan.height > 0 ? 0.19 : 0.24);
+          final ageLabel = pcStatsAgeLabel(age, stale: stale);
+          final headerPlan = _planPcStatsHeader(
+            context: context,
+            theme: theme,
+            title: title,
+            ageLabel: ageLabel,
+            stale: stale,
+            width: innerW,
+            minSide: minSide,
+            maxHeight: headerMaxHeight,
+            preferStacked: innerW < 280 && innerH >= 260,
+          );
+
+          final status = StatusColours.of(theme);
+          final useColumns = aspect >= 1.22;
+          final cpuCard = _PcStatsMetricCard(
+            theme: theme,
+            label: 'CPU',
+            name: stats.cpu.name,
+            usage: stats.cpu.usage,
+            temp: stats.cpu.temp,
+            tempKind: 'core',
+            tempTooltip:
+                stats.cpu.temp == null &&
+                    stats.hasIssue(pcStatsIssueCpuTempUnavailable)
+                ? pcStatsCpuTempUnavailableTooltip
+                : 'Temperatura CPU',
+          );
+          final gpuCard = _PcStatsMetricCard(
+            theme: theme,
+            label: 'GPU',
+            name: stats.gpu.name,
+            usage: stats.gpu.usage,
+            temp: stats.gpu.temp,
+            tempKind: stats.gpu.tempKind,
+            tempTooltip: stats.gpu.tempKind == 'hotspot'
+                ? 'Temperatura GPU (hotspot)'
+                : 'Temperatura GPU (core)',
+          );
+          final metrics = useColumns
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: cpuCard),
+                    SizedBox(width: gap),
+                    Expanded(child: gpuCard),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: cpuCard),
+                    SizedBox(height: gap),
+                    Expanded(child: gpuCard),
+                  ],
+                );
+
+          return Padding(
+            padding: EdgeInsets.all(pad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Header(
                   theme: theme,
                   title: title,
-                  ageLabel: pcStatsAgeLabel(age, stale: stale),
+                  ageLabel: ageLabel,
                   stale: stale,
                   warnColor: status.warn,
-                  fontSize: (headerH * 0.52).clamp(8.0, 18.0).toDouble(),
+                  plan: headerPlan,
                 ),
-              ),
-              SizedBox(height: gap),
-              Expanded(
-                child: Opacity(
-                  key: pcStatsMetricsKey,
-                  opacity: stale ? 0.55 : 1.0,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _PcStatsMetricCard(
-                          theme: theme,
-                          label: 'CPU',
-                          name: stats.cpu.name,
-                          usage: stats.cpu.usage,
-                          temp: stats.cpu.temp,
-                          tempKind: 'core',
-                          tempTooltip:
-                              stats.cpu.temp == null &&
-                                  stats.hasIssue(pcStatsIssueCpuTempUnavailable)
-                              ? pcStatsCpuTempUnavailableTooltip
-                              : 'Temperatura CPU',
-                        ),
-                      ),
-                      SizedBox(height: gap),
-                      Expanded(
-                        child: _PcStatsMetricCard(
-                          theme: theme,
-                          label: 'GPU',
-                          name: stats.gpu.name,
-                          usage: stats.gpu.usage,
-                          temp: stats.gpu.temp,
-                          tempKind: stats.gpu.tempKind,
-                          tempTooltip: stats.gpu.tempKind == 'hotspot'
-                              ? 'Temperatura GPU (hotspot)'
-                              : 'Temperatura GPU (core)',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (footerLines > 0) ...[
                 SizedBox(height: gap),
-                SizedBox(
-                  height: footerH,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (error != null)
-                        Expanded(
-                          child: _ErrorLine(
-                            theme: theme,
-                            message: error!.message,
-                            badColor: status.bad,
-                            fontSize: (footerLineH * 0.55)
-                                .clamp(8.0, 13.0)
-                                .toDouble(),
-                          ),
-                        ),
-                      if (error != null && cpuTempUnavailableNote != null)
-                        const SizedBox(height: 2),
-                      if (cpuTempUnavailableNote != null)
-                        Expanded(
-                          child: _NoticeLine(
-                            theme: theme,
-                            message: cpuTempUnavailableNote!,
-                            fontSize: (footerLineH * 0.55)
-                                .clamp(8.0, 12.0)
-                                .toDouble(),
-                          ),
-                        ),
-                    ],
+                Expanded(
+                  child: Opacity(
+                    key: pcStatsMetricsKey,
+                    opacity: stale ? 0.55 : 1.0,
+                    child: metrics,
                   ),
                 ),
+                if (footerPlan.height > 0) ...[
+                  SizedBox(height: gap),
+                  _PcStatsFooter(
+                    theme: theme,
+                    error: error?.message,
+                    note: cpuTempUnavailableNote,
+                    plan: footerPlan,
+                  ),
+                ],
               ],
-            ],
-          ),
-        );
-      },
+            ),
+          );
+        },
+      ),
     );
   }
+}
+
+class _PcStatsHeaderPlan {
+  const _PcStatsHeaderPlan({
+    required this.stacked,
+    required this.titleSize,
+    required this.ageSize,
+    required this.iconSize,
+    required this.iconGap,
+    required this.lineGap,
+    required this.titleHeight,
+    required this.ageHeight,
+    required this.ageWidth,
+    required this.height,
+  });
+
+  final bool stacked;
+  final double titleSize;
+  final double ageSize;
+  final double iconSize;
+  final double iconGap;
+  final double lineGap;
+  final double titleHeight;
+  final double ageHeight;
+  final double ageWidth;
+  final double height;
+}
+
+TextStyle _pcStatsHeaderTitleStyle(DashboardTheme theme, double size) =>
+    TextStyle(
+      color: theme.textPrimary,
+      fontSize: size,
+      fontWeight: FontWeight.w700,
+      height: 1.15,
+    );
+
+TextStyle _pcStatsHeaderAgeStyle(
+  DashboardTheme theme,
+  double size,
+  bool stale,
+) => TextStyle(
+  color: stale ? StatusColours.of(theme).warn : theme.textSecondary,
+  fontSize: size,
+  fontWeight: stale ? FontWeight.w600 : FontWeight.w400,
+  height: 1.2,
+);
+
+_PcStatsHeaderPlan _planPcStatsHeader({
+  required BuildContext context,
+  required DashboardTheme theme,
+  required String title,
+  required String ageLabel,
+  required bool stale,
+  required double width,
+  required double minSide,
+  required double maxHeight,
+  required bool preferStacked,
+}) {
+  final scale = _pcStatsTextScale(context);
+  final minBase = _pcStatsMinTextPx / scale;
+  final preferredTitle = (minSide * 0.045).clamp(12.0, 18.0).toDouble();
+  final preferredAge = (preferredTitle * 0.82).clamp(11.0, 13.0).toDouble();
+  final minFactor = <double>[
+    minBase / preferredTitle,
+    minBase / preferredAge,
+  ].reduce(math.max);
+  final maxFactor = math.max(1.0, minFactor);
+  final usableWidth = math.max(1.0, width - 2.0);
+
+  double iconFor(double titleBase) =>
+      (titleBase * scale * 1.12).clamp(12.0, 28.0).toDouble();
+  double gapFor(double titleBase) =>
+      (titleBase * scale * 0.42).clamp(3.0, 8.0).toDouble();
+
+  bool fits(bool stacked, double factor) {
+    final titleBase = preferredTitle * factor;
+    final ageBase = preferredAge * factor;
+    final titleStyle = _pcStatsHeaderTitleStyle(theme, titleBase);
+    final ageStyle = _pcStatsHeaderAgeStyle(theme, ageBase, stale);
+    final iconSize = iconFor(titleBase);
+    final iconGap = gapFor(titleBase);
+    final ageNatural = _pcStatsMeasure(
+      context,
+      ageLabel,
+      ageStyle,
+      maxWidth: double.infinity,
+      maxLines: 1,
+    );
+    if (stacked) {
+      final titleMaxW = math.max(1.0, usableWidth - iconSize - iconGap);
+      final titleSize = _pcStatsMeasure(
+        context,
+        title,
+        titleStyle,
+        maxWidth: titleMaxW,
+        maxLines: 1,
+      );
+      final ageSize = _pcStatsMeasure(
+        context,
+        ageLabel,
+        ageStyle,
+        maxWidth: usableWidth,
+        maxLines: 1,
+      );
+      final lineGap = (titleBase * scale * 0.16).clamp(1.5, 4.0).toDouble();
+      final height = titleSize.height + lineGap + ageSize.height;
+      return ageNatural.width <= usableWidth + 0.5 && height <= maxHeight + 0.5;
+    }
+    final ageGap = gapFor(titleBase);
+    final titleHeight = _pcStatsMeasure(
+      context,
+      title,
+      titleStyle,
+      maxWidth: double.infinity,
+      maxLines: 1,
+    ).height;
+    final minTitleWidth = usableWidth * 0.22;
+    final widthNeeded =
+        iconSize + iconGap + ageGap + ageNatural.width + minTitleWidth;
+    if (widthNeeded > usableWidth + 0.5) return false;
+    final height = math.max(iconSize, math.max(titleHeight, ageNatural.height));
+    return height <= maxHeight + 0.5;
+  }
+
+  var stacked = preferStacked;
+  if (!fits(stacked, minFactor) && fits(!stacked, minFactor)) {
+    stacked = !stacked;
+  }
+  var factor = fits(stacked, minFactor)
+      ? _pcStatsFitBase(
+          minBase: minFactor,
+          maxBase: maxFactor,
+          fits: (value) => fits(stacked, value),
+        )
+      : minFactor;
+  var shrink = factor;
+  while (!fits(stacked, shrink) && shrink > 0.2) {
+    shrink *= 0.9;
+  }
+  factor = fits(stacked, shrink) ? shrink : factor;
+
+  final titleSize = preferredTitle * factor;
+  final ageSize = preferredAge * factor;
+  final titleStyle = _pcStatsHeaderTitleStyle(theme, titleSize);
+  final ageStyle = _pcStatsHeaderAgeStyle(theme, ageSize, stale);
+  final iconSize = iconFor(titleSize);
+  final iconGap = gapFor(titleSize);
+  final ageNatural = _pcStatsMeasure(
+    context,
+    ageLabel,
+    ageStyle,
+    maxWidth: double.infinity,
+    maxLines: 1,
+  );
+  final titleHeight = _pcStatsMeasure(
+    context,
+    title,
+    titleStyle,
+    maxWidth: double.infinity,
+    maxLines: 1,
+  ).height;
+  if (stacked) {
+    final titleMaxW = math.max(1.0, usableWidth - iconSize - iconGap);
+    final titleWrapped = _pcStatsMeasure(
+      context,
+      title,
+      titleStyle,
+      maxWidth: titleMaxW,
+      maxLines: 1,
+    );
+    final lineGap = (titleSize * scale * 0.16).clamp(1.5, 4.0).toDouble();
+    final ageH = _pcStatsMeasure(
+      context,
+      ageLabel,
+      ageStyle,
+      maxWidth: usableWidth,
+      maxLines: 1,
+    ).height;
+    return _PcStatsHeaderPlan(
+      stacked: true,
+      titleSize: titleSize,
+      ageSize: ageSize,
+      iconSize: iconSize,
+      iconGap: iconGap,
+      lineGap: lineGap,
+      titleHeight: titleWrapped.height,
+      ageHeight: ageH,
+      ageWidth: usableWidth,
+      height: titleWrapped.height + lineGap + ageH,
+    );
+  }
+  return _PcStatsHeaderPlan(
+    stacked: false,
+    titleSize: titleSize,
+    ageSize: ageSize,
+    iconSize: iconSize,
+    iconGap: iconGap,
+    lineGap: 0,
+    titleHeight: titleHeight,
+    ageHeight: ageNatural.height,
+    ageWidth: math.min(
+      ageNatural.width + 1.0,
+      math.max(0.0, usableWidth - iconSize - iconGap * 2),
+    ),
+    height: math.max(iconSize, math.max(titleHeight, ageNatural.height)),
+  );
 }
 
 class _Header extends StatelessWidget {
@@ -1098,7 +1646,7 @@ class _Header extends StatelessWidget {
     required this.ageLabel,
     required this.stale,
     required this.warnColor,
-    required this.fontSize,
+    required this.plan,
   });
 
   final DashboardTheme theme;
@@ -1106,57 +1654,253 @@ class _Header extends StatelessWidget {
   final String ageLabel;
   final bool stale;
   final Color warnColor;
-  final double fontSize;
+  final _PcStatsHeaderPlan plan;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = math.max(0.0, constraints.maxWidth);
-        return FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: SizedBox(
-            width: width,
-            child: Row(
-              children: [
-                Icon(
-                  Icons.desktop_windows_outlined,
-                  size: fontSize * 1.15,
-                  color: theme.textSecondary,
-                ),
-                SizedBox(width: fontSize * 0.35),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: theme.textPrimary,
-                      fontSize: fontSize,
-                      fontWeight: FontWeight.w700,
+    final titleWidget = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: _pcStatsHeaderTitleStyle(theme, plan.titleSize),
+    );
+    final ageWidget = Text(
+      ageLabel,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: _pcStatsHeaderAgeStyle(
+        theme,
+        plan.ageSize,
+        stale,
+      ).copyWith(color: stale ? warnColor : theme.textSecondary),
+    );
+    final icon = Icon(
+      Icons.desktop_windows_outlined,
+      size: plan.iconSize,
+      color: theme.textSecondary,
+    );
+    if (plan.stacked) {
+      return SizedBox(
+        height: plan.height,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              height: plan.titleHeight,
+              child: Row(
+                children: [
+                  icon,
+                  SizedBox(width: plan.iconGap),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: titleWidget,
                     ),
                   ),
-                ),
-                SizedBox(width: fontSize * 0.4),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: width * 0.45),
-                  child: Text(
-                    ageLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: stale ? warnColor : theme.textSecondary,
-                      fontSize: fontSize * 0.72,
-                      fontWeight: stale ? FontWeight.w600 : FontWeight.w400,
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
+            ),
+            SizedBox(height: plan.lineGap),
+            SizedBox(
+              height: plan.ageHeight,
+              child: Align(alignment: Alignment.centerRight, child: ageWidget),
+            ),
+          ],
+        ),
+      );
+    }
+    return SizedBox(
+      height: plan.height,
+      child: Row(
+        children: [
+          icon,
+          SizedBox(width: plan.iconGap),
+          Expanded(
+            child: Align(alignment: Alignment.centerLeft, child: titleWidget),
+          ),
+          SizedBox(width: plan.iconGap),
+          SizedBox(
+            width: plan.ageWidth,
+            child: Align(alignment: Alignment.centerRight, child: ageWidget),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PcStatsFooterPlan {
+  const _PcStatsFooterPlan({
+    required this.baseSize,
+    required this.maxLines,
+    required this.iconSize,
+    required this.iconGap,
+    required this.errorHeight,
+    required this.noteHeight,
+    required this.gap,
+    required this.height,
+  });
+
+  static const empty = _PcStatsFooterPlan(
+    baseSize: 0,
+    maxLines: 0,
+    iconSize: 0,
+    iconGap: 0,
+    errorHeight: 0,
+    noteHeight: 0,
+    gap: 0,
+    height: 0,
+  );
+
+  final double baseSize;
+  final int maxLines;
+  final double iconSize;
+  final double iconGap;
+  final double errorHeight;
+  final double noteHeight;
+  final double gap;
+  final double height;
+}
+
+TextStyle _pcStatsErrorStyle(double size) =>
+    TextStyle(fontSize: size, height: 1.18, fontWeight: FontWeight.w600);
+
+TextStyle _pcStatsNoticeStyle(double size) =>
+    TextStyle(fontSize: size, height: 1.18, fontWeight: FontWeight.w500);
+
+_PcStatsFooterPlan _planPcStatsFooter({
+  required BuildContext context,
+  required double width,
+  required String? error,
+  required String? note,
+  required double budget,
+  required int maxLines,
+}) {
+  if (error == null && note == null) return _PcStatsFooterPlan.empty;
+  final scale = _pcStatsTextScale(context);
+  final minBase = _pcStatsMinTextPx / scale;
+  const preferredBase = 12.0;
+
+  double iconFor(double base) =>
+      (base * scale * 1.08).clamp(11.0, 18.0).toDouble();
+  double gapFor(double base) =>
+      (base * scale * 0.38).clamp(3.0, 7.0).toDouble();
+
+  double textWidthFor(double base) {
+    final icon = iconFor(base);
+    final iconGap = gapFor(base);
+    return math.max(1.0, width - icon - iconGap - 1.0);
+  }
+
+  ({double errorHeight, double noteHeight, double icon, double iconGap})
+  measureAt(double base, int lines) {
+    final icon = iconFor(base);
+    final iconGap = gapFor(base);
+    final textW = textWidthFor(base);
+    final errorH = error == null
+        ? 0.0
+        : _pcStatsMeasure(
+                context,
+                error,
+                _pcStatsErrorStyle(base),
+                maxWidth: textW,
+                maxLines: lines,
+              ).height +
+              0.5;
+    final noteH = note == null
+        ? 0.0
+        : _pcStatsMeasure(
+                context,
+                note,
+                _pcStatsNoticeStyle(base),
+                maxWidth: textW,
+                maxLines: lines,
+              ).height +
+              0.5;
+    return (
+      errorHeight: errorH,
+      noteHeight: noteH,
+      icon: icon,
+      iconGap: iconGap,
+    );
+  }
+
+  bool fits(double base, int lines) {
+    final m = measureAt(base, lines);
+    final gap = error != null && note != null ? 2.0 : 0.0;
+    return m.errorHeight + m.noteHeight + gap <= budget + 0.5;
+  }
+
+  var lines = maxLines;
+  if (!fits(minBase, lines)) lines = 1;
+  final base = fits(minBase, lines)
+      ? _pcStatsFitBase(
+          minBase: minBase,
+          maxBase: math.max(minBase, preferredBase),
+          fits: (value) => fits(value, lines),
+        )
+      : minBase;
+  final m = measureAt(base, lines);
+  final gap = error != null && note != null ? 2.0 : 0.0;
+  return _PcStatsFooterPlan(
+    baseSize: base,
+    maxLines: lines,
+    iconSize: m.icon,
+    iconGap: m.iconGap,
+    errorHeight: m.errorHeight,
+    noteHeight: m.noteHeight,
+    gap: gap,
+    height: m.errorHeight + m.noteHeight + gap,
+  );
+}
+
+class _PcStatsFooter extends StatelessWidget {
+  const _PcStatsFooter({
+    required this.theme,
+    required this.error,
+    required this.note,
+    required this.plan,
+  });
+
+  final DashboardTheme theme;
+  final String? error;
+  final String? note;
+  final _PcStatsFooterPlan plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = StatusColours.of(theme);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (error != null)
+          SizedBox(
+            height: plan.errorHeight,
+            child: _ErrorLine(
+              theme: theme,
+              message: error!,
+              badColor: status.bad,
+              fontSize: plan.baseSize,
+              maxLines: plan.maxLines,
+              iconSize: plan.iconSize,
+              iconGap: plan.iconGap,
             ),
           ),
-        );
-      },
+        if (error != null && note != null) SizedBox(height: plan.gap),
+        if (note != null)
+          SizedBox(
+            height: plan.noteHeight,
+            child: _NoticeLine(
+              theme: theme,
+              message: note!,
+              fontSize: plan.baseSize,
+              maxLines: plan.maxLines,
+              iconSize: plan.iconSize,
+              iconGap: plan.iconGap,
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1167,52 +1911,41 @@ class _ErrorLine extends StatelessWidget {
     required this.message,
     required this.badColor,
     required this.fontSize,
+    required this.maxLines,
+    required this.iconSize,
+    required this.iconGap,
   });
 
   final DashboardTheme theme;
   final String message;
   final Color badColor;
   final double fontSize;
+  final int maxLines;
+  final double iconSize;
+  final double iconGap;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = math.max(0.0, constraints.maxWidth);
-        return Tooltip(
-          message: message,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: SizedBox(
-              width: width,
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.error_outline,
-                    size: fontSize * 1.1,
-                    color: badColor,
-                  ),
-                  SizedBox(width: fontSize * 0.35),
-                  Expanded(
-                    child: Text(
-                      message,
-                      key: pcStatsErrorKey,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: badColor,
-                        fontSize: fontSize,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
+    return Tooltip(
+      message: message,
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, size: iconSize, color: badColor),
+          SizedBox(width: iconGap),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                message,
+                key: pcStatsErrorKey,
+                maxLines: maxLines,
+                overflow: TextOverflow.ellipsis,
+                style: _pcStatsErrorStyle(fontSize).copyWith(color: badColor),
               ),
             ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
@@ -1222,51 +1955,41 @@ class _NoticeLine extends StatelessWidget {
     required this.theme,
     required this.message,
     required this.fontSize,
+    required this.maxLines,
+    required this.iconSize,
+    required this.iconGap,
   });
 
   final DashboardTheme theme;
   final String message;
   final double fontSize;
+  final int maxLines;
+  final double iconSize;
+  final double iconGap;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = math.max(0.0, constraints.maxWidth);
-        return Tooltip(
-          message: pcStatsCpuTempUnavailableTooltip,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: SizedBox(
-              width: width,
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: fontSize * 1.1,
-                    color: theme.textSecondary,
-                  ),
-                  SizedBox(width: fontSize * 0.35),
-                  Expanded(
-                    child: Text(
-                      message,
-                      key: pcStatsNoticeKey,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: theme.textSecondary,
-                        fontSize: fontSize,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
+    return Tooltip(
+      message: pcStatsCpuTempUnavailableTooltip,
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: iconSize, color: theme.textSecondary),
+          SizedBox(width: iconGap),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                message,
+                key: pcStatsNoticeKey,
+                maxLines: maxLines,
+                overflow: TextOverflow.ellipsis,
+                style: _pcStatsNoticeStyle(fontSize)
+                    .copyWith(color: theme.textSecondary),
               ),
             ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
@@ -1294,6 +2017,35 @@ class _PcStatsMetricCard extends StatelessWidget {
   String _temperature(double? value) =>
       value == null ? 'n/d' : '${value.round()} °C';
 
+  TextStyle _labelStyle(double unit) => TextStyle(
+    color: theme.accent,
+    fontSize: unit * 0.72,
+    height: 1.1,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0.4,
+  );
+
+  TextStyle _tempStyle(double unit, Color color) => TextStyle(
+    color: color,
+    fontSize: unit * 0.95,
+    height: 1.1,
+    fontWeight: FontWeight.w600,
+  );
+
+  TextStyle _valueStyle(double unit, Color color) => TextStyle(
+    color: color,
+    fontSize: unit * 1.45,
+    height: 1.0,
+    fontWeight: FontWeight.w800,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
+  TextStyle _nameStyle(double unit) => TextStyle(
+    color: theme.textSecondary,
+    fontSize: unit * 0.64,
+    height: 1.15,
+  );
+
   @override
   Widget build(BuildContext context) {
     final usageColor = pcStatsLevelColor(pcStatsUsageLevel(usage), theme);
@@ -1320,97 +2072,200 @@ class _PcStatsMetricCard extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final padH = math.min(constraints.maxWidth * 0.04, 10.0);
-            final padV = math.min(constraints.maxHeight * 0.08, 5.0);
-            final width = math.max(0.0, constraints.maxWidth - padH * 2);
-            final fs = math
-                .min(constraints.maxWidth / 16, constraints.maxHeight / 2.9)
-                .clamp(7.0, 30.0)
+            if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
+              return const SizedBox.shrink();
+            }
+            final cardW = constraints.maxWidth;
+            final cardH = constraints.maxHeight;
+            final scale = _pcStatsTextScale(context);
+            final padH = (math.min(cardW, cardH) * 0.05)
+                .clamp(4.0, 12.0)
                 .toDouble();
-            final showName =
-                metricName.isNotEmpty && constraints.maxWidth >= 250;
+            final padV = (cardH * 0.04).clamp(1.5, 6.0).toDouble();
+            final innerW = math.max(1.0, cardW - padH * 2);
+            final innerH = math.max(1.0, cardH - padV * 2);
+            final rowGap = (cardH * 0.03).clamp(1.5, 4.0).toDouble();
+            final nameLines = innerH > innerW * 1.15 ? 2 : 1;
+
+            final minUnit = <double>[
+              _pcStatsMinTextPx / (0.72 * scale),
+              _pcStatsMinTextPx / (0.95 * scale),
+              _pcStatsMinValuePx / (1.45 * scale),
+            ].reduce(math.max);
+            final maxUnit = math.max(
+              minUnit,
+              (math.min(innerW, innerH) / 4.0).clamp(24.0, 48.0).toDouble(),
+            );
+
+            final labelText = label;
+            final tempText = _temperature(temp);
+            final valueText = _percent(usage);
+
+            ({bool showName, double row1Height, double row2Height})? plan(
+              double unit,
+              bool allowName,
+            ) {
+              final labelSize = _pcStatsMeasure(
+                context,
+                labelText,
+                _labelStyle(unit),
+                maxWidth: double.infinity,
+                maxLines: 1,
+              );
+              final tempSize = _pcStatsMeasure(
+                context,
+                tempText,
+                _tempStyle(unit, tempColor),
+                maxWidth: double.infinity,
+                maxLines: 1,
+              );
+              final valueSize = _pcStatsMeasure(
+                context,
+                valueText,
+                _valueStyle(unit, usageColor),
+                maxWidth: double.infinity,
+                maxLines: 1,
+              );
+              final gapPx = (unit * scale * 0.22).clamp(3.0, 12.0).toDouble();
+              if (labelSize.width + gapPx + tempSize.width > innerW - 0.5) {
+                return null;
+              }
+              final row1Base = math.max(labelSize.height, tempSize.height);
+              var showName = false;
+              var row1Height = row1Base;
+              if (allowName) {
+                final remaining =
+                    innerW - labelSize.width - tempSize.width - gapPx * 2;
+                if (remaining >= 36) {
+                  final nameSize = _pcStatsMeasure(
+                    context,
+                    metricName,
+                    _nameStyle(unit),
+                    maxWidth: remaining,
+                    maxLines: nameLines,
+                  );
+                  if (nameSize.width >= 24) {
+                    showName = true;
+                    row1Height = math.max(row1Height, nameSize.height);
+                  }
+                }
+              }
+              final minBar = math.max(12.0, innerW * 0.18);
+              if (valueSize.width + gapPx + minBar > innerW - 0.5) {
+                return null;
+              }
+              if (row1Height + rowGap + valueSize.height > innerH - 0.5) {
+                return null;
+              }
+              return (
+                showName: showName,
+                row1Height: row1Height,
+                row2Height: valueSize.height,
+              );
+            }
+
+            var showNameAllowed = metricName.isNotEmpty;
+            var selectedUnit = minUnit;
+            var selectedPlan = plan(selectedUnit, showNameAllowed);
+            if (selectedPlan == null && showNameAllowed) {
+              showNameAllowed = false;
+              selectedPlan = plan(selectedUnit, showNameAllowed);
+            }
+            if (selectedPlan == null) {
+              // Supported tiles always fit at the readable floors; this guard
+              // keeps pathological sub-tile constraints free of overflow.
+              while (selectedPlan == null && selectedUnit > 4.0) {
+                selectedUnit *= 0.88;
+                selectedPlan = plan(selectedUnit, false);
+              }
+              showNameAllowed = false;
+            }
+            if (selectedPlan == null) return const SizedBox.shrink();
+            selectedUnit = _pcStatsFitBase(
+              minBase: selectedUnit,
+              maxBase: math.max(selectedUnit, maxUnit),
+              fits: (unit) => plan(unit, showNameAllowed) != null,
+            );
+            selectedPlan = plan(selectedUnit, showNameAllowed);
+            if (selectedPlan == null) return const SizedBox.shrink();
+            final layout = selectedPlan;
+            final gapPx = (selectedUnit * scale * 0.22)
+                .clamp(3.0, 12.0)
+                .toDouble();
+            final progressHeight = (selectedUnit * scale * 0.24)
+                .clamp(3.0, 10.0)
+                .toDouble();
+
             return Padding(
               padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: SizedBox(
-                  width: width,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            label,
-                            style: TextStyle(
-                              color: theme.accent,
-                              fontSize: fs * 0.72,
-                              height: 1.15,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          if (showName) ...[
-                            SizedBox(width: fs * 0.4),
-                            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: layout.row1Height,
+                    child: Row(
+                      children: [
+                        Text(
+                          labelText,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: _labelStyle(selectedUnit),
+                        ),
+                        if (layout.showName) ...[
+                          SizedBox(width: gapPx),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
                               child: Text(
                                 metricName,
-                                maxLines: 1,
+                                maxLines: nameLines,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: theme.textSecondary,
-                                  fontSize: fs * 0.68,
-                                  height: 1.15,
-                                ),
+                                style: _nameStyle(selectedUnit),
                               ),
                             ),
-                          ] else
-                            const Spacer(),
-                          SizedBox(width: fs * 0.3),
-                          Text(
-                            _temperature(temp),
-                            style: TextStyle(
-                              color: tempColor,
-                              fontSize: fs * 0.95,
-                              height: 1.15,
-                              fontWeight: FontWeight.w600,
-                            ),
                           ),
-                        ],
-                      ),
-                      SizedBox(height: math.max(2.0, fs * 0.16)),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Text(
-                            _percent(usage),
-                            style: TextStyle(
-                              color: usageColor,
-                              fontSize: fs * 1.45,
-                              height: 1.05,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          SizedBox(width: fs * 0.5),
-                          Expanded(
-                            child: TileProgress(
-                              theme: theme,
-                              value: usage == null
-                                  ? 0.0
-                                  : (usage!.clamp(0.0, 100.0) / 100).toDouble(),
-                              height: math.max(3.0, fs * 0.26),
-                              colour: usage == null
-                                  ? theme.textSecondary.withValues(alpha: 0.3)
-                                  : accent,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                          SizedBox(width: gapPx),
+                        ] else
+                          const Spacer(),
+                        Text(
+                          tempText,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: _tempStyle(selectedUnit, tempColor),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                  SizedBox(height: rowGap),
+                  SizedBox(
+                    height: layout.row2Height,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Text(
+                          valueText,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: _valueStyle(selectedUnit, usageColor),
+                        ),
+                        SizedBox(width: gapPx),
+                        Expanded(
+                          child: TileProgress(
+                            theme: theme,
+                            value: usage == null
+                                ? 0.0
+                                : (usage!.clamp(0.0, 100.0) / 100).toDouble(),
+                            height: progressHeight,
+                            colour: usage == null
+                                ? theme.textSecondary.withValues(alpha: 0.3)
+                                : accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             );
           },
@@ -1423,7 +2278,9 @@ class _PcStatsMetricCard extends StatelessWidget {
 final pcStatsWidgetType = DashboardWidgetType(
   type: 'dms1e4_pc_stats',
   name: 'PC stats',
-  description: 'CPU and GPU usage and temperatures of a Windows PC on your home network.',
+  description:
+      'CPU and GPU usage and temperatures of a Windows PC on your home '
+      'network. Fits any tile from 2x2 up; 3x3 recommended.',
   glyph: '🖥️',
   category: WidgetCategory.homeLab,
   defaultWidth: 3,
@@ -1447,7 +2304,8 @@ final pcStatsWidgetType = DashboardWidgetType(
       defaultValue: '',
       help:
           'Optional label shown on the tile instead of the PC name reported '
-          'by the host.',
+          'by the host. Recommended tile sizes: 3x3 (default), 3x2 or 4x3; '
+          '2x2 minimum. Wide tiles show CPU and GPU side by side.',
     ),
     WidgetOption(
       key: 'refresh',

@@ -494,8 +494,22 @@ Entrambi i percorsi portano allo stesso tile **PC stats** (tipo `dms1e4_pc_stats
 
 1. Tornare al **Dashboard** con `← Dashboard` (oppure `http://<IP_PI>:8090/`). Se l'editor era già aperto, ricaricare la pagina se il nuovo widget non compare ancora nella palette.
 2. Nella barra dei numeri di pagina sopra l'anteprima fare clic su **+** (tooltip **Add a page**): viene creata e selezionata una nuova pagina vuota, ad esempio **Page 2**. In questo modo le pagine esistenti non vengono modificate.
-3. Nel pannello laterale **Add a widget** aprire il gruppo **Home lab** e fare clic su **🖥️ PC stats** (descrizione: “CPU and GPU usage and temperatures of a Windows PC on your home network.”). Il tile viene aggiunto alla pagina di prova nella prima posizione libera, dimensione predefinita 3×3 (minima 2×2), e appare selezionato.
-4. Nel pannello **Widget** compaiono le opzioni del tile. Non serve ridimensionarlo per la prova; eventualmente si può trascinare l'angolo per ridurlo fino a 2×2. Le dimensioni consigliate e il comportamento nelle diverse proporzioni, comprese quelle estreme, saranno aggiornati con il rifacimento del layout responsive (#46).
+3. Nel pannello laterale **Add a widget** aprire il gruppo **Home lab** e fare clic su **🖥️ PC stats** (descrizione: “CPU and GPU usage and temperatures of a Windows PC on your home network. Fits any tile from 2x2 up; 3x3 recommended.”). Il tile viene aggiunto alla pagina di prova nella prima posizione libera, dimensione predefinita 3×3 (minima 2×2), e appare selezionato.
+4. Nel pannello **Widget** compaiono le opzioni del tile. Non serve ridimensionarlo per la prova; le dimensioni consigliate e i limiti pratici sono descritti qui sotto.
+
+   **Dimensioni consigliate e comportamento del layout responsive (#46):**
+
+   | Dimensione | Uso consigliato | Comportamento |
+   |---|---|---|
+   | **3×3** (predefinita) | Scelta consigliata sulla pagina principale | Header, CPU e GPU impilate con percentuali e temperature grandi e leggibili |
+   | **3×2** e **4×3** | Alternative consigliate su pagine con più tile | Su 3×2 CPU e GPU sono affiancate; su 4×3 restano affiancate con più spazio verticale |
+   | **6×2**, **4×2**, **12×2** (larghe e basse) | Titoli/riepiloghi orizzontali | CPU e GPU affiancate in due colonne: percentuali, temperature e barre di utilizzo sfruttano la larghezza |
+   | **2×4**, **2×6**, **2×8** (strette e alte) | Colonne strette del pannello | Header compatto e metriche impilate; il nome lungo va a capo o si tronca con tooltip, senza ridurre percentuali e temperature |
+   | **2×2** (minima) | Spazio ridotto | Layout compatto: percentuali e temperature restano leggibili; nomi lunghi e note possono andare a capo o troncarsi con tooltip; i messaggi di errore restano azionabili |
+
+   - **Modificare le dimensioni e la leggibilità:** oltre a ridimensionare il tile trascinandone l'angolo nell'editor, **è consigliato modificare la dimensione del testo del tile dal pannello Widget della dashboard web** (`http://<IP_PI>:8090`), alla voce **Text size** (dimensione del testo), e poi fare clic su **Save to panel**. Non serve e non è consigliato modificare a mano i file di configurazione del Pi: la regolazione va sempre fatta dalla dashboard web. Nell'`app-ref` fissato le scelte disponibili sono `Tiny` (0,6), `Very small` (0,7), `Smaller` (0,8), `Small` (0,9), `Normal` (1,0, predefinita), `Slightly larger` (1,1), `Large` (1,25), `Larger` (1,4), `Very large` (1,6), `Huge` (1,8), `Enormous` (2,0) e `Absurd` (2,5); il widget onora l'ingrandimento fino a 1,6 dentro il tile e ricalcola il layout, quindi per un pannello visto da lontano è consigliabile abbinare al ridimensionamento del tile una **Text size** maggiore (ad esempio `Large`/`Larger`) invece di ingrandire solo il tile.
+   - **Limiti massimi HomeCanvas:** nell'`app-ref` fissato (`9e3b440...`, HomeCanvas 2.1.1+14) `DashboardWidgetType` espone solo `defaultWidth`/`defaultHeight`/`minWidth`/`minHeight` (nessun `maxWidth`, `maxHeight` o vincolo di proporzione) e la griglia `DashboardGrid` è 12×8; l'editor limita il ridimensionamento alla griglia e ai minimi del widget. Il widget dichiara quindi `minWidth: 2`, `minHeight: 2`, default 3×3 e `fitsItself: true`; non è possibile impostare limiti massimi senza modificare HomeCanvas. Il layout adattivo copre tutte le proporzioni raggiungibili nella griglia 12×8, comprese 12×2 e 2×8, senza rompere i tile già configurati.
+   - **Testo ingrandito:** con testo di sistema/HomeCanvas fino a 2,0 il layout ricalcola spazi e dimensioni; dentro il tile la scala del testo viene limitata a 1,6 per preservare gerarchia e leggibilità, con valori principali (percentuali/temperature) non sotto i 18 px e testi secondari non sotto i 10,5 px sul pannello. Non viene più ridotto indistintamente l'intero contenuto con `FittedBox`: nomi e messaggi lunghi usano ellissi con tooltip quando lo spazio non basta.
 
 ### 7.6 Configurare le opzioni del tile
 
@@ -508,7 +522,7 @@ Compilare le opzioni nel pannello **Widget** dell'editor:
 | **Refresh every** | `2 s` (predefinito), `3 s`, `5 s` o `10 s` | Frequenza di polling di `/v1/stats` mentre il tile è visibile (default 2 s). Nessuna richiesta quando il tile è nascosto. |
 | **Token** | incollare `<TOKEN_GENERATO>` se l'host richiede il token, altrimenti lasciare vuoto | Campo password mascherato. Incollare il token una sola volta; non inserirlo in screenshot, log o repository. HomeCanvas lo salva in chiaro nella propria configurazione sul Pi. Se il campo mostra già dei puntini, lasciarlo invariato per conservarlo; digitare sostituisce il valore. |
 
-Altre opzioni di aspetto (Font, Text size, Only show it between, Page) sono facoltative e non servono per la verifica.
+Altre opzioni di aspetto (Font, **Text size**, Only show it between, Page) sono facoltative per la verifica; per regolare le dimensioni del tile, oltre al ridimensionamento, è consigliato cambiare **Text size** dalla dashboard web (sezione 7.5).
 
 Fare clic su **Save to panel** nella barra in alto: l'indicatore **Unsaved changes** deve diventare **Saved**. Senza questo passaggio le modifiche all'editor non arrivano al pannello.
 
@@ -550,7 +564,7 @@ Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 - [ ] `install.ps1 -Verify -PanelIp <IP_PI>` stampa tutti `[OK]` (o `[WARN]` PawnIO se non installato) e `Verifica post-installazione completata: OK.`.
 - [ ] Dal Pi `curl` a `/v1/health` restituisce `HTTP=401` (con token) o `HTTP=200` (senza token), senza errori TLS.
 - [ ] Sul pannello è attivo **Widgets written in Dart**; nell'editor il Custom widget risulta `built in and running` e **Saved** dopo la configurazione del tile.
-- [ ] Il tile **PC stats** sul pannello mostra CPU e GPU; `cpu.temp` è numerico con PawnIO/ACL oppure `n/d` con nota `cpu_temp_unavailable` senza PawnIO.
+- [ ] Il tile **PC stats** sul pannello mostra CPU e GPU; `cpu.temp` è numerico con PawnIO/ACL oppure `n/d` con nota `cpu_temp_unavailable` senza PawnIO. Alla dimensione consigliata 3×3 e nelle combinazioni estreme larghe/basse (es. 6×2) e strette/alte (es. 2×6) percentuali e temperature restano leggibili senza overflow né ritagli; i tile larghi mostrano CPU e GPU affiancate. Per regolare le dimensioni, oltre al ridimensionamento del tile, è stata usata/è consigliata **Text size** dalla dashboard web (editor del tile → pannello Widget → Save to panel).
 - [ ] Nessun token, chiave privata, password o certificato privato in screenshot, log, issue o repository.
 
 ## 9. Manutenzione: aggiornamenti, IP, token e certificati
