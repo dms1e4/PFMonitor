@@ -3,7 +3,7 @@
 Questa guida accompagna passo passo dall'installazione all'uso del widget **PC stats** (`dms1e4_pc_stats`) di PFMonitor: il widget mostra su un pannello HomeCanvas (Raspberry Pi) utilizzo e temperatura di CPU e GPU di un PC Windows della stessa rete locale.
 
 - **Versione di riferimento:** HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14), host `0.1.0`, schema JSON `1`.
-- **Stato:** guida della Fase 5 (#25), verificata contro l'`app-ref` fissato e i comandi documentati nel repository. Va usata come copione nella validazione end-to-end da zero (#26); la versione inglese è prevista in #28.
+- **Stato:** guida della Fase 5 (#25), verificata contro l'`app-ref` fissato e i comandi documentati nel repository. Descrive i comandi e i passaggi sottostanti; il percorso finale per l'utente finale sarà guidato dal wizard Windows (#39) e questa guida sarà aggiornata con il wizard in #26/#27. La versione inglese è prevista in #28.
 - **Ambito:** rete locale privata. Il servizio non usa cloud, non ha storico e non espone comandi di controllo; offre solo `GET /v1/health` e `GET /v1/stats` in HTTPS.
 
 > **Nota sui segreti:** token, chiavi private, certificati privati e password SSH non vanno mai scritti in screenshot, log, chat, issue o repository. Nei comandi qui sotto i segnaposto `<...>` vanno sostituiti con i propri valori; `<TOKEN_GENERATO>` non è un token reale.
