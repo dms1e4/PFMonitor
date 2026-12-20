@@ -3,7 +3,7 @@
 Questa guida accompagna passo passo dall'installazione all'uso del widget **PC stats** (`dms1e4_pc_stats`) di PFMonitor: il widget mostra su un pannello HomeCanvas (Raspberry Pi) utilizzo e temperatura di CPU e GPU di un PC Windows della stessa rete locale.
 
 - **Versione di riferimento:** HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14), host `0.1.0`, schema JSON `1`.
-- **Stato:** guida della Fase 5 (#25), verificata contro l'`app-ref` fissato e i comandi documentati nel repository. Descrive i comandi e i passaggi sottostanti; il percorso finale per l'utente finale sarà guidato dal wizard Windows (#39) e questa guida sarà aggiornata con il wizard in #26/#27. La versione inglese è prevista in #28.
+- **Stato:** guida della Fase 5 aggiornata con il wizard Windows guidato (#39) e verificata contro l'`app-ref` fissato e i comandi documentati nel repository. Per l'utente finale il percorso principale del lato PC è il wizard `PFMonitor.Setup.exe` (sezione 2); i comandi manuali delle sezioni 3–6 restano il riferimento sottostante, l'automazione e il fallback per troubleshooting. La verifica reale del percorso guidato su PC/Pi puliti è tracciata in #26; la versione inglese è prevista in #28.
 - **Ambito:** rete locale privata. Il servizio non usa cloud, non ha storico e non espone comandi di controllo; offre solo `GET /v1/health` e `GET /v1/stats` in HTTPS.
 
 > **Nota sui segreti:** token, chiavi private, certificati privati e password SSH non vanno mai scritti in screenshot, log, chat, issue o repository. Nei comandi qui sotto i segnaposto `<...>` vanno sostituiti con i propri valori; `<TOKEN_GENERATO>` non è un token reale.
@@ -12,7 +12,7 @@ Questa guida accompagna passo passo dall'installazione all'uso del widget **PC s
 
 | Dispositivo | Ruolo | Cosa deve avere |
 |---|---|---|
-| **PC Windows** | Host: servizio `HomeCanvasPcStats` che legge CPU/GPU e risponde in HTTPS sulla porta `8765`. | Windows 10/11 x64, PowerShell, privilegi di amministratore per installare/verificare/disinstallare, connessione stabile alla LAN privata. Serve .NET SDK 10 solo se si compila l'host dai sorgenti. |
+| **PC Windows** | Host: servizio `HomeCanvasPcStats` che legge CPU/GPU e risponde in HTTPS sulla porta `8765`. | Windows 10/11 x64, PowerShell, privilegi di amministratore (UAC) per wizard/`install.ps1`/`-Verify`/`uninstall.ps1`, connessione stabile alla LAN privata. Il percorso principale è il wizard `PFMonitor.Setup.exe`; serve .NET SDK 10 solo se si compila l'host o il wizard dai sorgenti. |
 | **Raspberry Pi** | Pannello HomeCanvas e server dell'editor; conserva la configurazione del widget e la CA pubblica del PC. | HomeCanvas 2.1.1+14 avviato, accesso SSH dal PC (utente e password o chiave), `sudo` sul Pi per installare la CA. |
 | **Schermo/touch del pannello** | Serve fisicamente per attivare “Widgets written in Dart”, leggere il codice di accesso all'editor e vedere il tile. Non serve una tastiera sul Pi. | Schermo e touch funzionanti; accesso a **Settings**. |
 | **Browser di un PC o telefono** | Apre l'editor HomeCanvas, carica il Custom widget e configura il tile. | Browser moderno collegato alla stessa rete privata; accesso al file del widget (sul PC oppure trasferito sul telefono). |
@@ -39,12 +39,121 @@ Sostituire i valori con quelli della propria rete. Gli esempi tra parentesi sono
 | `<UTENTE_PI>` | Utente SSH del Raspberry Pi | `pi` (oppure `semos` nell'ambiente di prova) |
 | `<UTENTE_WINDOWS>` | Utente del PC Windows | il proprio nome utente |
 | `<PORTA>` | Porta HTTPS dell'host; predefinita `8765` | `8765` |
-| `<TOKEN_GENERATO>` | Token mostrato una sola volta da `install.ps1 -GenerateToken` | non trascriverlo in file o evidenze |
+| `<TOKEN_GENERATO>` | Token mostrato una sola volta da `install.ps1 -GenerateToken` o dal wizard (campo mascherato con copia) | non trascriverlo in file o evidenze |
 | `C:\PFMonitor` | Cartella del repository/pacchetto privato sul PC | adattare se diversa |
+| `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` | Wizard Windows guidato pubblicato dal pacchetto/`host\build-wizard.ps1` | percorso del pacchetto |
 
-## 2. Preparare rete, pacchetto e prerequisiti
+## 2. Percorso consigliato: wizard Windows guidato (`PFMonitor.Setup.exe`)
 
-### 2.1 Rete privata e indirizzi stabili (prenotazione DHCP)
+Per l'utente finale il percorso principale del **lato PC** è il wizard Windows `PFMonitor.Setup.exe` (issue #39). È un piccolo programma con elevazione UAC che riusa gli stessi script già verificati del pacchetto (`host\install.ps1`, `host\Installer*.ps1`, `host\InstallerVerify.ps1`, `host\uninstall.ps1`, `tools\install-panel-ca.sh`) senza duplicare né allentare le regole di sicurezza. Il wizard non scarica nulla, non include PawnIO nel pacchetto e non installa PawnIO senza consenso esplicito e verifica dell'artefatto. La dashboard HomeCanvas resta lo strumento per installare e configurare il widget.
+
+I comandi manuali delle sezioni 3–6 restano il riferimento sottostante, l'automazione e il fallback per troubleshooting. Il wizard non modifica la visibilità del repository, non apre porte diverse da quella ristretta all'IP esatto del Pi, non usa HTTP, non disabilita la verifica TLS, non eleva il servizio a `LocalSystem`/amministratore e non tocca HVCI o la blocklist dei driver.
+
+### 2.1 Avviare il wizard e verificare i prerequisiti
+
+1. Copiare il pacchetto privato in `C:\PFMonitor` (sezioni 3.2–3.3). Avviare con doppio clic `C:\PFMonitor\host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` (oppure `PFMonitor.Setup.exe --root C:\PFMonitor`): Windows chiede l'elevazione UAC; il wizard verifica di avere i privilegi di amministratore.
+2. Nella pagina **Benvenuto e prerequisiti** il wizard controlla:
+   - presenza di `host\install.ps1`, `host\uninstall.ps1`, `host\InstallerCommon.ps1`, `host\InstallerCertificates.ps1`, `host\InstallerPawnio.ps1`, `host\InstallerVerify.ps1`, `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe` e `tools\install-panel-ca.sh`;
+   - versione (`HomeCanvasPcStats --version`) e SHA-256 dell'eseguibile host, da confrontare con il valore pubblicato per il pacchetto/CI (l'host non è firmato Authenticode; la fiducia resta nella provenienza privata);
+   - presenza di OpenSSH Client (`ssh.exe`/`scp.exe`) per l'installazione guidata della CA sul Pi;
+   - presenza del device PawnIO `ROOT\PAWNIO\0000` (solo informativa: non installa nulla);
+   - stato di `install.json` e del servizio se l'host è già configurato.
+   Se manca un file obbligatorio il pulsante **Avanti** resta disabilitato e il messaggio indica l'azione (usare il pacchetto completo oppure eseguire `host\build.ps1`). **Rileggi prerequisiti, rete e stato host** aggiorna la pagina.
+3. La pagina **Configurazione** (sezione 2.2) rileva gli indirizzi IPv4 privati attivi e il profilo di rete. Il profilo del PC deve essere **Private**: se è `Public`, il wizard mostra il messaggio azionabile con il comando da eseguire (`Set-NetConnectionProfile -InterfaceIndex <INDICE> -NetworkCategory Private`, vedi sezione 3.1) e non permette di proseguire finché la rete non è privata. Il wizard non modifica il profilo di rete né il router e non configura port forwarding.
+
+### 2.2 Configurazione rete, IP e utente SSH
+
+Compilare i campi della pagina **Configurazione** (le stesse regole di `install.ps1` sono applicate prima di ogni passo):
+
+| Campo | Cosa inserire | Messaggi/azioni |
+|---|---|---|
+| **IP del pannello (Raspberry Pi)** | IPv4 privato esatto del Pi (es. `192.168.1.221`). È l'unico IP autorizzato dal firewall del PC: mantenerlo stabile con prenotazione DHCP. | Obbligatorio, solo `10/8`, `172.16/12` o `192.168/16`, senza porta/percorso; deve essere diverso dall'IP del PC. |
+| **IP del PC (ascolto)** | Uno degli IP privati attivi rilevati, scelto dalla lista (o digitato). Se il PC ha più IP privati attivi il wizard chiede di scegliere quello della rete del Pi. | Se non è un IP privato attivo: messaggio azionabile; se l'adattatore non è attivo o il profilo non è `Private`: errore con indicazione per correggere. |
+| **Utente SSH del Pi** | Utente per `scp`/`ssh` (default `pi`, oppure `semos` se usato sul proprio Pi). | Solo lettere, cifre, punto, trattino o underscore. |
+| **Porta HTTPS** | Default `8765` (1–65535). Usarla anche nell'opzione `Address` del widget. | Se la porta è già occupata da un altro programma il wizard lo segnala: chiuderlo oppure scegliere un'altra porta. |
+| **Genera un nuovo token** | Predefinito se non esiste `token.json`: genera un token casuale mostrato una sola volta, mascherato, con copia. Deselezionare per conservare un token esistente nelle reinstallazioni/aggiornamenti. | Se il token esiste già viene conservato e non ristampato; per ruotarlo usare Manutenzione → Ruota token (sezione 2.7). |
+
+Il riquadro errori distingue rete non privata, IP multipli/non rilevato, porta occupata e campi non validi; **Ricontrolla rete e porta** rilegge lo stato del PC. **Avanti** si abilita solo con configurazione valida e preflight superato.
+
+### 2.3 Scelta PawnIO (esplicita, nessun download)
+
+La pagina **Scelta PawnIO** mette davanti a due scelte chiare, comprensibili e reversibili:
+
+1. **Installa PawnIO (per la temperatura CPU).** Spiegazione breve e non allarmistica: PawnIO è un driver di terze parti open source e firmato digitalmente, usato da LibreHardwareMonitor per leggere i sensori della CPU; non è un programma malevolo, ma è un driver di terze parti che richiede consenso esplicito, privilegi di amministratore e verifica dell'artefatto. Sono mostrati i riferimenti ufficiali:
+   - repository ufficiale PawnIO: <https://github.com/namazso/PawnIO>
+   - wiki LibreHardwareMonitor — PawnIO: <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/wiki/PawnIO>
+   - dati verificati in Fase 0: PawnIO **2.2.0**, SHA-256 `1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032`, versione file `2.2.0.0`, firma Authenticode `namazso.eu` (evidenze in `docs/fase-0-report.md` e `docs/fase-3-pawnio-acl-report.md`; per una versione diversa dalla 2.2.0 serve nuova verifica/approvazione).
+
+   Procedura: scaricare l'installer ufficiale `PawnIO_setup.exe` **dall'utente** dalla fonte ufficiale (il wizard non lo scarica e non lo include nel pacchetto), sceglierlo con **Sfoglia...** e premere **Verifica artefatto**. Il wizard calcola hash SHA-256 e versione del file e legge la firma Authenticode: se hash, versione o firma/firmatario non corrispondono, il file **non viene eseguito** e la pagina mostra i motivi con l'azione. Solo se la verifica ha esito positivo si abilita **Installa PawnIO (con conferma)...**: un dialogo mostra file, hash, versione e firmatario e chiede conferma esplicita (predefinito **No**) prima di eseguire l'installer ufficiale. Dopo l'installazione, l'ACL del device `ROOT\PAWNIO\0000` viene applicata da `install.ps1` al passo successivo (accesso completo solo a SYSTEM, Administrators e `NT SERVICE\HomeCanvasPcStats`; nessuna ACE per utenti interattivi/`Users`/`Everyone`/`Authenticated Users`/`INTERACTIVE`); il wizard non modifica HVCI né la blocklist dei driver.
+
+2. **Continua senza PawnIO.** Il widget funziona regolarmente per CPU %, GPU % e temperatura GPU; la temperatura CPU resterà `n/d` con codice `cpu_temp_unavailable` finché PawnIO non viene installato. La scelta non è un errore bloccante: si può cambiare in seguito dalla pagina Manutenzione oppure installando PawnIO separatamente (sezione 3.4) e rieseguendo installazione/verifica.
+
+Se il device PawnIO è già presente, il wizard lo segnala: scegliendo **Continua senza PawnIO** non viene installato nulla e `install.ps1` applicherà/verificherà comunque l'ACL ristretta al service account. **Avanti** si abilita scegliendo **Continua senza PawnIO** oppure dopo aver completato l'installazione di PawnIO dal wizard (verifica e conferma incluse). Se dopo l'installazione dell'ACL `cpu.temp` resta `n/d`, usare **Manutenzione → Riavvia device PawnIO e servizio** (sezione 2.7) oppure riavviare il PC.
+
+### 2.4 Installazione/aggiornamento host, token e verifica
+
+Nella pagina **Installa o aggiorna host Windows**:
+
+1. Controllare il riepilogo (parametri di `install.ps1`, scelta PawnIO, token) e premere **Installa / aggiorna host**; confermare il dialogo. Il wizard esegue `host\install.ps1` con i privilegi amministrativi già elevati del wizard: servizio Windows `HomeCanvasPcStats` con account virtuale non amministratore `NT SERVICE\HomeCanvasPcStats`, regola firewall `HomeCanvasPcStats HTTPS` (TCP/porta/programma/profilo Private/IP esatto del Pi), CA locale e certificato server con SAN `IP:<IP_PC>` ed export del solo `ca.crt` pubblico, token se richiesto, ACL PawnIO se il device è presente, verifica post-installazione automatica (`GET /v1/health` in HTTPS con verifica TLS ancorata a CA e certificato locali).
+2. L'output viene mostrato nel riquadro **Output sanitizzato**; il riquadro **Verifica post-installazione (leggibile)** riporta le righe `[OK]`, `[WARN]`, `[FAIL]`/`ERRORE:` e l'esito. Un `[WARN]` per il device PawnIO assente è normale se si è scelto di non installarlo e non rende fallita la verifica. In caso di errore (rete non privata, IP multipli, porta occupata, servizio non avviato, certificati non validi, token rifiutato, host non raggiungibile, ecc.) il wizard mostra i messaggi azionabili prodotti dagli script: correggere e riprovare. **Esegui verifica (-Verify)** ripete la sola verifica senza modificare la configurazione.
+3. **Address widget**: il wizard mostra `https://<IP_PC>:<PORTA>` con **Copia Address** (senza `/v1/stats`: il widget aggiunge il percorso).
+4. **Token**: se è stato generato un nuovo token, il wizard lo estrae dall'output in memoria e lo mostra **solo** nel campo mascherato con **Copia token**. Il valore non compare nel log sanitizzato, nel riepilogo, in file o in messaggi; chiudendo il wizard non è più recuperabile (usare Manutenzione → Ruota token). Se non è stato generato (token esistente conservato o scelta senza token), il campo resta vuoto: usare il token esistente oppure ruotarlo. Non inserire il token in screenshot, chat, file o repository; HomeCanvas lo salva in chiaro nella propria configurazione.
+5. Se l'host era già installato, `install.json` precompila la configurazione; una reinstallazione/aggiornamento senza token conserva CA, certificati e token esistenti (idempotente). Se dopo un'installazione riuscita si modifica un campo di configurazione, occorre eseguire di nuovo **Installa / aggiorna host** (o la verifica) prima di proseguire.
+
+### 2.5 CA pubblica sul Pi e apertura HomeCanvas
+
+La pagina **Installa la CA pubblica sul Raspberry Pi** mostra:
+
+- il percorso del solo certificato pubblico `ca.crt` (da `install.json` oppure `C:\ProgramData\HomeCanvasPcStats\ca.crt`), le scadenze e l'indirizzo dell'editor `http://<IP_PI>:8090`;
+- i comandi `scp`/`ssh` esatti, copiabili con **Copia comandi** (inclusa la variante `ssh -t ...` quando `sudo` richiede un terminale) come fallback;
+- il pulsante **Installa CA sul Pi (OpenSSH)...** che, dopo verifica che il file sia un singolo certificato pubblico (nessuna chiave privata, nessun `server.crt`/`ca.key`/`server.key`) e dopo conferma, apre una finestra PowerShell interattiva ed esegue gli stessi comandi: copia **solo** `ca.crt` pubblico e `tools\install-panel-ca.sh`, poi esegue lo script sul Pi con `ssh -t` per consentire l'eventuale password di `sudo`. Le password SSH e `sudo` vengono digitate nella finestra e **non vengono salvate** dal wizard. `ca.key`, `server.key` e `server.crt` non vengono mai trasferiti.
+
+Esito atteso nella finestra (e mostrato dal wizard a codice 0): `OK: certificato pubblico CA installato in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt, trust store aggiornato e catena verificata con openssl verify.` e `HomeCanvas riavviato: homecanvas.service attivo.`. Se il servizio systemd utente non esiste lo script stampa `riavvio di HomeCanvas saltato`: in tal caso riavviare HomeCanvas da **Settings → System → Restart** sul pannello oppure con il comando SSH della sezione 6. In caso di errore (password, SSH, `sudo`, rete) riprovare oppure usare i comandi copiabili. **Aggiorna** rilegge `ca.crt`/`install.json`; **Apri HomeCanvas** apre `http://<IP_PI>:8090` nel browser. Con certificato server esterno (`managedCa=false` in `install.json`) il wizard mostra un messaggio dedicato e non genera comandi automatici: va installata sul Pi la CA che ha firmato il certificato esterno.
+
+### 2.6 Verifica finale e configurazione del widget
+
+La pagina **Verifica finale e configurazione HomeCanvas** mostra **Address** e **Token** (mascherato, con **Copia token**), l'ultimo esito di verifica con **Esegui verifica (-Verify)**, il riepilogo copiabile **senza token** (**Copia riepilogo**) e i passi per HomeCanvas (l'etichetta esatta dell'`app-ref` è **Widgets written in Dart**; se il pannello usa un'altra lingua può comparire tradotta):
+
+1. Sul **pannello fisico** toccare Settings (ingranaggio) → Display → Dashboard e attivare **Widgets written in Dart** (sezione 7.1). L'editor non può attivarlo.
+2. Aprire `http://<IP_PI>:8090` dal browser di un PC o telefono sulla stessa rete (pulsante **Apri HomeCanvas**) e accedere con il codice temporaneo mostrato sul pannello (sezione 7.2).
+3. Installare il widget: nella prova locale Fase 5 usare **Custom widgets → Upload a widget** e caricare `exports\dms1e4_pc_stats_custom.dart` (sezione 7.4); dopo #29, con repository pubblico, usare **Add-ons → Third-party libraries → dms1e4/PFMonitor** (sezione 7.8).
+4. Nel Dashboard aggiungere una pagina di prova, scegliere **Home lab → PC stats** (sezione 7.5) e nel pannello Widget impostare **Address** = `https://<IP_PC>:<PORTA>`, **Token** (se l'host lo richiede; incollare quello mostrato dal wizard), quindi **Save to panel** (sezione 7.6).
+5. Verificare sul pannello CPU %, GPU % e temperatura GPU; la temperatura CPU è numerica con PawnIO/ACL attiva oppure `n/d` con nota `cpu_temp_unavailable` senza PawnIO, senza falso allarme (sezione 7.7).
+
+### 2.7 Manutenzione dal wizard
+
+La pagina **Manutenzione** è disponibile dopo l'installazione (richiede `install.json` e l'host configurato) e riusa i comandi esistenti:
+
+| Azione | Cosa esegue / effetto |
+|---|---|
+| **Verifica (-Verify)** | `host\install.ps1 -Verify -PanelIp ... -ListenAddress ... -Port ...`; controlla servizio, firewall, ACL PawnIO (`[OK]`/`[WARN]`/`[FAIL]`), certificati/CA e `/v1/health` in HTTPS con verifica TLS; nessun token stampato. |
+| **Ruota token (--rotate-token)** | `HomeCanvasPcStats.exe --rotate-token` (conferma): genera un nuovo token casuale, invalida subito il precedente senza riavvio e lo mostra solo mascherato con copia; aggiornare subito l'opzione **Token** del tile. Se il token non è configurato il messaggio indica di usare `install.ps1 -GenerateToken` o di reinstallare con **Genera un nuovo token**. |
+| **Rinnova certificato server** | `install.ps1 ... -RenewCertificate`: rinnova il solo certificato server con la stessa CA, senza azioni sul Pi e senza modificare il token; verifica finale inclusa. |
+| **Ruota CA e certificato (-RotateCa)** | `install.ps1 ... -RotateCa` (conferma): rigenera CA e certificato server. Dopo la rotazione occorre **ripetere l'installazione della CA pubblica sul Pi** dalla pagina CA (o con i comandi `scp`/`ssh`): il wizard propone di aprirla. Finché il trust store del Pi non viene aggiornato e HomeCanvas riavviato, il pannello rifiuta il TLS. |
+| **Riavvia device PawnIO e servizio** | `pnputil /restart-device "ROOT\PAWNIO\0000"` e `Restart-Service HomeCanvasPcStats`; serve se dopo l'ACL `cpu.temp` resta `n/d`; in alternativa riavviare il PC. Se il device non è rilevato il wizard lo segnala. |
+| **Disinstalla host (uninstall.ps1)** | `host\uninstall.ps1` (conferma): rimuove servizio e sola regola firewall `HomeCanvasPcStats HTTPS`, ripristina la security descriptor predefinita del device PawnIO (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`) e **non disinstalla PawnIO**. La casella `-RemoveData` richiede una seconda conferma esplicita e irreversibile: elimina anche `C:\ProgramData\HomeCanvasPcStats` (CA, chiavi, certificati, configurazione e hash del token). Dopo la rimozione seguire la sezione 11.3 per rimuovere la CA pubblica dal Pi e la sezione 11.1 per il widget. |
+
+### 2.8 Se qualcosa va storto nel wizard
+
+| Sintomo | Azione |
+|---|---|
+| File obbligatori mancanti / host exe assente | Usare il pacchetto privato completo oppure pubblicare l'host con `host\build.ps1` (sezione 4); verificare l'hash del pacchetto (sezione 3.3). |
+| Rete non privata | Impostare il profilo `Private` (sezione 3.1) o eseguire il comando `Set-NetConnectionProfile` mostrato; poi **Ricontrolla rete e porta**. |
+| Più IP privati / IP non rilevato | Selezionare nella lista l'IP del PC sulla stessa rete del Pi; se l'IP non compare verificare adattatore/rete o indicare l'IP corretto. |
+| Porta occupata | Chiudere il programma che occupa la porta o scegliere un'altra porta (e usarla in **Address** del widget). |
+| Installazione o verifica non riuscite | Leggere `[FAIL]`/`ERRORE:` nel riquadro di verifica e nel log sanitizzato: i messaggi di `install.ps1`/`-Verify` indicano il comando o l'azione (servizio, firewall, certificati, ACL PawnIO, token/401, porta, rete). |
+| Errore TLS/CA nel pannello | Ripetere l'installazione della CA pubblica dal wizard (o i comandi `scp`/`ssh`), verificare output `OK:` e riavvio HomeCanvas; controllare che l'indirizzo del widget coincida con il SAN `IP:<IP_PC>`. |
+| OpenSSH non trovato | Attivare OpenSSH Client da Funzionalità facoltative di Windows oppure eseguire i comandi copiabili da un altro PC con OpenSSH. |
+| Verifica PawnIO non riuscita (hash/versione/firma/firmatario) | Non eseguire il file: scaricare l'installer ufficiale PawnIO 2.2.0 dalla fonte ufficiale e ripetere la verifica; per versioni diverse serve nuova verifica/approvazione. |
+| `cpu.temp` resta `n/d` dopo PawnIO | Usare Manutenzione → **Riavvia device PawnIO e servizio** oppure riavviare il PC; controllare che `-Verify` mostri `[OK] ACL device PawnIO...` (non `[FAIL]`). Senza PawnIO `n/d` è il comportamento previsto. |
+| Token perso o configurazione cambiata | Usare Manutenzione → **Ruota token** e aggiornare subito il tile; dopo una modifica dei campi di configurazione eseguire di nuovo **Installa / aggiorna host**. |
+| Certificati in scadenza | **Rinnova certificato server** (nessuna azione sul Pi) oppure **Ruota CA** e poi ripetere la CA pubblica sul Pi. |
+
+Per i dettagli dei comandi sottostanti, del troubleshooting esteso e della disinstallazione manuale fare riferimento alle sezioni 3–13.
+
+## 3. Preparare rete, pacchetto e prerequisiti
+
+### 3.1 Rete privata e indirizzi stabili (prenotazione DHCP)
 
 1. Sul router, nella stessa rete privata del PC e del Pi, creare due **prenotazioni DHCP**: una per il MAC del PC (es. `<IP_PC>`) e una per il MAC del Pi (es. `<IP_PI>`). Non usare indirizzi pubblici, VPN o reti guest con isolamento client.
 2. Non configurare port forwarding dal router verso il PC o verso la porta `8090` del Pi.
@@ -71,17 +180,18 @@ Sostituire i valori con quelli della propria rete. Gli esempi tra parentesi sono
 
    Sul PC devono essere disponibili `ssh` e `scp` (OpenSSH Client, incluso in Windows 10/11 o attivabile tra le funzionalità opzionali di Windows).
 
-### 2.2 Prerequisiti software
+### 3.2 Prerequisiti software
 
-- **PC Windows:** PowerShell 5.1 o superiore; privilegi di amministratore per `install.ps1`, `-Verify` e `uninstall.ps1`. Per compilare l'host dai sorgenti serve **.NET SDK 10** (`dotnet --version` deve riportare `10.x`); se il pacchetto contiene già `HomeCanvasPcStats.exe` non serve.
+- **PC Windows:** PowerShell 5.1 o superiore; privilegi di amministratore per il wizard, `install.ps1`, `-Verify` e `uninstall.ps1`. Per compilare l'host o il wizard dai sorgenti serve **.NET SDK 10** (`dotnet --version` deve riportare `10.x`); se il pacchetto contiene già `HomeCanvasPcStats.exe` e `PFMonitor.Setup.exe` non serve.
 - **Raspberry Pi:** HomeCanvas 2.1.1+14 funzionante; utente SSH con `sudo`; `openssl` e `curl` presenti (lo script CA verifica `openssl` e termina con un messaggio chiaro se manca).
 - **Browser:** PC o telefono sulla stessa rete privata, in grado di aprire `http://<IP_PI>:8090` e di selezionare il file `dms1e4_pc_stats_custom.dart`.
 - **File del pacchetto/repository privato:** copiare il contenuto in `C:\PFMonitor` (stessa struttura del repository). Devono esistere almeno:
-  - `host\install.ps1`, `host\build.ps1`, `host\uninstall.ps1` e gli altri file di `host\`;
+  - `host\install.ps1`, `host\build.ps1`, `host\build-wizard.ps1`, `host\uninstall.ps1` e gli altri file di `host\`;
+  - `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe` e `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` (se il pacchetto include gli eseguibili pubblicati);
   - `tools\install-panel-ca.sh`;
   - `exports\dms1e4_pc_stats_custom.dart`.
 
-### 2.3 Verificare provenienza e checksum del pacchetto
+### 3.3 Verificare provenienza e checksum del pacchetto
 
 Il repository `dms1e4/PFMonitor` è **privato** in Fase 5: non esistono release pubbliche né aggiornamenti automatici. Usare solo il pacchetto/checkout fornito privatamente dal proprietario. Il checksum rileva corruzioni ma **non sostituisce** la fiducia nella provenienza.
 
@@ -107,9 +217,9 @@ Il repository `dms1e4/PFMonitor` è **privato** in Fase 5: non esistono release 
 
    L'eseguibile dell'host non è firmato con Authenticode: la verifica possibile è il confronto SHA-256 con il valore fornito dal pacchetto/CI e la provenienza privata.
 
-### 2.4 PawnIO: installazione separata, consenso e temperatura CPU
+### 3.4 PawnIO: installazione separata, consenso e temperatura CPU
 
-La temperatura CPU richiede il driver di terze parti **PawnIO**. L'installer di PFMonitor **non scarica e non installa PawnIO** e non disabilita HVCI né la blocklist dei driver. Senza PawnIO il servizio funziona regolarmente e il widget mostra:
+La temperatura CPU richiede il driver di terze parti **PawnIO**. L'installer di PFMonitor **non scarica e non installa PawnIO** e non disabilita HVCI né la blocklist dei driver. Il percorso consigliato per la scelta è il wizard (sezione 2.3); questa sezione resta il riferimento manuale/fallback. Senza PawnIO il servizio funziona regolarmente e il widget mostra:
 
 - CPU %, GPU %, temperatura GPU funzionanti;
 - temperatura CPU `n/d` con nota `cpu_temp_unavailable · temperatura CPU n/d (PawnIO/ACL non disponibile).`
@@ -132,7 +242,7 @@ Procedura se si intende installare PawnIO:
 
    Attendersi l'hash indicato sopra, `FileVersion : 2.2.0.0`, `Status : Valid` e il firmatario `namazso.eu`. Se hash, versione o firma non corrispondono, **fermarsi e non eseguire il file**.
 2. Dopo aver verificato l'artefatto, eseguire `PawnIO_setup.exe` (doppio clic e conferma UAC) e completare l'installazione solo con il proprio consenso.
-3. Eseguire `install.ps1` come amministratore (sezione 4.1, senza `-GenerateToken` se il token esiste già): applica in modo idempotente l'ACL del device `ROOT\PAWNIO\0000` ristretta a SYSTEM, Administrators e al solo account virtuale del servizio (`NT SERVICE\HomeCanvasPcStats`). Attendere `ACL device PawnIO aggiornata...` e `[OK] ACL device PawnIO ristretta...` in `-Verify`.
+3. Eseguire `install.ps1` come amministratore (sezione 5.1, senza `-GenerateToken` se il token esiste già): applica in modo idempotente l'ACL del device `ROOT\PAWNIO\0000` ristretta a SYSTEM, Administrators e al solo account virtuale del servizio (`NT SERVICE\HomeCanvasPcStats`). Attendere `ACL device PawnIO aggiornata...` e `[OK] ACL device PawnIO ristretta...` in `-Verify`.
 4. Se dopo l'ACL la temperatura CPU resta `n/d`, riavviare il device e il servizio da PowerShell amministratore:
 
    ```powershell
@@ -144,9 +254,9 @@ Procedura se si intende installare PawnIO:
 
 Se non si vuole installare PawnIO, saltare questa sezione e continuare: `cpu.temp: n/d` è il comportamento previsto e non blocca le altre metriche. Non allargare manualmente l'ACL del device e non elevare il servizio a `LocalSystem` o amministratore.
 
-## 3. Preparare l'eseguibile dell'host sul PC Windows
+## 4. Preparare l'eseguibile dell'host sul PC Windows
 
-Se il pacchetto contiene già `C:\PFMonitor\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe`, verificarlo con il checksum (sezione 2.3) e passare alla sezione 4.
+Se il pacchetto contiene già `C:\PFMonitor\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe`, verificarlo con il checksum (sezione 3.3) e passare alla sezione 5 (oppure avviare il wizard, sezione 2).
 
 Se si parte dai sorgenti (richiede .NET SDK 10), in PowerShell nella cartella del repository:
 
@@ -161,13 +271,30 @@ Output atteso:
 Pubblicazione completata: C:\PFMonitor\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe
 ```
 
-Nella cartella `host\artifacts\publish\win-x64\` viene prodotto un unico file `HomeCanvasPcStats.exe` self-contained. Verificarne versione e impronta SHA-256 (sezione 2.3) prima di installarlo.
+Nella cartella `host\artifacts\publish\win-x64\` viene prodotto un unico file `HomeCanvasPcStats.exe` self-contained. Verificarne versione e impronta SHA-256 (sezione 3.3) prima di installarlo.
 
-## 4. Installare l'host sul PC Windows
+Per pubblicare anche il wizard Windows guidato (self-contained single-file `win-x64`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\host\build-wizard.ps1
+```
+
+Output atteso:
+
+```text
+Pubblicazione wizard completata: C:\PFMonitor\host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe
+Versione file wizard: 0.1.0.0; SHA-256: <impronta>
+```
+
+Il wizard non incorpora PawnIO né segreti; per l'uso del pacchetto verificare anche l'hash di `PFMonitor.Setup.exe` fornito dal pacchetto/CI. Se il pacchetto contiene già `PFMonitor.Setup.exe`, non serve compilarlo.
+
+## 5. Installare l'host sul PC Windows
+
+**Percorso manuale (fallback, automazione e troubleshooting).** Per l'utente finale il percorso principale è il wizard (sezione 2); i comandi seguenti restano il riferimento sottostante e il fallback.
 
 Aprire **PowerShell come amministratore**, portarsi in `C:\PFMonitor` e usare i comandi seguenti. La porta predefinita è `8765`; se è occupata si può scegliere un'altra porta con `-Port <PORTA>` sia in `install.ps1` sia in `-Verify`, ricordandosi di usare lo stesso numero nell'opzione `Address` del widget.
 
-### 4.1 Prima installazione (token consigliato come difesa aggiuntiva)
+### 5.1 Prima installazione (token consigliato come difesa aggiuntiva)
 
 ```powershell
 cd C:\PFMonitor
@@ -212,13 +339,13 @@ Installazione completata.
 
 Casi particolari da riconoscere nell'output:
 
-- **PawnIO assente o ACL non ancora applicata:** al posto della riga `ACL device PawnIO aggiornata` compare `ATTENZIONE: device PawnIO non rilevato (ROOT\PAWNIO\0000): cpu.temp restera' n/d finche' PawnIO non viene installato separatamente con consenso esplicito e install.ps1 non viene rieseguito per applicare l'ACL.` e in verifica `[WARN] Device PawnIO non rilevato...`. È normale se non si installa PawnIO; `cpu.temp` resta `n/d`. Se PawnIO è stato appena installato seguire la sezione 2.4.
-- **Token:** salvare `<TOKEN_GENERATO>` in un gestore di password fino a quando non viene incollato nel widget (sezione 6.6). Non compare nel riepilogo né in file di log; sul PC resta solo l'hash salato in `C:\ProgramData\HomeCanvasPcStats\token.json`.
+- **PawnIO assente o ACL non ancora applicata:** al posto della riga `ACL device PawnIO aggiornata` compare `ATTENZIONE: device PawnIO non rilevato (ROOT\PAWNIO\0000): cpu.temp restera' n/d finche' PawnIO non viene installato separatamente con consenso esplicito e install.ps1 non viene rieseguito per applicare l'ACL.` e in verifica `[WARN] Device PawnIO non rilevato...`. È normale se non si installa PawnIO; `cpu.temp` resta `n/d`. Se PawnIO è stato appena installato seguire la sezione 3.4.
+- **Token:** salvare `<TOKEN_GENERATO>` in un gestore di password fino a quando non viene incollato nel widget (sezione 7.6). Non compare nel riepilogo né in file di log; sul PC resta solo l'hash salato in `C:\ProgramData\HomeCanvasPcStats\token.json`.
 - **File e percorsi:** il certificato pubblico della CA è `C:\ProgramData\HomeCanvasPcStats\ca.crt`. Nella stessa cartella si trovano `ca.key`, `server.key` e `server.crt`: sono materiale privato con ACL ristrette a SYSTEM/Administrators (la chiave CA non è leggibile dal servizio) e non vanno mai copiati sul Pi, in screenshot o nel repository. Trasferire solo `ca.crt`.
-- **Rete non privata o IP multipli:** se lo script segnala che la rete non è `Private`, correggere la sezione 2.1; se non riesce a determinare l'IP del PC, indicare `-ListenAddress <IP_PC>`.
+- **Rete non privata o IP multipli:** se lo script segnala che la rete non è `Private`, correggere la sezione 3.1; se non riesce a determinare l'IP del PC, indicare `-ListenAddress <IP_PC>`.
 - **Errore:** lo script termina con errore e codice diverso da zero; leggere il messaggio `[FAIL]`/`ERRORE` e correggere prima di proseguire.
 
-### 4.2 Reinstallazione, aggiornamento o applicazione ACL dopo PawnIO
+### 5.2 Reinstallazione, aggiornamento o applicazione ACL dopo PawnIO
 
 Rieseguire lo stesso comando **senza** `-GenerateToken`:
 
@@ -228,9 +355,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp 
 
 Output atteso: `CA locale e certificato server esistenti conservati...` (oppure `Certificato server rinnovato...` se cambia l'IP o il certificato è in scadenza), nessuna riga `Token:`, `ACL device PawnIO aggiornata...` o `gia' configurata`, verifica `HTTP 401 atteso senza token, autenticazione Bearer attiva (token non disponibile in questa verifica).` se il token è richiesto, oppure `HTTP 200` se non lo è, e `Verifica post-installazione completata: OK.`.
 
-Non usare `-GenerateToken` su una reinstallazione di routine: sostituisce il token esistente, invalida subito quello precedente e obbliga ad aggiornare il widget (sezione 8.3).
+Non usare `-GenerateToken` su una reinstallazione di routine: sostituisce il token esistente, invalida subito quello precedente e obbliga ad aggiornare il widget (sezione 9.3).
 
-### 4.3 Esportare solo il certificato pubblico della CA in un percorso comodo (opzionale)
+### 5.3 Esportare solo il certificato pubblico della CA in un percorso comodo (opzionale)
 
 Il percorso predefinito `C:\ProgramData\HomeCanvasPcStats\ca.crt` è già utilizzabile con `scp`. Se si preferisce un percorso visibile, ad esempio sul Desktop:
 
@@ -240,7 +367,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp 
 
 Il riepilogo e `-Verify` usano quel percorso. Anche in questo caso viene esportato **solo** il certificato pubblico `ca.crt`.
 
-## 5. Installare la CA pubblica sul Raspberry Pi via SSH
+## 6. Installare la CA pubblica sul Raspberry Pi via SSH
+
+**Percorso manuale (fallback, automazione e troubleshooting).** Il wizard (sezione 2.5) esegue gli stessi comandi in una finestra OpenSSH guidata e mostra il percorso di `ca.crt`; i comandi seguenti restano il riferimento e il fallback copiabile.
 
 I comandi vanno eseguiti da un altro computer (tipicamente il PC Windows) con OpenSSH Client. Sono gli stessi stampati nel riepilogo di `install.ps1`; se si è usato `-ExportCaTo`, sostituire il percorso del primo `scp` con quello scelto. Trasferire **solo** `ca.crt`: lo script rifiuta file che contengono chiavi private o certificati non CA.
 
@@ -271,7 +400,7 @@ HomeCanvas riavviato: homecanvas.service attivo.
 OK: certificato pubblico CA installato in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt, trust store aggiornato e catena verificata con openssl verify.
 ```
 
-Lo script installa il solo certificato pubblico in `/usr/local/share/ca-certificates/pfmonitor-host-ca.crt`, esegue `update-ca-certificates`, verifica la catena con `openssl verify` e riavvia `homecanvas.service` utente se presente e attivo. Se `systemctl` non è disponibile o il servizio utente non esiste, lo script lo segnala: in tal caso verificare come è avviato HomeCanvas sul proprio Pi e riavviarlo (ad esempio **Impostazioni → System → Restart** sul pannello oppure il comando SSH con `systemctl --user restart homecanvas.service` della sezione 9).
+Lo script installa il solo certificato pubblico in `/usr/local/share/ca-certificates/pfmonitor-host-ca.crt`, esegue `update-ca-certificates`, verifica la catena con `openssl verify` e riavvia `homecanvas.service` utente se presente e attivo. Se `systemctl` non è disponibile o il servizio utente non esiste, lo script lo segnala: in tal caso verificare come è avviato HomeCanvas sul proprio Pi e riavviarlo (ad esempio **Impostazioni → System → Restart** sul pannello oppure il comando SSH con `systemctl --user restart homecanvas.service` della sezione 10).
 
 Verifiche di successo:
 
@@ -297,11 +426,11 @@ Verifiche di successo:
 
    Output atteso: `HTTP=401` se il token è richiesto (TLS accettato; manca solo l'autenticazione) oppure `HTTP=200` se il token non è configurato. Un errore TLS (`unable to get local issuer certificate`) indica che la CA non è stata installata correttamente o che l'indirizzo non corrisponde al SAN del certificato; `HTTP=000` o timeout indica invece rete/firewall/host non raggiungibile.
 
-## 6. Installare e configurare il widget in HomeCanvas
+## 7. Installare e configurare il widget in HomeCanvas
 
 Le etichette dell'interfaccia sono indicate come nell'`app-ref` fissato (`9e3b440...`, HomeCanvas 2.1.1+14, lingua inglese); se il pannello usa un'altra lingua possono comparire tradotte.
 
-### 6.1 Attivare “Widgets written in Dart” sul pannello (solo touch del pannello)
+### 7.1 Attivare “Widgets written in Dart” sul pannello (solo touch del pannello)
 
 Questa operazione si fa **fisicamente sul pannello**: l'editor non può attivarla.
 
@@ -312,7 +441,7 @@ Questa operazione si fa **fisicamente sul pannello**: l'editor non può attivarl
 
 Se l'interruttore è spento, la pagina **Custom widgets** mostra il messaggio rosso `Widgets written in Dart are switched off. Switch them on at the panel: Settings → Dashboard → Widgets written in Dart.` e gli add-on Dart di librerie di terze parti non vengono installati.
 
-### 6.2 Accedere all'editor dal browser con il codice del pannello
+### 7.2 Accedere all'editor dal browser con il codice del pannello
 
 1. Dal browser di un PC o telefono sulla stessa rete aprire `http://<IP_PI>:8090` (esempio: `http://192.168.1.221:8090`). Se il pannello espone un nome host, funziona anche `http://<nome-host>.local:8090`.
 2. Alla prima connessione compare la richiesta di accesso **Sign in to the panel**. Fare clic su **Show a code on the panel**.
@@ -322,7 +451,7 @@ Se l'interruttore è spento, la pagina **Custom widgets** mostra il messaggio ro
 
 Per il resto della procedura non serve digitare nulla sul pannello: si usa il browser.
 
-### 6.3 Scegliere il percorso: Custom widget (Fase 5) oppure libreria di terze parti (#29)
+### 7.3 Scegliere il percorso: Custom widget (Fase 5) oppure libreria di terze parti (#29)
 
 | | **Custom widget single-file** (usare in Fase 5) | **Libreria di terze parti** (solo dopo #29) |
 |---|---|---|
@@ -334,7 +463,7 @@ Per il resto della procedura non serve digitare nulla sul pannello: si usa il br
 
 Entrambi i percorsi portano allo stesso tile **PC stats** (tipo `dms1e4_pc_stats`, categoria **Home lab**). Non tenere installati entrambi insieme: se il Custom widget è già installato, rimuoverlo dalla pagina Custom widgets prima di scaricare l'add-on dalla libreria (altrimenti HomeCanvas lo lascia fuori perché il tipo di widget esiste già). Finché il repository resta privato, nella pagina Add-ons la voce `dms1e4/PFMonitor` in Third-party libraries non è un guasto: usare il Custom widget e rimandare la prova della libreria a #29.
 
-### 6.4 Caricare il Custom widget single-file e attendere la compilazione
+### 7.4 Caricare il Custom widget single-file e attendere la compilazione
 
 1. Nell'editor fare clic su **Custom widgets** (barra in alto sotto “Also here”) oppure aprire direttamente `http://<IP_PI>:8090/widgets`. La pagina mostra **Custom widgets**, la sezione **Installed** e il pulsante **＋ Upload a widget**.
 2. Fare clic su **＋ Upload a widget** e selezionare il file `exports\dms1e4_pc_stats_custom.dart` (sul PC: `C:\PFMonitor\exports\dms1e4_pc_stats_custom.dart`; se si usa il telefono, copiare prima il file sul telefono). Il file deve mantenere il nome in minuscolo con lettere, cifre e underscore (`dms1e4_pc_stats_custom.dart`), un solo `.dart`, dimensione sotto 256 KB (circa 60 KB). Non modificarlo.
@@ -350,14 +479,14 @@ Entrambi i percorsi portano allo stesso tile **PC stats** (tipo `dms1e4_pc_stats
    - nella lista **Installed** compare `⚙️ dms1e4_pc_stats_custom.dart` con la descrizione `Written in Dart, built into the panel`, pulsanti **Download** e **Remove**.
 5. Se la compilazione fallisce, il pannello resta sulla versione precedente e la pagina mostra l'errore in rosso (`dms1e4_pc_stats_custom.dart was not installed. The panel is as it was. Fix what is below and upload it again.`). Verificare di aver usato il file integro del pacchetto e, se serve, rigenerarlo sul PC con `python3 tools/export_custom_widget.py` e ricaricarlo con lo stesso nome.
 
-### 6.5 Aggiungere il tile su una pagina di prova
+### 7.5 Aggiungere il tile su una pagina di prova
 
 1. Tornare al **Dashboard** con `← Dashboard` (oppure `http://<IP_PI>:8090/`). Se l'editor era già aperto, ricaricare la pagina se il nuovo widget non compare ancora nella palette.
 2. Nella barra dei numeri di pagina sopra l'anteprima fare clic su **+** (tooltip **Add a page**): viene creata e selezionata una nuova pagina vuota, ad esempio **Page 2**. In questo modo le pagine esistenti non vengono modificate.
 3. Nel pannello laterale **Add a widget** aprire il gruppo **Home lab** e fare clic su **🖥️ PC stats** (descrizione: “CPU and GPU usage and temperatures of a Windows PC on your home network.”). Il tile viene aggiunto alla pagina di prova nella prima posizione libera, dimensione predefinita 3×3 (minima 2×2), e appare selezionato.
 4. Nel pannello **Widget** compaiono le opzioni del tile. Non serve ridimensionarlo per la prova; eventualmente si può trascinare l'angolo per ridurlo fino a 2×2.
 
-### 6.6 Configurare le opzioni del tile
+### 7.6 Configurare le opzioni del tile
 
 Compilare le opzioni nel pannello **Widget** dell'editor:
 
@@ -372,7 +501,7 @@ Altre opzioni di aspetto (Font, Text size, Only show it between, Page) sono faco
 
 Fare clic su **Save to panel** nella barra in alto: l'indicatore **Unsaved changes** deve diventare **Saved**. Senza questo passaggio le modifiche all'editor non arrivano al pannello.
 
-### 6.7 Verificare il funzionamento del tile sul pannello
+### 7.7 Verificare il funzionamento del tile sul pannello
 
 1. Sul pannello, dopo il salvataggio, il tile **PC stats** mostra i valori di CPU e GPU. Inizialmente può comparire `Lettura iniziale…`, poi i dati con `Aggiornato ...`; dopo un errore l'ultimo dato valido viene conservato e mostrato attenuato con la sua età.
 2. Controlli attesi:
@@ -382,27 +511,28 @@ Fare clic su **Save to panel** nella barra in alto: l'indicatore **Unsaved chang
    - nessun messaggio di errore rosso.
 3. Se il tile mostra un errore pur avendo un indirizzo valido, toccare **Verifica connessione** sul tile: esegue una richiesta a `GET /v1/health` con gli stessi timeout/TLS/token e mostra ad esempio `Connessione OK · host 0.1.0` (oppure l'errore specifico). Il controllo parte solo al tocco e non modifica polling o cache.
 4. Se si vuole eliminare la pagina di prova: selezionare la scheda della pagina, fare clic su **Delete page N** e confermare, poi **Save to panel**. Il widget può anche essere rimosso con **Remove widget** nel pannello **Widget**.
-5. Eventuali errori del tile sono descritti nella sezione 9.
+5. Eventuali errori del tile sono descritti nella sezione 10.
 
-### 6.8 Percorso dalla libreria di terze parti (solo dopo pubblicazione #29)
+### 7.8 Percorso dalla libreria di terze parti (solo dopo pubblicazione #29)
 
-Questo percorso si prova **solo dopo** l'approvazione esplicita, la pubblicazione del repository e la verifica dell'indice pubblico in #29. Con il repository ancora privato HomeCanvas non può leggere `https://raw.githubusercontent.com/dms1e4/PFMonitor/catalogue/index.json` senza autenticazione: in Fase 5 usare il Custom widget della sezione 6.4.
+Questo percorso si prova **solo dopo** l'approvazione esplicita, la pubblicazione del repository e la verifica dell'indice pubblico in #29. Con il repository ancora privato HomeCanvas non può leggere `https://raw.githubusercontent.com/dms1e4/PFMonitor/catalogue/index.json` senza autenticazione: in Fase 5 usare il Custom widget della sezione 7.4.
 
 Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 
-1. Accertarsi che sul pannello sia attivo **Settings → Display → Dashboard → Widgets written in Dart** (sezione 6.1).
+1. Accertarsi che sul pannello sia attivo **Settings → Display → Dashboard → Widgets written in Dart** (sezione 7.1).
 2. Nell'editor aprire **Add-ons** (barra in alto, oppure `http://<IP_PI>:8090/addons`).
 3. Espandere la voce **Third-party libraries**.
 4. Nel campo con segnaposto `owner/name on GitHub` scrivere `dms1e4/PFMonitor`.
 5. Spuntare la casella `I understand that this library is untested, and that what I install from it is at my own risk.` e fare clic su **Add library**. Attendere `Reading the library.`.
 6. La libreria compare nell'elenco con il numero di add-on; **PC stats** viene mostrato tra gli add-on con l'etichetta **Untested - from dms1e4/PFMonitor** (non verificato da HomeCanvas).
 7. Fare clic su **Download** sull'add-on **PC stats** (gli add-on di una libreria di terze parti si scaricano uno alla volta, non con il cestino del catalogo). Il pannello verifica, compila e si riavvia in alcuni minuti; se **Widgets written in Dart** è spento, l'add-on viene scaricato ma non installato con il messaggio `Code from another library: switch on "Widgets written in Dart" in Settings → Dashboard, on the panel, to allow it.`
-8. Tornare al **Dashboard**: nella palette **Add a widget → Home lab** compare **🖥️ PC stats**, da aggiungere e configurare come nelle sezioni 6.5–6.7. Se il Custom widget con lo stesso tipo è ancora installato, rimuoverlo prima dalla pagina **Custom widgets** per evitare il messaggio `Downloaded, but not in the app: the panel already has a widget type that it brings.`
+8. Tornare al **Dashboard**: nella palette **Add a widget → Home lab** compare **🖥️ PC stats**, da aggiungere e configurare come nelle sezioni 7.5–7.7. Se il Custom widget con lo stesso tipo è ancora installato, rimuoverlo prima dalla pagina **Custom widgets** per evitare il messaggio `Downloaded, but not in the app: the panel already has a widget type that it brings.`
 
-## 7. Checklist di successo
+## 8. Checklist di successo
 
 - [ ] Rete privata, profilo Windows `Private`, prenotazioni DHCP per PC e Pi; nessun port forwarding.
-- [ ] Pacchetto/checksum verificato; `HomeCanvasPcStats.exe --version` stampa `HomeCanvasPcStats 0.1.0` (o versione del pacchetto).
+- [ ] **Percorso wizard (#39):** `PFMonitor.Setup.exe` avviato con UAC, prerequisiti `[OK]` (host/versione/SHA-256, script, OpenSSH), configurazione valida (IP Pi, IP PC, porta, utente SSH), scelta PawnIO esplicita — installer verificato (hash/versione/firma) e installato con conferma oppure **Continua senza PawnIO** —, installazione/verifica host `OK`, token copiato una sola volta dal campo mascherato e mai scritto in log/file/riepiloghi, CA pubblica installata sul Pi con esito `OK:` e riavvio HomeCanvas (o comandi copiabili), verifica finale `OK`, Address/Token incollati nel tile e **Save to panel**.
+- [ ] **Percorso manuale (fallback):** pacchetto/checksum verificato; `HomeCanvasPcStats.exe --version` stampa `HomeCanvasPcStats 0.1.0` (o versione del pacchetto).
 - [ ] `install.ps1` termina con `Installazione completata.` e `Verifica post-installazione completata: OK.`; token salvato una sola volta e in luogo sicuro.
 - [ ] `ca.crt` è `C:\ProgramData\HomeCanvasPcStats\ca.crt` (o il percorso di `-ExportCaTo`), trasferito come solo file pubblico sul Pi.
 - [ ] `tools/install-panel-ca.sh` termina con `OK: certificato pubblico CA installato...` e `HomeCanvas riavviato: homecanvas.service attivo.`.
@@ -410,16 +540,16 @@ Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 - [ ] Dal Pi `curl` a `/v1/health` restituisce `HTTP=401` (con token) o `HTTP=200` (senza token), senza errori TLS.
 - [ ] Sul pannello è attivo **Widgets written in Dart**; nell'editor il Custom widget risulta `built in and running` e **Saved** dopo la configurazione del tile.
 - [ ] Il tile **PC stats** sul pannello mostra CPU e GPU; `cpu.temp` è numerico con PawnIO/ACL oppure `n/d` con nota `cpu_temp_unavailable` senza PawnIO.
-- [ ] Nessun token, chiave privata o certificato privato in screenshot, log, issue o repository.
+- [ ] Nessun token, chiave privata, password o certificato privato in screenshot, log, issue o repository.
 
-## 8. Manutenzione: aggiornamenti, IP, token e certificati
+## 9. Manutenzione: aggiornamenti, IP, token e certificati
 
-### 8.1 Aggiornare l'host o il widget
+### 9.1 Aggiornare l'host o il widget
 
-- **Host:** sostituire il pacchetto/eseguibile con la nuova versione e verificare il nuovo SHA-256; eseguire `host\build.ps1` se si compila dai sorgenti; rieseguire `install.ps1` come amministratore **senza** `-GenerateToken` (sezione 4.2). CA, certificato server e token esistenti vengono conservati se validi. Non esiste aggiornamento automatico.
+- **Host:** sostituire il pacchetto/eseguibile con la nuova versione e verificare il nuovo SHA-256 (anche del wizard `PFMonitor.Setup.exe`); eseguire `host\build.ps1` e/o `host\build-wizard.ps1` se si compila dai sorgenti; rieseguire `install.ps1` come amministratore **senza** `-GenerateToken` (sezione 5.2) oppure il wizard (pagina **Installa o aggiorna host**, senza spuntare **Genera un nuovo token** se il token esiste già). CA, certificato server e token esistenti vengono conservati se validi. Non esiste aggiornamento automatico.
 - **Widget:** caricare il nuovo `exports\dms1e4_pc_stats_custom.dart` dalla pagina **Custom widgets** con lo stesso nome (sostituisce la versione installata e ricompila il pannello), oppure aggiornare l'add-on dalla libreria dopo #29. L'host e il widget devono restare compatibili con lo schema `1`.
 
-### 8.2 Cambio di IP del PC o del Pi
+### 9.2 Cambio di IP del PC o del Pi
 
 - **Cambia l'IP del PC (`<IP_PC>`):** aggiornare la prenotazione DHCP sul router; in PowerShell amministratore eseguire
 
@@ -437,9 +567,9 @@ Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 
   La regola firewall viene aggiornata; CA e certificato server restano invariati e il widget non cambia indirizzo (continua a contattare il PC). Verificare con `-Verify -PanelIp <NUOVO_IP_PI>`. I comandi `scp`/`ssh` successivi useranno il nuovo IP del Pi.
 
-### 8.3 Token: rotazione o token perso
+### 9.3 Token: rotazione o token perso
 
-- Se il token è stato perso o si sospetta sia stato esposto, da **PowerShell amministratore** sul PC:
+- Se il token è stato perso o si sospetta sia stato esposto, da **PowerShell amministratore** sul PC (oppure dal wizard: **Manutenzione → Ruota token**, che mostra il nuovo token solo mascherato con copia):
 
   ```powershell
   & 'C:\Program Files\HomeCanvasPcStats\HomeCanvasPcStats.exe' --rotate-token
@@ -450,10 +580,10 @@ Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 - Se il token non è mai stato configurato, `--rotate-token` risponde `Token non configurato: usare install.ps1 -GenerateToken.`: in tal caso eseguire `install.ps1` con `-GenerateToken` per abilitarlo e aggiornare il widget.
 - Reinstallare senza `-GenerateToken` conserva il token esistente ma non lo ristampa; per riottenere un token smarrito serve `--rotate-token`.
 
-### 8.4 Rinnovo e rotazione dei certificati
+### 9.4 Rinnovo e rotazione dei certificati
 
 - Scadenze predefinite: **CA locale 3650 giorni**, **certificato server 397 giorni**. Le scadenze compaiono nel riepilogo di `install.ps1` e in `-Verify`.
-- **Rinnovo del solo certificato server** (stessa CA, nessuna azione sul Pi): automatico se il certificato scade entro 30 giorni o se cambia l'IP/SAN del PC; si può forzare con:
+- **Rinnovo del solo certificato server** (stessa CA, nessuna azione sul Pi; dal wizard: **Manutenzione → Rinnova certificato server**): automatico se il certificato scade entro 30 giorni o se cambia l'IP/SAN del PC; si può forzare con:
 
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp <IP_PI> -ListenAddress <IP_PC> -PanelUser <UTENTE_PI> -RenewCertificate
@@ -461,52 +591,52 @@ Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 
   Output atteso: `Certificato server rinnovato con la CA locale esistente...; nessuna azione richiesta sul Pi.` e verifica `OK`. Non serve ricopiare `ca.crt` sul Pi.
 
-- **Rotazione CA + certificato server** (automatica se la CA scade entro 90 giorni o non è valida; oppure forzata):
+- **Rotazione CA + certificato server** (automatica se la CA scade entro 90 giorni o non è valida; oppure forzata; dal wizard: **Manutenzione → Ruota CA e certificato**, poi ripetere la CA sul Pi dalla pagina dedicata):
 
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp <IP_PI> -ListenAddress <IP_PC> -PanelUser <UTENTE_PI> -RotateCa
   ```
 
-  Dopo la rotazione **rieseguire i comandi `scp`/`ssh` della sezione 5** con il nuovo `ca.crt` stampato nel riepilogo: lo script del Pi sostituisce il certificato pubblico, aggiorna il trust store e riavvia HomeCanvas. Poi verificare dal Pi con `curl` e dal PC con `-Verify`. Senza questo passaggio il pannello rifiuta il TLS (`unable to get local issuer certificate`).
+  Dopo la rotazione **rieseguire i comandi `scp`/`ssh` della sezione 6** con il nuovo `ca.crt` stampato nel riepilogo: lo script del Pi sostituisce il certificato pubblico, aggiorna il trust store e riavvia HomeCanvas. Poi verificare dal Pi con `curl` e dal PC con `-Verify`. Senza questo passaggio il pannello rifiuta il TLS (`unable to get local issuer certificate`).
 
 - Trasferire sempre e solo `ca.crt`: `ca.key`, `server.key` e `server.crt` restano sul PC e non vanno copiati né condivisi.
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Sintomo | Causa probabile | Soluzione verificata |
 |---|---|---|
-| Il tile mostra `Errore TLS/CA non attendibile: installa la CA del PC sul pannello con tools/install-panel-ca.sh.` | CA pubblica non installata sul Pi, certificato scaduto/ruotato, `HomeCanvas` non riavviato dopo l'installazione, oppure `Address` usa un IP diverso dal SAN del certificato. | Rieseguire la sezione 5 (`scp`/`ssh` con `ca.crt` corrente); controllare che lo script stampi `Verifica catena openssl: ... OK` e `HomeCanvas riavviato: homecanvas.service attivo.`. Se il servizio non c'era/era inattivo, riavviarlo con `ssh <UTENTE_PI>@<IP_PI> 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user restart homecanvas.service'`. Verificare `Address` = `https://<IP_PC>:8765`; se l'IP del PC è cambiato seguire 8.2. Controllare `curl` dal Pi (sezione 5) e `-Verify` dal PC. |
-| Dopo aver installato la CA il widget continua a dare errore TLS | HomeCanvas non è stato riavviato (la CA è nel trust store di sistema, ma il processo usa quello caricato all'avvio). | Riavviare HomeCanvas: lo fa `install-panel-ca.sh`; in alternativa eseguire il comando SSH con `systemctl --user restart homecanvas.service` mostrato nella sezione 9 o **Settings → System → Restart** sul pannello. Verificare con `curl` dal Pi. |
-| Il tile mostra `Token errato o mancante (401): inseriscilo nelle impostazioni del tile o rigeneralo con --rotate-token.` | Token assente o errato nel tile, token ruotato, token generato due volte. | Aprire le impostazioni del tile nell'editor, incollare il token corrente nell'opzione **Token** (o lasciarlo vuoto se l'host non richiede token) e **Save to panel**. Se il token è perso, eseguire `--rotate-token` (sezione 8.3) e aggiornare il tile. |
+| Il tile mostra `Errore TLS/CA non attendibile: installa la CA del PC sul pannello con tools/install-panel-ca.sh.` | CA pubblica non installata sul Pi, certificato scaduto/ruotato, `HomeCanvas` non riavviato dopo l'installazione, oppure `Address` usa un IP diverso dal SAN del certificato. | Rieseguire la sezione 6 (`scp`/`ssh` con `ca.crt` corrente); controllare che lo script stampi `Verifica catena openssl: ... OK` e `HomeCanvas riavviato: homecanvas.service attivo.`. Se il servizio non c'era/era inattivo, riavviarlo con `ssh <UTENTE_PI>@<IP_PI> 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user restart homecanvas.service'`. Verificare `Address` = `https://<IP_PC>:8765`; se l'IP del PC è cambiato seguire 9.2. Controllare `curl` dal Pi (sezione 6) e `-Verify` dal PC. |
+| Dopo aver installato la CA il widget continua a dare errore TLS | HomeCanvas non è stato riavviato (la CA è nel trust store di sistema, ma il processo usa quello caricato all'avvio). | Riavviare HomeCanvas: lo fa `install-panel-ca.sh`; in alternativa eseguire il comando SSH con `systemctl --user restart homecanvas.service` mostrato nella sezione 10 o **Settings → System → Restart** sul pannello. Verificare con `curl` dal Pi. |
+| Il tile mostra `Token errato o mancante (401): inseriscilo nelle impostazioni del tile o rigeneralo con --rotate-token.` | Token assente o errato nel tile, token ruotato, token generato due volte. | Aprire le impostazioni del tile nell'editor, incollare il token corrente nell'opzione **Token** (o lasciarlo vuoto se l'host non richiede token) e **Save to panel**. Se il token è perso, eseguire `--rotate-token` (sezione 9.3) e aggiornare il tile. |
 | `--rotate-token` risponde `Token non configurato: usare install.ps1 -GenerateToken.` | L'host è stato installato senza token. | Eseguire `install.ps1 ... -GenerateToken` come amministratore, salvare il token mostrato una sola volta e inserirlo nel tile. Non modificare `token.json` a mano. |
-| Il tile mostra `Host non raggiungibile: controlla PC acceso, indirizzo e regola firewall.` o `Timeout: verifica che il PC sia acceso e collegato alla stessa rete.` | PC spento/in sospensione, IP cambiato, rete del PC impostata su `Public`, firewall/regola non aggiornata, Pi e PC non sulla stessa rete privata. | Verificare che il PC sia acceso e collegato alla stessa rete; eseguire `install.ps1 -Verify -PanelIp <IP_PI>` (mostra `[FAIL]` con il comando da eseguire). Se l'IP del Pi è cambiato eseguire 8.2 con il nuovo `-PanelIp`; se è cambiato il PC eseguire 8.2 con il nuovo `-ListenAddress` e aggiornare **Address**. Controllare che il profilo sia `Private` (2.1). Non aprire il firewall alla subnet né aggiungere port forwarding. |
+| Il tile mostra `Host non raggiungibile: controlla PC acceso, indirizzo e regola firewall.` o `Timeout: verifica che il PC sia acceso e collegato alla stessa rete.` | PC spento/in sospensione, IP cambiato, rete del PC impostata su `Public`, firewall/regola non aggiornata, Pi e PC non sulla stessa rete privata. | Verificare che il PC sia acceso e collegato alla stessa rete; eseguire `install.ps1 -Verify -PanelIp <IP_PI>` (mostra `[FAIL]` con il comando da eseguire). Se l'IP del Pi è cambiato eseguire 9.2 con il nuovo `-PanelIp`; se è cambiato il PC eseguire 9.2 con il nuovo `-ListenAddress` e aggiornare **Address**. Controllare che il profilo sia `Private` (3.1). Non aprire il firewall alla subnet né aggiungere port forwarding. |
 | Il firewall blocca un altro dispositivo della LAN (telefono, altro PC) | Comportamento **atteso**: la regola accetta solo l'IP esatto del Pi. | Nessuna azione: non allargare la regola. Verificare solo che `-Verify` riporti l'IP esatto del pannello. |
-| Il tile mostra `Schema non supportato: aggiorna host e widget all'ultima versione.` | Host e widget hanno versioni incompatibili o l'host espone uno schema diverso da `1`. | Aggiornare host (sezione 8.1) e widget dallo stesso pacchetto; `--version` deve corrispondere alla versione attesa e `/v1/health` deve riportare la versione; ricaricare il Custom widget aggiornato e salvare. |
+| Il tile mostra `Schema non supportato: aggiorna host e widget all'ultima versione.` | Host e widget hanno versioni incompatibili o l'host espone uno schema diverso da `1`. | Aggiornare host (sezione 9.1) e widget dallo stesso pacchetto; `--version` deve corrispondere alla versione attesa e `/v1/health` deve riportare la versione; ricaricare il Custom widget aggiornato e salvare. |
 | Il tile mostra `Risposta non valida: verifica l'indirizzo dell'host e la sua versione.` o `Risposta inattesa (HTTP ...)` | Indirizzo con percorso/porta errata, host non aggiornato, risposta non compatibile con lo schema 1. | Controllare **Address** = `https://<IP_PC>:8765` senza `/v1/stats`, porta o percorso; aggiornare host e widget; eseguire `-Verify`. Il servizio espone solo `/v1/health` e `/v1/stats` in HTTPS. |
-| Temperatura CPU `n/d` con nota `cpu_temp_unavailable · temperatura CPU n/d (PawnIO/ACL non disponibile).` | PawnIO non installato (scelta legittima), ACL non applicata, oppure device non ha ancora riletto l'ACL dopo l'installazione. | Con consenso: seguire la sezione 2.4 (verifica hash/firma, installazione PawnIO, `install.ps1` senza `-GenerateToken`, poi `pnputil /restart-device "ROOT\PAWNIO\0000"` + `Restart-Service HomeCanvasPcStats` o riavvio PC). `install.ps1 -Verify` deve mostrare `[OK] ACL device PawnIO...`; se manca il device mostra `[WARN]`. Senza PawnIO, `n/d` è il comportamento previsto e le altre metriche funzionano. |
+| Temperatura CPU `n/d` con nota `cpu_temp_unavailable · temperatura CPU n/d (PawnIO/ACL non disponibile).` | PawnIO non installato (scelta legittima), ACL non applicata, oppure device non ha ancora riletto l'ACL dopo l'installazione. | Con consenso: seguire la sezione 3.4 (verifica hash/firma, installazione PawnIO, `install.ps1` senza `-GenerateToken`, poi `pnputil /restart-device "ROOT\PAWNIO\0000"` + `Restart-Service HomeCanvasPcStats` o riavvio PC). `install.ps1 -Verify` deve mostrare `[OK] ACL device PawnIO...`; se manca il device mostra `[WARN]`. Senza PawnIO, `n/d` è il comportamento previsto e le altre metriche funzionano. |
 | GPU o CPU % mostrano `n/d` | Sensore/driver non disponibile; CPU usage può essere `null` alla prima lettura dopo avvio/risveglio (baseline); GPU usage può usare il fallback PDH. Su sistemi con più di 64 processori l'host restituisce `cpu_usage_unavailable`. | Attendere il campione successivo; verificare i driver/hardware e `HomeCanvasPcStats.exe --once` sul PC. I valori dipendono da hardware e driver; una metrica `null` non invalida le altre. Non elevare il servizio né modificare ACL per questo. |
 | Il widget mostra `Address` mancante/non valido (`Apri le impostazioni del tile e inserisci l'indirizzo HTTPS del PC...` / `Indirizzo non valido...`) | Opzione **Address** vuota o non conforme (HTTP, IP non privato, porta mancante, percorso/query). | Impostare `https://<IP_PC>:8765` (HTTPS, IPv4 privato, porta esplicita, niente `/v1/stats`) e **Save to panel**. |
-| `install.ps1` si interrompe con `La rete di ... non e' impostata come Privata` | Profilo di rete Windows `Public`. | Impostare il profilo `Private` (sezione 2.1) e rieseguire `install.ps1`. |
-| `install.ps1` non determina l'IP del PC o il certificato non corrisponde | Più indirizzi IPv4 privati attivi o IP cambiato. | Indicare `-ListenAddress <IP_PC>` e/o rieseguire `install.ps1` con il nuovo IP (8.2). |
-| `tools/install-panel-ca.sh` rifiuta il file (`contiene una chiave privata`, `non e' una CA`, `scaduta`) | È stato copiato `ca.key`/`server.key` o un certificato non CA; CA scaduta. | Copiare solo `C:\ProgramData\HomeCanvasPcStats\ca.crt` (sezione 5). Se la CA è scaduta, eseguire `-RotateCa` sul PC e ricopiare il nuovo `ca.crt`. Non tentare di forzare il trust store a mano. |
-| Upload Custom widget: messaggio rosso `Widgets written in Dart are switched off...` o add-on non installato | Interruttore Dart spento sul pannello. | Attivarlo fisicamente sul pannello (sezione 6.1) e ricaricare/riprovare. L'editor non può attivarlo. |
+| `install.ps1` si interrompe con `La rete di ... non e' impostata come Privata` | Profilo di rete Windows `Public`. | Impostare il profilo `Private` (sezione 3.1) e rieseguire `install.ps1`. |
+| `install.ps1` non determina l'IP del PC o il certificato non corrisponde | Più indirizzi IPv4 privati attivi o IP cambiato. | Indicare `-ListenAddress <IP_PC>` e/o rieseguire `install.ps1` con il nuovo IP (9.2). |
+| `tools/install-panel-ca.sh` rifiuta il file (`contiene una chiave privata`, `non e' una CA`, `scaduta`) | È stato copiato `ca.key`/`server.key` o un certificato non CA; CA scaduta. | Copiare solo `C:\ProgramData\HomeCanvasPcStats\ca.crt` (sezione 6). Se la CA è scaduta, eseguire `-RotateCa` sul PC e ricopiare il nuovo `ca.crt`. Non tentare di forzare il trust store a mano. |
+| Upload Custom widget: messaggio rosso `Widgets written in Dart are switched off...` o add-on non installato | Interruttore Dart spento sul pannello. | Attivarlo fisicamente sul pannello (sezione 7.1) e ricaricare/riprovare. L'editor non può attivarlo. |
 | Upload fallisce con errore di analisi/compilazione o file rifiutato | File modificato/troncato, nome non valido o build già in corso (`A build is already running.`). | Usare il file integro del pacchetto, nome `dms1e4_pc_stats_custom.dart`, dimensione < 256 KB; attendere la fine della build in corso e ricaricare. Il pannello conserva la build precedente in caso di errore. |
-| Add-ons → Third-party libraries: `dms1e4/PFMonitor` mostra `could not be read` | Repository ancora privato in Fase 5: HomeCanvas legge `raw.githubusercontent.com` senza autenticazione. | Comportamento atteso: usare il Custom widget (sezione 6.4). La prova dalla libreria è in #29 dopo pubblicazione e approvazione esplicita. |
+| Add-ons → Third-party libraries: `dms1e4/PFMonitor` mostra `could not be read` | Repository ancora privato in Fase 5: HomeCanvas legge `raw.githubusercontent.com` senza autenticazione. | Comportamento atteso: usare il Custom widget (sezione 7.4). La prova dalla libreria è in #29 dopo pubblicazione e approvazione esplicita. |
 | Add-on dalla libreria scaricato ma non presente nell'app | `Widgets written in Dart` spento, oppure tipo `dms1e4_pc_stats` già fornito dal Custom widget installato. | Attivare l'interruttore sul pannello (6.1) oppure rimuovere il Custom widget da **Custom widgets** e riscaricare/recompilare. |
-| Certificato o CA in scadenza | Avviso di scadenza nelle esecuzioni/verifica (server < 30 giorni, CA < 90 giorni). | Eseguire `-RenewCertificate` per il solo server (nessuna azione sul Pi) o `-RotateCa` per CA+server (poi ricopiare `ca.crt` sul Pi con la sezione 5). Verificare con `-Verify`. |
+| Certificato o CA in scadenza | Avviso di scadenza nelle esecuzioni/verifica (server < 30 giorni, CA < 90 giorni). | Eseguire `-RenewCertificate` per il solo server (nessuna azione sul Pi) o `-RotateCa` per CA+server (poi ricopiare `ca.crt` sul Pi con la sezione 6). Verificare con `-Verify`. |
 | Il token è visibile nell'editor? | HomeCanvas maschera il campo come password ma salva il valore in chiaro nella propria configurazione; non è una cifratura. | Non fare screenshot delle impostazioni del tile con il token; non condividere il file di configurazione di HomeCanvas; in caso di dubbio eseguire `--rotate-token` e aggiornare il tile (8.3). |
 
-## 10. Disinstallazione e ripristino
+## 11. Disinstallazione e ripristino
 
-### 10.1 Rimuovere il widget e il tile da HomeCanvas
+### 11.1 Rimuovere il widget e il tile da HomeCanvas
 
 1. Nell'editor aprire il **Dashboard**, selezionare il tile **PC stats** e **Remove widget** (o eliminare la pagina di prova con **Delete page N**), poi **Save to panel**.
 2. Aprire **Custom widgets** (`http://<IP_PI>:8090/widgets`), nella riga `⚙️ dms1e4_pc_stats_custom.dart` fare clic su **Remove** e attendere la ricompilazione/riavvio (alcuni minuti). Se era stato aggiunto l'add-on dalla libreria, nella pagina **Add-ons → Third-party libraries** fare clic su **Stop reading** accanto a `dms1e4/PFMonitor`.
 3. Se il token è stato usato, non è necessario rimuoverlo dalla configurazione di HomeCanvas finché il tile non esiste più; rimuovere comunque eventuali copie salvate in chiaro (screenshot, note) secondo le proprie policy.
 
-### 10.2 Rimuovere l'host dal PC Windows
+### 11.2 Rimuovere l'host dal PC Windows
 
-In **PowerShell amministratore** in `C:\PFMonitor`:
+In alternativa dal wizard: **Manutenzione → Disinstalla host (uninstall.ps1)**, con conferma esplicita; la casella `-RemoveData` chiede una seconda conferma irreversibile. Per il percorso manuale, in **PowerShell amministratore** in `C:\PFMonitor`:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\host\uninstall.ps1
@@ -522,7 +652,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\host\uninstall.ps1 -Remove
 
 Output atteso: riga sull'ACL PawnIO (`ripristinata`, `gia' ...`, o `Device PawnIO non rilevato`) e `Servizio e regola firewall rimossi; ACL del device PawnIO ripristinata. Dati lasciati in C:\ProgramData\HomeCanvasPcStats (usare -RemoveData per rimuoverli). PawnIO non e' stato disinstallato.` (oppure la variante con `Servizio, regola firewall e dati rimossi...`). Se PawnIO non serve più, disinstallarlo separatamente dalle impostazioni App di Windows; non è richiesto da questa procedura.
 
-### 10.3 Rimuovere la CA pubblica dal Raspberry Pi
+### 11.3 Rimuovere la CA pubblica dal Raspberry Pi
 
 Solo se non si userà più l'host (la CA è pubblica, ma è buona norma non lasciare certificati di fiducia non più necessari). Da PC con OpenSSH, tramite SSH:
 
@@ -534,13 +664,13 @@ ssh <UTENTE_PI>@<IP_PI> 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user res
 
 (Se `sudo` chiede la password e non c'è un terminale interattivo, usare `ssh -t` sul primo comando.) Dopo la rimozione, un `curl` dal Pi verso l'host senza CA fallirebbe con `unable to get local issuer certificate`, come previsto. In alternativa riavviare il pannello da **Settings → System → Restart**.
 
-### 10.4 Ripristinare o reinstallare
+### 11.4 Ripristinare o reinstallare
 
-- Se si reinstalla senza `-RemoveData`, i file esistenti in `C:\ProgramData\HomeCanvasPcStats\` vengono conservati: CA/certificato validi restano invariati, il token esistente resta richiesto ma non viene ristampato (se non si ricorda, usare `--rotate-token`; per ripartire senza token, eseguire `uninstall.ps1 -RemoveData` e reinstallare senza `-GenerateToken`). Se la CA sul Pi era stata rimossa, ricopiare `ca.crt` con la sezione 5.
+- Se si reinstalla senza `-RemoveData`, i file esistenti in `C:\ProgramData\HomeCanvasPcStats\` vengono conservati: CA/certificato validi restano invariati, il token esistente resta richiesto ma non viene ristampato (se non si ricorda, usare `--rotate-token`; per ripartire senza token, eseguire `uninstall.ps1 -RemoveData` e reinstallare senza `-GenerateToken`). Se la CA sul Pi era stata rimossa, ricopiare `ca.crt` con la sezione 6.
 - Se si reinstalla dopo `-RemoveData`, viene generata una nuova CA/certificato e, con `-GenerateToken`, un nuovo token: occorre rieseguire `tools/install-panel-ca.sh` sul Pi con il nuovo `ca.crt` e aggiornare **Address**/**Token** nel tile del widget.
 - L'installazione è idempotente: due esecuzioni consecutive di `install.ps1` senza `-GenerateToken` conservano byte per byte i file validi (incluso `install.json`) e l'ACL PawnIO viene riapplicata solo se non conforme.
 
-## 11. Sicurezza e limiti
+## 12. Sicurezza e limiti
 
 - **Token:** è una difesa aggiuntiva opzionale. HomeCanvas lo maschera nell'editor ma lo **salva in chiaro** nella propria configurazione sul Pi; non va mai inserito in URL, log, screenshot, issue, chat o repository. Sul PC è conservato solo come hash salato (`token.json`, ACL ristretta); l'installer e `--rotate-token` non lo scrivono in file di riepilogo o log. Dopo una rotazione il token precedente è rifiutato subito, senza riavvio.
 - **Dart di terze parti:** HomeCanvas segnala gli add-on delle librerie di terze parti come **Untested** (non verificati) e avvisa che il codice Dart installato gira sul pannello con i privilegi dell'utente del pannello e può leggere le impostazioni e le chiavi del pannello. Aggiungere solo librerie di cui si ha fiducia. Anche il Custom widget è codice Dart e richiede l'interruttore **Widgets written in Dart** attivo sul pannello; caricare solo il file integro del pacchetto e usare l'interruttore solo quando necessario.
@@ -548,11 +678,13 @@ ssh <UTENTE_PI>@<IP_PI> 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user res
 - **PawnIO:** installazione separata con consenso esplicito e verifica di hash/firma. L'ACL del device `ROOT\PAWNIO\0000` è una deroga limitata al solo device e al solo SID del service account (oltre a SYSTEM/Administrators); nessuna ACE per utenti interattivi/`Users`/`Everyone`/`Authenticated Users`/`INTERACTIVE`. HVCI e blocklist dei driver restano attivi; `uninstall.ps1` ripristina la security descriptor predefinita.
 - **Chiavi e certificati:** sul Pi va solo il certificato pubblico `ca.crt`. `ca.key` (chiave privata della CA) e `server.key` restano sul PC con ACL solo SYSTEM/Administrators e non sono leggibili dal servizio; non committarli né condividerli. La chiave privata della CA non viene mai usata dal servizio.
 - **Editor HomeCanvas:** la porta `8090` è pensata per la rete locale, non va esposta su Internet. L'accesso richiede un codice mostrato sul pannello; il browser resta connesso un anno. Fare **Sign out everywhere** se si usa un dispositivo condiviso.
+- **Wizard Windows (#39):** `PFMonitor.Setup.exe` richiede elevazione UAC ma riusa `host\install.ps1`, `Installer*.ps1`, `InstallerVerify.ps1`, `host\uninstall.ps1` e `tools\install-panel-ca.sh` senza duplicare né allentare le regole di sicurezza. Non scarica nulla e non include PawnIO: l'eventuale `PawnIO_setup.exe` è scelto dall'utente, verificato (hash SHA-256, versione file, firma Authenticode `namazso.eu`) e confermato esplicitamente prima dell'esecuzione; il wizard non modifica HVCI né la blocklist dei driver. Il token resta solo in memoria, mostrato mascherato con pulsante di copia, mai scritto in log/file/riepiloghi; le password SSH/sudo vengono digitate nella finestra OpenSSH e non salvate; lo script temporaneo di aiuto contiene solo percorsi/IP/utente pubblici e viene eliminato; verso il Pi vengono trasferiti solo `ca.crt` pubblico e `tools/install-panel-ca.sh` (mai `ca.key`/`server.key`/`server.crt`).
 - **Repository:** `dms1e4/PFMonitor` resta privato durante l'implementazione; nessuna release pubblica, cambio di visibilità o PR al catalogo HomeCanvas senza approvazione esplicita dell'utente (#29).
 
-## 12. Riferimenti
+## 13. Riferimenti
 
 - [`README.md`](../README.md) — stato del progetto, comandi di sviluppo e verifica locali.
+- [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md) — implementazione e test automatici del wizard Windows guidato (#39).
 - [`docs/api.md`](api.md) — contratto API schema 1, errori e fake host HTTPS.
 - [`PIANO_PC_STATS.md`](../PIANO_PC_STATS.md) — decisioni di progetto, fasi e criteri di accettazione.
 - [`docs/fase-3-setup-report.md`](fase-3-setup-report.md) — verifica reale di CA, `install.ps1`, `-Verify` e `tools/install-panel-ca.sh`.
