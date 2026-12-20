@@ -3,7 +3,7 @@
 Questa guida accompagna passo passo dall'installazione all'uso del widget **PC stats** (`dms1e4_pc_stats`) di PFMonitor: il widget mostra su un pannello HomeCanvas (Raspberry Pi) utilizzo e temperatura di CPU e GPU di un PC Windows della stessa rete locale.
 
 - **Versione di riferimento:** HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14), host `0.1.0`, schema JSON `1`.
-- **Stato:** guida della Fase 5 aggiornata con il wizard Windows guidato (#39) e verificata contro l'`app-ref` fissato e i comandi documentati nel repository. Per l'utente finale il percorso principale del lato PC è il wizard `PFMonitor.Setup.exe` (sezione 2); i comandi manuali delle sezioni 3–6 restano il riferimento sottostante, l'automazione e il fallback per troubleshooting. La verifica reale del percorso guidato su PC/Pi puliti è tracciata in #26; la versione inglese è prevista in #28.
+- **Stato:** guida della Fase 5 aggiornata con il wizard Windows guidato (#39) e verificata contro l'`app-ref` fissato e i comandi documentati nel repository. Per l'utente finale il percorso principale del lato PC è il wizard `PFMonitor.Setup.exe` (sezione 2); i comandi manuali delle sezioni 3–6 restano il riferimento sottostante, l'automazione e il fallback per troubleshooting. Il percorso wizard è stato verificato il 20/12/2026 sul PC target e sul Pi reali (evidenze in [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md)); la validazione end-to-end completa, incluso il test visivo senza PawnIO dopo un riavvio del PC, resta in #26. La versione inglese è prevista in #28.
 - **Ambito:** rete locale privata. Il servizio non usa cloud, non ha storico e non espone comandi di controllo; offre solo `GET /v1/health` e `GET /v1/stats` in HTTPS.
 
 > **Nota sui segreti:** token, chiavi private, certificati privati e password SSH non vanno mai scritti in screenshot, log, chat, issue o repository. Nei comandi qui sotto i segnaposto `<...>` vanno sostituiti con i propri valori; `<TOKEN_GENERATO>` non è un token reale.
@@ -130,7 +130,7 @@ La pagina **Manutenzione** è disponibile dopo l'installazione (richiede `instal
 | **Ruota token (--rotate-token)** | `HomeCanvasPcStats.exe --rotate-token` (conferma): genera un nuovo token casuale, invalida subito il precedente senza riavvio e lo mostra solo mascherato con copia; aggiornare subito l'opzione **Token** del tile. Se il token non è configurato il messaggio indica di usare `install.ps1 -GenerateToken` o di reinstallare con **Genera un nuovo token**. |
 | **Rinnova certificato server** | `install.ps1 ... -RenewCertificate`: rinnova il solo certificato server con la stessa CA, senza azioni sul Pi e senza modificare il token; verifica finale inclusa. |
 | **Ruota CA e certificato (-RotateCa)** | `install.ps1 ... -RotateCa` (conferma): rigenera CA e certificato server. Dopo la rotazione occorre **ripetere l'installazione della CA pubblica sul Pi** dalla pagina CA (o con i comandi `scp`/`ssh`): il wizard propone di aprirla. Finché il trust store del Pi non viene aggiornato e HomeCanvas riavviato, il pannello rifiuta il TLS. |
-| **Riavvia device PawnIO e servizio** | `pnputil /restart-device "ROOT\PAWNIO\0000"` e `Restart-Service HomeCanvasPcStats`; serve se dopo l'ACL `cpu.temp` resta `n/d`; in alternativa riavviare il PC. Se il device non è rilevato il wizard lo segnala. |
+| **Riavvia device PawnIO e servizio** | `pnputil /restart-device "ROOT\PAWNIO\0000"` e `Restart-Service HomeCanvasPcStats`; serve se dopo l'ACL `cpu.temp` resta `n/d`; in alternativa riavviare il PC. Se `pnputil` segnala che il device è in attesa di riavvio del sistema per un'operazione precedente, il wizard non esegue il riavvio del servizio e indica di riavviare il PC. Se il device non è rilevato il wizard lo segnala. |
 | **Disinstalla host (uninstall.ps1)** | `host\uninstall.ps1` (conferma): rimuove servizio e sola regola firewall `HomeCanvasPcStats HTTPS`, ripristina la security descriptor predefinita del device PawnIO (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`) e **non disinstalla PawnIO**. La casella `-RemoveData` richiede una seconda conferma esplicita e irreversibile: elimina anche `C:\ProgramData\HomeCanvasPcStats` (CA, chiavi, certificati, configurazione e hash del token). Dopo la rimozione seguire la sezione 11.3 per rimuovere la CA pubblica dal Pi e la sezione 11.1 per il widget. |
 
 ### 2.8 Se qualcosa va storto nel wizard
@@ -145,11 +145,22 @@ La pagina **Manutenzione** è disponibile dopo l'installazione (richiede `instal
 | Errore TLS/CA nel pannello | Ripetere l'installazione della CA pubblica dal wizard (o i comandi `scp`/`ssh`), verificare output `OK:` e riavvio HomeCanvas; controllare che l'indirizzo del widget coincida con il SAN `IP:<IP_PC>`. |
 | OpenSSH non trovato | Attivare OpenSSH Client da Funzionalità facoltative di Windows oppure eseguire i comandi copiabili da un altro PC con OpenSSH. |
 | Verifica PawnIO non riuscita (hash/versione/firma/firmatario) | Non eseguire il file: scaricare l'installer ufficiale PawnIO 2.2.0 dalla fonte ufficiale e ripetere la verifica; per versioni diverse serve nuova verifica/approvazione. |
-| `cpu.temp` resta `n/d` dopo PawnIO | Usare Manutenzione → **Riavvia device PawnIO e servizio** oppure riavviare il PC; controllare che `-Verify` mostri `[OK] ACL device PawnIO...` (non `[FAIL]`). Senza PawnIO `n/d` è il comportamento previsto. |
+| `cpu.temp` resta `n/d` dopo PawnIO | Usare Manutenzione → **Riavvia device PawnIO e servizio** oppure riavviare il PC; controllare che `-Verify` mostri `[OK] ACL device PawnIO...` (non `[FAIL]`). Se `pnputil` segnala il device in attesa di riavvio del sistema, riavviare il PC. Senza PawnIO `n/d` è il comportamento previsto. |
+| Serve sapere se il servizio sta girando in background | Il servizio non mostra icona nell'area di notifica: vedere la sezione 2.9; un indicatore tray è tracciato nel follow-up #44. |
 | Token perso o configurazione cambiata | Usare Manutenzione → **Ruota token** e aggiornare subito il tile; dopo una modifica dei campi di configurazione eseguire di nuovo **Installa / aggiorna host**. |
 | Certificati in scadenza | **Rinnova certificato server** (nessuna azione sul Pi) oppure **Ruota CA** e poi ripetere la CA pubblica sul Pi. |
 
 Per i dettagli dei comandi sottostanti, del troubleshooting esteso e della disinstallazione manuale fare riferimento alle sezioni 3–13.
+
+### 2.9 Stato del servizio in background
+
+Il servizio `HomeCanvasPcStats` gira in background come servizio Windows e **non mostra attualmente un'icona nell'area di notifica**: chiudendo il wizard il servizio continua a funzionare senza finestre visibili. Per verificare subito che sia in esecuzione:
+
+- **Servizi Windows:** `Win+R` → `services.msc` → voce `HomeCanvasPcStats` con stato **In esecuzione** (account `NT SERVICE\HomeCanvasPcStats`);
+- **PowerShell:** `Get-Service HomeCanvasPcStats` (oppure `sc.exe query HomeCanvasPcStats` da PowerShell amministratore);
+- **Wizard:** pagina **Manutenzione → Verifica (-Verify)** oppure la verifica finale, che controllano servizio, firewall, ACL, certificati e `/v1/health`.
+
+Il widget sul pannello mostra un errore di timeout/host irraggiungibile se il servizio è fermo o il PC è spento. Un indicatore di stato/icona tray nell'area di notifica di Windows è tracciato come follow-up #44 (non incluso in #39).
 
 ## 3. Preparare rete, pacchetto e prerequisiti
 
@@ -678,13 +689,14 @@ ssh <UTENTE_PI>@<IP_PI> 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user res
 - **PawnIO:** installazione separata con consenso esplicito e verifica di hash/firma. L'ACL del device `ROOT\PAWNIO\0000` è una deroga limitata al solo device e al solo SID del service account (oltre a SYSTEM/Administrators); nessuna ACE per utenti interattivi/`Users`/`Everyone`/`Authenticated Users`/`INTERACTIVE`. HVCI e blocklist dei driver restano attivi; `uninstall.ps1` ripristina la security descriptor predefinita.
 - **Chiavi e certificati:** sul Pi va solo il certificato pubblico `ca.crt`. `ca.key` (chiave privata della CA) e `server.key` restano sul PC con ACL solo SYSTEM/Administrators e non sono leggibili dal servizio; non committarli né condividerli. La chiave privata della CA non viene mai usata dal servizio.
 - **Editor HomeCanvas:** la porta `8090` è pensata per la rete locale, non va esposta su Internet. L'accesso richiede un codice mostrato sul pannello; il browser resta connesso un anno. Fare **Sign out everywhere** se si usa un dispositivo condiviso.
-- **Wizard Windows (#39):** `PFMonitor.Setup.exe` richiede elevazione UAC ma riusa `host\install.ps1`, `Installer*.ps1`, `InstallerVerify.ps1`, `host\uninstall.ps1` e `tools\install-panel-ca.sh` senza duplicare né allentare le regole di sicurezza. Non scarica nulla e non include PawnIO: l'eventuale `PawnIO_setup.exe` è scelto dall'utente, verificato (hash SHA-256, versione file, firma Authenticode `namazso.eu`) e confermato esplicitamente prima dell'esecuzione; il wizard non modifica HVCI né la blocklist dei driver. Il token resta solo in memoria, mostrato mascherato con pulsante di copia, mai scritto in log/file/riepiloghi; le password SSH/sudo vengono digitate nella finestra OpenSSH e non salvate; lo script temporaneo di aiuto contiene solo percorsi/IP/utente pubblici e viene eliminato; verso il Pi vengono trasferiti solo `ca.crt` pubblico e `tools/install-panel-ca.sh` (mai `ca.key`/`server.key`/`server.crt`).
+- **Wizard Windows (#39):** `PFMonitor.Setup.exe` richiede elevazione UAC ma riusa `host\install.ps1`, `Installer*.ps1`, `InstallerVerify.ps1`, `host\uninstall.ps1` e `tools\install-panel-ca.sh` senza duplicare né allentare le regole di sicurezza. Non scarica nulla e non include PawnIO: l'eventuale `PawnIO_setup.exe` è scelto dall'utente, verificato (hash SHA-256, versione file, firma Authenticode `namazso.eu`) e confermato esplicitamente prima dell'esecuzione; il wizard non modifica HVCI né la blocklist dei driver. Il token resta solo in memoria, mostrato mascherato con pulsante di copia, mai scritto in log/file/riepiloghi; le password SSH/sudo vengono digitate nella finestra OpenSSH e non salvate; lo script temporaneo di aiuto contiene solo percorsi/IP/utente pubblici e viene eliminato; verso il Pi vengono trasferiti solo `ca.crt` pubblico e `tools/install-panel-ca.sh` (mai `ca.key`/`server.key`/`server.crt`). Il download guidato di PawnIO dal repository ufficiale è tracciato come follow-up #43 (solo dopo consenso esplicito e con verifica obbligatoria hash/versione/firma).
+- **Servizio in background:** il servizio non mostra icona nell'area di notifica; lo stato si verifica da Servizi Windows, `Get-Service HomeCanvasPcStats` o wizard (sezione 2.9). Un indicatore tray è tracciato come follow-up #44.
 - **Repository:** `dms1e4/PFMonitor` resta privato durante l'implementazione; nessuna release pubblica, cambio di visibilità o PR al catalogo HomeCanvas senza approvazione esplicita dell'utente (#29).
 
 ## 13. Riferimenti
 
 - [`README.md`](../README.md) — stato del progetto, comandi di sviluppo e verifica locali.
-- [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md) — implementazione e test automatici del wizard Windows guidato (#39).
+- [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md) — implementazione, test automatici e verifica manuale del wizard Windows guidato (#39).
 - [`docs/api.md`](api.md) — contratto API schema 1, errori e fake host HTTPS.
 - [`PIANO_PC_STATS.md`](../PIANO_PC_STATS.md) — decisioni di progetto, fasi e criteri di accettazione.
 - [`docs/fase-3-setup-report.md`](fase-3-setup-report.md) — verifica reale di CA, `install.ps1`, `-Verify` e `tools/install-panel-ca.sh`.
