@@ -4,7 +4,7 @@
 - **Issue:** #46 — `Fase 4: rifacimento grafico/layout responsive del widget per ogni proporzione`
 - **Branch:** `fase-4/layout-responsive-widget`
 - **PR:** #48 — check CI verdi (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility (HomeCanvas app-ref)`)
-- **Stato:** implementazione, test automatici, export single-file, screenshot e documentazione completati sull’`app-ref` fissato; **verifica visiva manuale sul Raspberry Pi reale da completare** (in questo ambiente il Pi risponde su SSH ma l’accesso batch non è disponibile: `Permission denied (publickey,password)`, quindi non è stato possibile caricare il Custom widget né guardare il pannello).
+- **Stato:** implementazione, test automatici, export single-file, screenshot, documentazione e **verifica visiva manuale sul Raspberry Pi reale completata con esito positivo** (confermata dall’utente il 20/12/2026). Issue #46 chiusa con PR #48 e CI verde.
 - **Ambito:** layout e presentazione del solo widget `dms1e4_pc_stats` (+ export single-file derivato, test, screenshot e documentazione). Nessuna modifica a host, API, payload, token, TLS, rete, firewall, permessi, cache, polling o sicurezza; nessuna nuova dipendenza, font o asset.
 
 ## 1. Verifica del contratto HomeCanvas sull’`app-ref` fissato
@@ -27,6 +27,7 @@ Nessun nuovo asset, font o dipendenza; nessun limite invasivo. Proposta recepita
 - **Dimensioni minime leggibili:** valori principali (percentuali/temperature) con resa minima di 18 px logici, testi secondari (label, età, footer, messaggi) minimi 10,5 px; il testo ingrandito dal sistema/HomeCanvas viene onorato fino a un limite di 1,6 dentro il tile per evitare overflow e perdita di gerarchia.
 - **Stati di errore e caricamento:** vista messaggio rifatta senza `FittedBox` globale; layout a due colonne nei tile larghi/bassi e verticale compatto negli altri, con testo completo in tooltip, pulsante “Verifica connessione” e esito sempre azionabili/leggibili.
 - **Dimensioni consigliate/limiti documentati:** 3×3 predefinita e consigliata; 3×2 e 4×3 alternative consigliate; 2×2 minima; comportamento per tile larghi/bassi e stretti/alto e limiti pratici documentati in `docs/install.md`, `README.md`, nel report e nei testi del widget (`description`, help di `name`).
+- **Modifica delle dimensioni dalla dashboard web:** oltre a ridimensionare il tile trascinandone l’angolo nell’editor, **è consigliato cambiare la dimensione del testo (`Text size`) del tile dalla dashboard web** (editor del tile → pannello Widget → `Text size` → **Save to panel**). La regolazione va sempre fatta dalla dashboard web, non modificando a mano i file di configurazione sul Pi. Questo punto è riportato in `docs/install.md` (sezione 7.5/7.6), in `README.md` e va mantenuto chiaramente anche nel README rinnovato dalla issue #37.
 
 ## 3. Modifiche
 
@@ -41,8 +42,8 @@ Nessun nuovo asset, font o dipendenza; nessun limite invasivo. Proposta recepita
 - `exports/dms1e4_pc_stats_custom.dart`: rigenerato con `tools/export_custom_widget.py` (85.338 byte, SHA-256 `193F0D0BA774016C0A9C5AD95D7C232257007B542BFA8363E32267783B143E4D`).
 - `widgets/dms1e4_pc_stats/test/dms1e4_pc_stats_test.dart`: nuovi test su proporzioni estreme, testo ingrandito, nomi lunghi, tutti gli stati, verifica connessione e disposizione affiancata/impilata; aggiornati controlli su descrizione/help.
 - `widgets/dms1e4_pc_stats/screenshot.png`: rigenerato con `tool/addon_shots_test.dart` dai soli `preview`; invariato byte per byte (960×600, 29.506 byte, SHA-256 `C460C7FA65A9BA4F973ED13FE483742C205EF72854011CD3DC5938FF5A2C4B0E`).
-- `docs/install.md`: sezione 7.5 con tabella dimensioni consigliate/comportamento, limiti HomeCanvas verificati, testo ingrandito; descrizione aggiornata; checklist di successo aggiornata.
-- `README.md`, `AGENTS.md`, `PIANO_PC_STATS.md`: stato e riferimenti aggiornati; `README.md` con struttura e nuovo report.
+- `docs/install.md`: sezione 7.5 con tabella dimensioni consigliate/comportamento, limiti HomeCanvas verificati, testo ingrandito e indicazione di usare **Text size** dalla dashboard web oltre al ridimensionamento del tile; sezione 7.6 aggiornata; descrizione aggiornata; checklist di successo aggiornata.
+- `README.md`, `AGENTS.md`, `PIANO_PC_STATS.md`: stato e riferimenti aggiornati (#46 chiusa, #26/#27 sbloccate); `README.md` con struttura, nuovo report e indicazione di **Text size** dalla dashboard web; in `PIANO_PC_STATS.md`/`AGENTS.md` la issue #37 (README con skill beautify) richiede esplicitamente di rendere chiaro questo punto.
 
 ## 4. Verifiche eseguite
 
@@ -61,6 +62,8 @@ Ambiente locale Windows: Flutter 3.47.7 (Dart 3.13.5), HomeCanvas all’`app-ref
 | `python3 tools/test_catalogue.py` | **20 test superati** |
 | `tool/addon_shots_test.dart` con `ADDON_SHOTS=dms1e4_pc_stats` | screenshot rigenerato invariato (960×600, 29.506 byte, SHA-256 sopra) |
 | Rendering locale di controllo (test temporaneo non committato, DPR 2) | ispezionati 3×3, 3×2, 4×3, 6×2, 2×6, 2×2 e 2×2 errore a testo 2,0: CPU/GPU affiancate nei larghi, impilate nei quadrati/alto, nessun ritaglio/overflow, percentuali e temperature visibili |
+| Verifica visiva sul Raspberry Pi reale | **esito positivo**, confermata dall’utente il 20/12/2026 (layout responsive e leggibilità verificati sul pannello reale); indicazione operativa: per regolare le dimensioni usare il ridimensionamento del tile e/o **Text size** dalla dashboard web |
+| CI PR #48 | **verde** (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility (HomeCanvas app-ref)`) |
 
 - **Screenshot e segreti:** lo screenshot deriva solo dai `preview` del widget; nessun token, indirizzo reale, nome host o chiave privata è stato aggiunto a screenshot, test, export o repository. I test usano solo token fittizi già presenti.
-- **CI e verifica Pi:** la CI del repository eseguirà gli stessi passi su Ubuntu (inclusi `test_fake_host.py`, `test_install_panel_ca.sh`, export e compatibilità `app-ref`). La verifica visiva sul Raspberry Pi reale (3×3 consigliata, estremi larghi/bassi e stretti/alto) resta il passo manuale di chiusura della issue #46 e richiede accesso al pannello/upload del Custom widget aggiornato.
+- **Chiusura:** la verifica visiva sul Pi reale è stata completata con esito positivo; restano aperti #26–#29, #37, #42 e i follow-up #43–#45. La issue #37 (README con `beautify-github-readme`) deve mantenere chiaro che, per modificare le dimensioni del tile, oltre al ridimensionamento è consigliato cambiare **Text size** dalla dashboard web.
