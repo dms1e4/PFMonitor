@@ -29,6 +29,8 @@ internal static class ProcessRunner
         int timeoutMilliseconds = 120000)
     {
         fileName = ResolveExecutable(fileName);
+        var isWindowsPowerShell = string.Equals(fileName, "powershell.exe", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(Path.GetFileName(fileName), "powershell.exe", StringComparison.OrdinalIgnoreCase);
         var startInfo = new ProcessStartInfo
         {
             FileName = fileName,
@@ -40,6 +42,10 @@ internal static class ProcessRunner
             StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = workingDirectory ?? Environment.CurrentDirectory,
         };
+        // Se il wizard è avviato da PowerShell 7/CI, PSModulePath può contenere moduli incompatibili
+        // con Windows PowerShell 5.1: lasciare che costruisca il percorso moduli predefinito.
+        if (isWindowsPowerShell)
+            startInfo.Environment.Remove("PSModulePath");
         foreach (var argument in arguments)
             startInfo.ArgumentList.Add(argument);
 
