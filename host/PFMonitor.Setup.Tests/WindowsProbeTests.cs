@@ -148,6 +148,20 @@ public class WindowsProbeTests
                     .GetValue(form)!;
                 Assert.Equal(1120, contentHost.Width);
                 Assert.True(contentHost.Height > 600, $"altezza contenuto inattesa: {contentHost.Height}");
+
+                // I suggerimenti sul token devono essere visibili per intero (testo lungo, larghezza piena).
+                var longestHint = "Token disponibile solo in questa sessione, mascherato: premere 'Copia token' e incollarlo nel widget. Non viene salvato in log, file o riepiloghi.";
+                foreach (var fieldName in new[] { "_tokenHintLabel", "_nextTokenHintLabel", "_maintTokenHintLabel" })
+                {
+                    var hint = (Label)typeof(WizardForm)
+                        .GetField(fieldName, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                        .GetValue(form)!;
+                    var measured = TextRenderer.MeasureText(longestHint, hint.Font, new Size(hint.Width, int.MaxValue), TextFormatFlags.WordBreak);
+                    Assert.True(measured.Height <= hint.Height + 2,
+                        $"{fieldName}: testo token tagliato in altezza (measured={measured.Width}x{measured.Height}, label={hint.Width}x{hint.Height})");
+                    Assert.True(measured.Width <= hint.Width + 2,
+                        $"{fieldName}: testo token tagliato in larghezza (measured={measured.Width}x{measured.Height}, label={hint.Width}x{hint.Height})");
+                }
                 foreach (var page in contentHost.Controls.OfType<Panel>())
                 {
                     foreach (var control in page.Controls.OfType<Control>())

@@ -573,17 +573,17 @@ internal sealed class WizardForm : Form
         _copyTokenButton = new Button { Text = "Copia token" };
         AddTo(page, _copyTokenButton, 634, 246, 130, 29);
         _copyTokenButton.Click += (_, _) => CopyTokenToClipboard();
-        _tokenHintLabel = MakeLabel("", false, 780, 240, 280, 44);
+        _tokenHintLabel = MakeLabel("", false, 172, 276, 888, 22);
         _tokenHintLabel.ForeColor = Color.FromArgb(70, 80, 95);
-        AddTo(page, _tokenHintLabel, 780, 240, 280, 44, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _tokenHintLabel, 172, 276, 888, 22, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
 
-        AddTo(page, MakeLabel("Verifica post-installazione (leggibile):", true, 20, 288, 400, 20), 20, 288, 400, 20);
+        AddTo(page, MakeLabel("Verifica post-installazione (leggibile):", true, 20, 304, 400, 20), 20, 304, 400, 20);
         _verifyResultsBox = MakeReadOnlyBox(multiline: true, mono: true);
-        AddTo(page, _verifyResultsBox, 20, 308, ContentWidth, 104, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _verifyResultsBox, 20, 324, ContentWidth, 100, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
 
-        AddTo(page, MakeLabel("Output sanitizzato (il token non viene mai mostrato in questo riquadro):", true, 20, 420, 700, 20), 20, 420, 700, 20);
+        AddTo(page, MakeLabel("Output sanitizzato (il token non viene mai mostrato in questo riquadro):", true, 20, 430, 700, 20), 20, 430, 700, 20);
         _installLogBox = MakeReadOnlyBox(multiline: true, mono: true);
-        AddTo(page, _installLogBox, 20, 440, ContentWidth, 246, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _installLogBox, 20, 450, ContentWidth, 236, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
         return page;
     }
 
@@ -646,12 +646,12 @@ internal sealed class WizardForm : Form
         _copyNextTokenButton = new Button { Text = "Copia token" };
         AddTo(page, _copyNextTokenButton, 634, 78, 130, 29);
         _copyNextTokenButton.Click += (_, _) => CopyTokenToClipboard();
-        _nextTokenHintLabel = MakeLabel("", false, 780, 72, 280, 46);
+        _nextTokenHintLabel = MakeLabel("", false, 172, 110, 888, 22);
         _nextTokenHintLabel.ForeColor = Color.FromArgb(70, 80, 95);
-        AddTo(page, _nextTokenHintLabel, 780, 72, 280, 46, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _nextTokenHintLabel, 172, 110, 888, 22, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
 
         _nextStepsBox = MakeReadOnlyBox(multiline: true);
-        AddTo(page, _nextStepsBox, 20, 128, ContentWidth, 392, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _nextStepsBox, 20, 138, ContentWidth, 382, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
 
         _finalVerifyButton = new Button { Text = "Esegui verifica (-Verify)" };
         AddTo(page, _finalVerifyButton, 20, 530, 220, 32);
@@ -721,15 +721,15 @@ internal sealed class WizardForm : Form
         _copyMaintTokenButton = new Button { Text = "Copia token" };
         AddTo(page, _copyMaintTokenButton, 634, 216, 130, 29);
         _copyMaintTokenButton.Click += (_, _) => CopyTokenToClipboard();
-        _maintTokenHintLabel = MakeLabel("", false, 780, 208, 280, 46);
+        _maintTokenHintLabel = MakeLabel("", false, 172, 246, 888, 22);
         _maintTokenHintLabel.ForeColor = Color.FromArgb(70, 80, 95);
-        AddTo(page, _maintTokenHintLabel, 780, 208, 280, 46, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _maintTokenHintLabel, 172, 246, 888, 22, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
 
-        _maintStatusLabel = MakeLabel("", false, 20, 260, ContentWidth, 24);
-        AddTo(page, _maintStatusLabel, 20, 260, ContentWidth, 24, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
+        _maintStatusLabel = MakeLabel("", false, 20, 272, ContentWidth, 24);
+        AddTo(page, _maintStatusLabel, 20, 272, ContentWidth, 24, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
 
         _maintLogBox = MakeReadOnlyBox(multiline: true, mono: true);
-        AddTo(page, _maintLogBox, 20, 290, ContentWidth, 396, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _maintLogBox, 20, 300, ContentWidth, 386, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
         return page;
     }
 
