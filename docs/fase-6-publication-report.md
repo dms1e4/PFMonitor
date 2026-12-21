@@ -2,8 +2,8 @@
 
 - **Date:** 21/12/2026
 - **Issue:** #29 — `[Dopo approvazione] Pubblicare il repository e verificare l'installazione dalla libreria HomeCanvas` ("After approval: publish the repository and verify installation from the HomeCanvas library")
-- **Branch:** `fase-6/pubblicazione-libreria` (created from updated `main` at `1707dc9`, merge of #53)
-- **Status:** public repository, MIT license, public index verification, clean PC path with the guided wizard #39, and HomeCanvas third-party library install/removal/update verified on the real PC and Raspberry Pi; sanitized evidence below. No GitHub release and no official HomeCanvas catalogue PR were opened (both require separate explicit user approval).
+- **Branch / PR:** `fase-6/pubblicazione-libreria` (created from updated `main` at `1707dc9`, merge of #53); first part merged in PR #54 (`8ac91aa`), final evidence update in the follow-up PR closing #29.
+- **Status:** public repository, MIT license, public index verification, clean PC path with the guided wizard #39, and HomeCanvas third-party library install/removal/update (`0.4.0` → `0.4.1`) verified on the real PC and Raspberry Pi; sanitized evidence below. No GitHub release and no official HomeCanvas catalogue PR were opened (both require separate explicit user approval).
 - **Scope:** repository visibility and license, documentation consistency, HomeCanvas third-party library verification. No functional changes to host, widget logic, tools, security rules or workflows; widget metadata updated from `0.4.0` to `0.4.1` to verify the library update path.
 - **References:** [`README.md`](../README.md), [`docs/install.md`](install.md), [`docs/package.md`](package.md), [`docs/development.md`](development.md), [`LICENSE`](../LICENSE), [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md), [`PIANO_PC_STATS.md`](../PIANO_PC_STATS.md), [`AGENTS.md`](../AGENTS.md).
 
@@ -28,7 +28,7 @@
     - `dms1e4_pc_stats.dart`: 75050 bytes, SHA-256 `e82c24ae17e78d657c02b33f17b1d1425879676fe341ba18430a3bdeca4c2c64`;
     - `pc_stats_api.dart`: 10143 bytes, SHA-256 `175f8fe9413fcbdf1539436bf3567182b3bd736f83d32574ece6389e9137a28a`;
   - raw files `addon.json` and `screenshot.png` fetched without authentication and matched the repository bytes.
-- The `catalogue` branch is maintained by the existing `publish` CI job on `main` (only that job has `contents: write`); after this PR merge the index is regenerated with the new commit and `0.4.1` widget metadata, then verified again (section 7).
+- The `catalogue` branch is maintained by the existing `publish` CI job on `main` (only that job has `contents: write`). After PR #54 merged (`main` `8ac91aa3313532dc588e92b8661386aa2309cf0f`), the workflow regenerated the catalogue branch (commit `79de256b647c87db9837794426cde2b93fb233c4`) and the raw index was read again without authentication: HTTP 200, 1027 bytes, `commit: 8ac91aa3313532dc588e92b8661386aa2309cf0f`, add-on `dms1e4_pc_stats` version `0.4.1` with updated description; file SHA-256 and sizes matched `main` (`dms1e4_pc_stats.dart` `e82c24ae…` 75050 bytes; `pc_stats_api.dart` `175f8fe9…` 10143 bytes). The CI run on `main` completed with all checks green (`Safety and tools`, `Widget compatibility`, `Core tests`, `Host build and tests`, `Publish the catalogue`). The final closure PR triggers the same workflow; the final index is re-verified in the issue after merge.
 - **Official catalogue collision check** against `vwillcox/HomeCanvas-Widgets` `catalogue/index.json` (commit `749b5485fc8ff505a5d541738976331b91a7494c`, 76 add-ons): no add-on id `dms1e4_pc_stats`, no widget type `dms1e4_pc_stats`, no name `PC stats`. HomeCanvas reports the library with `count: 1`, `hidden: 0`.
 
 ## 3. Clean PC path with the guided Windows wizard (#39)
@@ -85,8 +85,12 @@ Updated in this PR for the public path (English, consistent with #28 and the gui
 
 ## 7. Update verification and final index
 
-- Widget metadata updated to `0.4.1` (description clarified to mention HomeCanvas) in `widgets/dms1e4_pc_stats/addon.json`; the merged PR publishes the new `catalogue` index from `main`.
-- After publication of the `0.4.1` index, HomeCanvas `Look again`/`/api/addons` must show `update: true` for the installed `0.4.0`, then the **Update** flow (`POST /api/addons/install`) must rebuild/restart and report `installed: "0.4.1"`, with the tile still working. The final raw index must match the final `main` commit and SHA-256; results are recorded after verification (to be completed in the follow-up commit/PR closing #29).
+- Widget metadata was updated to `0.4.1` (description clarified to mention the HomeCanvas panel) in `widgets/dms1e4_pc_stats/addon.json`; PR #54 merged and the public `catalogue` index was regenerated for `main` `8ac91aa` with version `0.4.1` (verified HTTP 200 without authentication, commit and SHA-256 matching `main`, see section 2).
+- On the real Pi, with `0.4.0` installed from the library, `/api/addons?fresh=1` (same as **Look again**) reported: `version: "0.4.1"`, `installed: "0.4.0"`, `update: true`, `source: "dms1e4/PFMonitor"`, `official: false`, `leftOut: null`.
+- Clicking **Update** (`POST /api/addons/install {"ids":["dms1e4_pc_stats"]}`) started build `dms1e4_pc_stats@dms1e4/PFMonitor`, action `addons`: `checking` (5 s) → `building` (15 s) → `restarting` (158 s) → `ok`/`done` (163 s total). HomeCanvas verified the files against the new index SHA-256, rebuilt and restarted.
+- After update `/api/addons?fresh=1` reported `installed: "0.4.1"`, `version: "0.4.1"`, `update: false`, `leftOut: null`, `source: "dms1e4/PFMonitor"`, `official: false`; `/api/schema` contains `dms1e4_pc_stats` again.
+- The existing tile on the fourth page continued to work: `/api/render` (960×600 PNG, 35944 bytes) showed `PC casa`, `Aggiornato ora`, CPU 12% / 40 °C and GPU 2% / 53 °C (no token); the user visually confirmed on the physical panel that the tile still shows updated values after the update.
+- The final closure PR regenerates the `catalogue` index from the final `main` commit through the same `publish` CI job; after merge the public index is fetched without authentication and compared again with the final `main` commit and file SHA-256 (recorded in issue #29).
 
 ## 8. Security, sanitization and limits
 
@@ -98,7 +102,7 @@ Updated in this PR for the public path (English, consistent with #28 and the gui
 
 ## 9. Acceptance criteria
 
-- [x] Repository public only after explicit user approval; public index valid and verifiable (HTTP 200 without authentication, commit and SHA-256 checked; final index re-checked after merge).
+- [x] Repository public only after explicit user approval; public index valid and verifiable (HTTP 200 without authentication, commit and SHA-256 checked for `1707dc9` and `8ac91aa`; final index re-checked after closure PR merge).
 - [x] Third-party library installation verified on the real Pi with sanitized evidence, including code sign-in, Dart toggle on the panel, rebuild/restart, tile configured and working; removal and update verified; no official catalogue collision.
 - [x] Final path consistent with guided Windows wizard #39 and translated documentation/guide (#28).
 - [x] No public release or official HomeCanvas catalogue PR without separate explicit approval; no secrets in evidence or artifacts.
