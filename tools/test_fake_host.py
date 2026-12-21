@@ -23,8 +23,13 @@ class FakeHostTests(unittest.TestCase):
     def setUpClass(cls):
         if not shutil.which("openssl"):
             raise unittest.SkipTest("openssl not available")
+        cls.host = fake_host.find_private_ipv4()
+        if cls.host is None:
+            raise unittest.SkipTest(
+                "no RFC 1918 private IPv4 address available on this machine"
+            )
         cls.tempdir = tempfile.TemporaryDirectory(prefix="pfmonitor-fake-host-test-")
-        cls.setup = fake_host.generate_test_certs(cls.tempdir.name)
+        cls.setup = fake_host.generate_test_certs(cls.tempdir.name, cls.host)
         cls.cert = cls.setup["cert"]
         cls.key = cls.setup["key"]
         cls.fingerprint = cls.setup["fingerprint"]
@@ -37,7 +42,19 @@ class FakeHostTests(unittest.TestCase):
 
     def start(self, *extra):
         proc = subprocess.Popen(
-            [sys.executable, FAKE_HOST, "--port", "0", "--cert", self.cert, "--key", self.key, *extra],
+            [
+                sys.executable,
+                FAKE_HOST,
+                "--host",
+                self.host,
+                "--port",
+                "0",
+                "--cert",
+                self.cert,
+                "--key",
+                self.key,
+                *extra,
+            ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -45,17 +62,18 @@ class FakeHostTests(unittest.TestCase):
         self.addCleanup(self._stop, proc)
         fingerprint = None
         line = ""
+        prefix = f"listening https://{self.host}:"
         for _ in range(8):
             line = proc.stdout.readline().strip()
             if line.startswith("fingerprint="):
                 fingerprint = line.split("=", 1)[1]
-            if line.startswith("listening https://127.0.0.1:"):
+            if line.startswith(prefix):
                 break
-        if not line.startswith("listening https://127.0.0.1:"):
+        if not line.startswith(prefix):
             stderr = proc.stderr.read()
             self.fail(f"fake host did not start: {line!r} stderr={stderr!r}")
         self.assertEqual(fingerprint, self.fingerprint)
-        port = int(line.split("https://127.0.0.1:", 1)[1].split(" ", 1)[0])
+        port = int(line.split(prefix, 1)[1].split(" ", 1)[0])
         ready = proc.stdout.readline().strip()
         self.assertEqual(ready, "ready")
         return port
@@ -74,7 +92,7 @@ class FakeHostTests(unittest.TestCase):
                 stream.close()
 
     def request(self, port, path, method="GET", headers=None, timeout=5):
-        conn = http.client.HTTPSConnection("127.0.0.1", port, context=self.ssl_context, timeout=timeout)
+        conn = http.client.HTTPSConnection(self.host, port, context=self.ssl_context, timeout=timeout)
         try:
             conn.request(method, path, headers=headers or {})
             response = conn.getresponse()
@@ -82,6 +100,16 @@ class FakeHostTests(unittest.TestCase):
             return response.status, dict(response.getheaders()), body
         finally:
             conn.close()
+
+    def test_private_host_is_rfc1918_and_generated_certs_reject_loopback(self):
+        self.assertTrue(fake_host.is_rfc1918_ipv4(self.host))
+        for value in ("127.0.0.1", "127.1", "169.254.169.254", "8.8.8.8", "::1", "not-an-ip"):
+            self.assertFalse(fake_host.is_rfc1918_ipv4(value), value)
+        for network in ("10.0.0.0", "10.255.255.255", "172.16.0.0", "172.31.255.255", "192.168.0.0", "192.168.255.255"):
+            self.assertTrue(fake_host.is_rfc1918_ipv4(network), network)
+        with tempfile.TemporaryDirectory(prefix="pfmonitor-fake-loopback-") as tmp:
+            with self.assertRaises(ValueError):
+                fake_host.generate_test_certs(tmp, "127.0.0.1")
 
     def test_self_signed_leaf_fingerprint_and_san(self):
         self.assertRegex(self.fingerprint, r"^[0-9a-f]{64}$")
@@ -101,7 +129,7 @@ class FakeHostTests(unittest.TestCase):
         subjects = [line for line in out.splitlines() if line.startswith(("subject=", "issuer="))]
         self.assertEqual(len(subjects), 2)
         self.assertEqual(subjects[0].split("=", 1)[1], subjects[1].split("=", 1)[1])
-        self.assertIn("IP Address:127.0.0.1", out)
+        self.assertIn(f"IP Address:{self.host}", out)
 
     def test_health_and_stats_over_https(self):
         port = self.start("--scenario", "ok")
@@ -156,7 +184,7 @@ class FakeHostTests(unittest.TestCase):
 
     def test_plain_http_is_not_served(self):
         port = self.start()
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn = http.client.HTTPConnection(self.host, port, timeout=5)
         try:
             with self.assertRaises((OSError, http.client.HTTPException)):
                 conn.request("GET", "/v1/health")
@@ -167,7 +195,7 @@ class FakeHostTests(unittest.TestCase):
     def test_untrusted_client_rejects_certificate(self):
         port = self.start()
         untrusted = ssl.create_default_context()
-        conn = http.client.HTTPSConnection("127.0.0.1", port, context=untrusted, timeout=5)
+        conn = http.client.HTTPSConnection(self.host, port, context=untrusted, timeout=5)
         try:
             with self.assertRaises(ssl.SSLCertVerificationError):
                 conn.request("GET", "/v1/health")

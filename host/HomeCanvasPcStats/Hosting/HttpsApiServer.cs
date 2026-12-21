@@ -12,12 +12,17 @@ namespace HomeCanvasPcStats.Hosting;
 
 /// <summary>
 /// Listener HTTPS/1.1 minimale basato su TcpListener + SslStream.
-/// Una sola richiesta per connessione, risposta sempre con Connection: close,
-/// nessun listener HTTP, limiti su connessioni, header e tempi.
+/// Supporta keep-alive HTTP/1.1 (una richiesta alla volta, risposta
+/// Connection: keep-alive/close), nessun listener HTTP, limiti su connessioni,
+/// header, richieste per connessione e tempi (handshake/richiesta, idle
+/// keep-alive e durata massima della connessione).
 /// </summary>
 public sealed class HttpsApiServer : IAsyncDisposable
 {
     private const int ReadBufferSize = 1024;
+    private const int DefaultMaxRequestsPerConnection = 64;
+    private static readonly TimeSpan DefaultKeepAliveIdleTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DefaultMaxConnectionLifetime = TimeSpan.FromMinutes(5);
     private static readonly byte[] HeaderTerminator = "\r\n\r\n"u8.ToArray();
 
     private readonly IPAddress _address;
@@ -27,6 +32,9 @@ public sealed class HttpsApiServer : IAsyncDisposable
     private readonly Action<string>? _logError;
     private readonly int _maxConnections;
     private readonly TimeSpan _connectionTimeout;
+    private readonly TimeSpan _keepAliveIdleTimeout;
+    private readonly int _maxRequestsPerConnection;
+    private readonly TimeSpan _maxConnectionLifetime;
     private readonly ConcurrentDictionary<Task, byte> _handlers = new();
     private readonly SslServerAuthenticationOptions _tlsOptions;
 
@@ -36,6 +44,7 @@ public sealed class HttpsApiServer : IAsyncDisposable
     private SemaphoreSlim? _connections;
     private int _stopping;
     private int _disposed;
+    private long _tlsHandshakeCount;
 
     public HttpsApiServer(
         IPAddress address,
@@ -44,7 +53,10 @@ public sealed class HttpsApiServer : IAsyncDisposable
         StatsApi api,
         Action<string>? logError = null,
         int maxConnections = 16,
-        TimeSpan? connectionTimeout = null)
+        TimeSpan? connectionTimeout = null,
+        TimeSpan? keepAliveIdleTimeout = null,
+        int maxRequestsPerConnection = DefaultMaxRequestsPerConnection,
+        TimeSpan? maxConnectionLifetime = null)
     {
         ArgumentNullException.ThrowIfNull(address);
         if (address.AddressFamily != AddressFamily.InterNetwork)
@@ -55,6 +67,12 @@ public sealed class HttpsApiServer : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(maxConnections));
         if (connectionTimeout is { } timeout && timeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(connectionTimeout));
+        if (keepAliveIdleTimeout is { } idle && idle <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(keepAliveIdleTimeout));
+        if (maxRequestsPerConnection < 1)
+            throw new ArgumentOutOfRangeException(nameof(maxRequestsPerConnection));
+        if (maxConnectionLifetime is { } lifetime && lifetime <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(maxConnectionLifetime));
 
         _address = address;
         _port = port;
@@ -63,6 +81,9 @@ public sealed class HttpsApiServer : IAsyncDisposable
         _logError = logError;
         _maxConnections = maxConnections;
         _connectionTimeout = connectionTimeout ?? TimeSpan.FromSeconds(10);
+        _keepAliveIdleTimeout = keepAliveIdleTimeout ?? DefaultKeepAliveIdleTimeout;
+        _maxRequestsPerConnection = maxRequestsPerConnection;
+        _maxConnectionLifetime = maxConnectionLifetime ?? DefaultMaxConnectionLifetime;
         _tlsOptions = new SslServerAuthenticationOptions
         {
             ServerCertificate = _certificate,
@@ -74,6 +95,9 @@ public sealed class HttpsApiServer : IAsyncDisposable
     }
 
     public IPEndPoint? LocalEndPoint { get; private set; }
+
+    /// <summary>Numero di handshake TLS completati (solo osservabilità/test).</summary>
+    public long TlsHandshakeCount => Interlocked.Read(ref _tlsHandshakeCount);
 
     public Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -227,33 +251,60 @@ public sealed class HttpsApiServer : IAsyncDisposable
         using (client)
         {
             client.NoDelay = true;
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
-            timeoutCts.CancelAfter(_connectionTimeout);
-            var cancellationToken = timeoutCts.Token;
+            using var lifetimeCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+            lifetimeCts.CancelAfter(_maxConnectionLifetime);
+            var lifetimeToken = lifetimeCts.Token;
 
             try
             {
                 await using var ssl = new SslStream(client.GetStream(), leaveInnerStreamOpen: false);
-                await ssl.AuthenticateAsServerAsync(_tlsOptions, cancellationToken).ConfigureAwait(false);
-
-                var read = await ReadHeaderBlockAsync(ssl, cancellationToken).ConfigureAwait(false);
-                if (read.TooLarge)
+                using (var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken))
                 {
-                    await WriteErrorAsync(ssl, 431, ReasonFor(431), cancellationToken).ConfigureAwait(false);
-                    return;
+                    handshakeCts.CancelAfter(_connectionTimeout);
+                    await ssl.AuthenticateAsServerAsync(_tlsOptions, handshakeCts.Token).ConfigureAwait(false);
                 }
+                Interlocked.Increment(ref _tlsHandshakeCount);
 
-                if (read.HeaderBlock is null)
-                    return;
-
-                if (!HttpRequestParser.TryParse(read.HeaderBlock, out var request, out var parseErrorStatus))
+                byte[]? pending = null;
+                var requestCount = 0;
+                while (!lifetimeToken.IsCancellationRequested)
                 {
-                    await WriteErrorAsync(ssl, parseErrorStatus, ReasonFor(parseErrorStatus), cancellationToken).ConfigureAwait(false);
-                    return;
-                }
+                    using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
+                    requestCts.CancelAfter(requestCount == 0 ? _connectionTimeout : _keepAliveIdleTimeout);
+                    var cancellationToken = requestCts.Token;
 
-                var response = await _api.HandleAsync(request!, cancellationToken).ConfigureAwait(false);
-                await WriteResponseAsync(ssl, response, cancellationToken).ConfigureAwait(false);
+                    var read = await ReadHeaderBlockAsync(ssl, pending, cancellationToken).ConfigureAwait(false);
+                    pending = null;
+                    if (read.TooLarge)
+                    {
+                        await WriteErrorAsync(ssl, 431, ReasonFor(431), cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    if (read.HeaderBlock is null)
+                        return;
+
+                    pending = read.Leftover;
+                    // Once the request header block is complete, bound parsing,
+                    // sampling and the response by the normal request timeout.
+                    requestCts.CancelAfter(_connectionTimeout);
+
+                    if (!HttpRequestParser.TryParse(read.HeaderBlock, out var request, out var parseErrorStatus))
+                    {
+                        await WriteErrorAsync(ssl, parseErrorStatus, ReasonFor(parseErrorStatus), cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    var response = await _api.HandleAsync(request!, cancellationToken).ConfigureAwait(false);
+                    requestCount++;
+                    var keepAlive =
+                        requestCount < _maxRequestsPerConnection &&
+                        !WantsClose(request!) &&
+                        !requestCts.IsCancellationRequested;
+                    await WriteResponseAsync(ssl, response, keepAlive, cancellationToken).ConfigureAwait(false);
+                    if (!keepAlive)
+                        return;
+                }
             }
             catch (Exception ex) when (ex is OperationCanceledException or IOException or AuthenticationException or SocketException or ObjectDisposedException)
             {
@@ -266,15 +317,50 @@ public sealed class HttpsApiServer : IAsyncDisposable
         }
     }
 
-    private static async Task<HeaderReadResult> ReadHeaderBlockAsync(SslStream ssl, CancellationToken cancellationToken)
+    private static bool WantsClose(ApiRequest request)
+    {
+        foreach (var header in request.Headers)
+        {
+            if (!header.Key.Equals("Connection", StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (var token in header.Value.Split(','))
+            {
+                if (token.Trim().Equals("close", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static async Task<HeaderReadResult> ReadHeaderBlockAsync(
+        SslStream ssl,
+        byte[]? pending,
+        CancellationToken cancellationToken)
     {
         var buffer = new byte[ReadBufferSize];
         using var collected = new MemoryStream(ReadBufferSize);
+        if (pending is { Length: > 0 })
+        {
+            if (pending.Length > HttpRequestParser.MaxHeaderBytes + HeaderTerminator.Length)
+                return new HeaderReadResult(null, true, null);
+            collected.Write(pending, 0, pending.Length);
+            var pendingData = collected.GetBuffer().AsSpan(0, (int)collected.Length);
+            var pendingDelimiter = pendingData.IndexOf(HeaderTerminator);
+            if (pendingDelimiter >= 0)
+            {
+                if (pendingDelimiter > HttpRequestParser.MaxHeaderBytes)
+                    return new HeaderReadResult(null, true, null);
+                var header = pendingData[..pendingDelimiter].ToArray();
+                var leftover = pendingData[(pendingDelimiter + HeaderTerminator.Length)..].ToArray();
+                return new HeaderReadResult(header, false, leftover.Length == 0 ? null : leftover);
+            }
+        }
+
         while (true)
         {
             var read = await ssl.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
             if (read == 0)
-                return new HeaderReadResult(null, false);
+                return new HeaderReadResult(null, false, null);
 
             collected.Write(buffer, 0, read);
             var data = collected.GetBuffer().AsSpan(0, (int)collected.Length);
@@ -282,12 +368,16 @@ public sealed class HttpsApiServer : IAsyncDisposable
             if (delimiterIndex >= 0)
             {
                 if (delimiterIndex > HttpRequestParser.MaxHeaderBytes)
-                    return new HeaderReadResult(null, true);
-                return new HeaderReadResult(data[..delimiterIndex].ToArray(), false);
+                    return new HeaderReadResult(null, true, null);
+                var header = data[..delimiterIndex].ToArray();
+                var leftover = data[(delimiterIndex + HeaderTerminator.Length)..].ToArray();
+                if (leftover.Length > HttpRequestParser.MaxHeaderBytes + HeaderTerminator.Length)
+                    return new HeaderReadResult(null, true, null);
+                return new HeaderReadResult(header, false, leftover.Length == 0 ? null : leftover);
             }
 
             if (collected.Length > HttpRequestParser.MaxHeaderBytes + HeaderTerminator.Length)
-                return new HeaderReadResult(null, true);
+                return new HeaderReadResult(null, true, null);
         }
     }
 
@@ -309,10 +399,14 @@ public sealed class HttpsApiServer : IAsyncDisposable
                 new KeyValuePair<string, string>("Content-Type", "application/json; charset=utf-8"),
                 new KeyValuePair<string, string>("Cache-Control", "no-store"),
             });
-        await WriteResponseAsync(ssl, response, cancellationToken).ConfigureAwait(false);
+        await WriteResponseAsync(ssl, response, keepAlive: false, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task WriteResponseAsync(SslStream ssl, ApiResponse response, CancellationToken cancellationToken)
+    private static async Task WriteResponseAsync(
+        SslStream ssl,
+        ApiResponse response,
+        bool keepAlive,
+        CancellationToken cancellationToken)
     {
         var builder = new StringBuilder();
         builder.Append("HTTP/1.1 ").Append(response.StatusCode).Append(' ').Append(response.ReasonPhrase).Append("\r\n");
@@ -320,7 +414,7 @@ public sealed class HttpsApiServer : IAsyncDisposable
             builder.Append(header.Key).Append(": ").Append(header.Value).Append("\r\n");
         builder.Append("Content-Length: ").Append(response.Body.Length).Append("\r\n");
         builder.Append("X-Content-Type-Options: nosniff\r\n");
-        builder.Append("Connection: close\r\n\r\n");
+        builder.Append(keepAlive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n");
 
         var headerBytes = Encoding.ASCII.GetBytes(builder.ToString());
         await ssl.WriteAsync(headerBytes, cancellationToken).ConfigureAwait(false);
@@ -350,5 +444,5 @@ public sealed class HttpsApiServer : IAsyncDisposable
         }
     }
 
-    private readonly record struct HeaderReadResult(byte[]? HeaderBlock, bool TooLarge);
+    private readonly record struct HeaderReadResult(byte[]? HeaderBlock, bool TooLarge, byte[]? Leftover);
 }

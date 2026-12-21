@@ -16,16 +16,53 @@ const String _fakeToken = 'test-only-fake-token';
 
 class _FakeHostSetup {
   _FakeHostSetup({
+    required this.host,
     required this.tempDir,
     required this.certPath,
     required this.keyPath,
     required this.fingerprint,
   });
 
+  final String host;
   final Directory tempDir;
   final String certPath;
   final String keyPath;
   final String fingerprint;
+}
+
+bool _isRfc1918Ipv4(String address) {
+  final parts = address.split('.');
+  if (parts.length != 4) return false;
+  final octets = <int>[];
+  for (final part in parts) {
+    final value = int.tryParse(part);
+    if (value == null || value < 0 || value > 255) return false;
+    if (part.length > 1 && part.startsWith('0')) return false;
+    octets.add(value);
+  }
+  final first = octets[0];
+  final second = octets[1];
+  return first == 10 ||
+      (first == 172 && second >= 16 && second <= 31) ||
+      (first == 192 && second == 168);
+}
+
+/// Finds a local RFC 1918 private IPv4 address for real-TLS fake-host tests.
+///
+/// The widget only accepts RFC 1918 addresses (#61), so loopback cannot be
+/// used here. When no such address is available the tests are skipped with a
+/// clear reason.
+Future<String?> _findRfc1918Address() async {
+  final interfaces = await NetworkInterface.list(
+    type: InternetAddressType.IPv4,
+    includeLoopback: false,
+  );
+  for (final interface in interfaces) {
+    for (final address in interface.addresses) {
+      if (_isRfc1918Ipv4(address.address)) return address.address;
+    }
+  }
+  return null;
 }
 
 class _FakeHost {
@@ -86,7 +123,7 @@ String _python() {
   return Platform.isWindows ? 'python' : 'python3';
 }
 
-Future<_FakeHostSetup> _createSetup() async {
+Future<_FakeHostSetup> _createSetup(String host) async {
   final script = _findFakeHost();
   final toolsDir = File(script).parent.path;
   final tempDir = await Directory.systemTemp.createTemp(
@@ -95,9 +132,10 @@ Future<_FakeHostSetup> _createSetup() async {
   final result = await Process.run(_python(), <String>[
     '-c',
     'import json, sys; sys.path.insert(0, sys.argv[1]); import fake_host; '
-        'print(json.dumps(fake_host.generate_test_certs(sys.argv[2])))',
+        'print(json.dumps(fake_host.generate_test_certs(sys.argv[2], sys.argv[3])))',
     toolsDir,
     tempDir.path,
+    host,
   ]);
   if (result.exitCode != 0) {
     try {
@@ -107,6 +145,7 @@ Future<_FakeHostSetup> _createSetup() async {
   }
   final generated = jsonDecode(result.stdout as String) as Map<String, dynamic>;
   return _FakeHostSetup(
+    host: host,
     tempDir: tempDir,
     certPath: generated['cert'] as String,
     keyPath: generated['key'] as String,
@@ -124,6 +163,8 @@ Future<_FakeHost> _startFakeHost(
 }) async {
   final args = <String>[
     _findFakeHost(),
+    '--host',
+    setup.host,
     '--port',
     '$port',
     '--cert',
@@ -144,6 +185,7 @@ Future<_FakeHost> _startFakeHost(
   process.stderr.transform(utf8.decoder).listen(stderrBuffer.write);
   int? boundPort;
   String? printedFingerprint;
+  final listeningPrefix = 'listening https://${setup.host}:';
   process.stdout
       .transform(utf8.decoder)
       .transform(const LineSplitter())
@@ -152,9 +194,10 @@ Future<_FakeHost> _startFakeHost(
           if (line.startsWith('fingerprint=')) {
             printedFingerprint = line.substring('fingerprint='.length).trim();
           }
-          final match = RegExp(r'listening https://127\.0\.0\.1:(\d+)')
-              .firstMatch(line);
-          if (match != null) boundPort = int.tryParse(match.group(1)!);
+          if (line.startsWith(listeningPrefix)) {
+            final rest = line.substring(listeningPrefix.length);
+            boundPort = int.tryParse(rest.split(' ').first);
+          }
           if (line.trim() == 'ready' &&
               boundPort != null &&
               printedFingerprint == setup.fingerprint &&
@@ -228,14 +271,21 @@ String _readLogIfPresent(String path) {
 void main() {
   late _FakeHostSetup setup;
   late _FakeHostSetup impostorSetup;
+  late String host;
+  var hasSetup = false;
 
   setUpAll(() async {
-    setup = await _createSetup();
-    impostorSetup = await _createSetup();
+    final found = await _findRfc1918Address();
+    if (found == null) return;
+    host = found;
+    setup = await _createSetup(host);
+    impostorSetup = await _createSetup(host);
+    hasSetup = true;
     expect(impostorSetup.fingerprint, isNot(setup.fingerprint));
   });
 
   tearDownAll(() {
+    if (!hasSetup) return;
     for (final dir in <Directory>[setup.tempDir, impostorSetup.tempDir]) {
       try {
         dir.deleteSync(recursive: true);
@@ -243,30 +293,45 @@ void main() {
     }
   });
 
-  test('fetches a complete response over HTTPS with the pinned cert', () async {
-    final server = await _startFakeHost(setup, scenario: 'ok');
-    addTearDown(server.stop);
-    final address = 'https://127.0.0.1:${server.port}';
-    final snapshot = await _withRealHttp(
-      () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
-    );
+  void privateHostTest(String description, Future<void> Function() body) {
+    test(description, () async {
+      if (!hasSetup) {
+        markTestSkipped(
+          'No RFC 1918 IPv4 address available for the fake-host tests.',
+        );
+        return;
+      }
+      await body();
+    });
+  }
 
-    expect(snapshot.schema, 1);
-    expect(snapshot.host, 'FAKE-PC');
-    expect(snapshot.cpu.usage, 12.4);
-    expect(snapshot.cpu.temp, 54.0);
-    expect(snapshot.gpu.usage, 33.0);
-    expect(snapshot.gpu.temp, 61.0);
-    expect(snapshot.gpu.tempKind, 'core');
-    expect(snapshot.issues, isEmpty);
-  });
+  privateHostTest(
+    'fetches a complete response over HTTPS with the pinned cert',
+    () async {
+      final server = await _startFakeHost(setup, scenario: 'ok');
+      addTearDown(server.stop);
+      final address = 'https://$host:${server.port}';
+      final snapshot = await _withRealHttp(
+        () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+      );
 
-  test(
+      expect(snapshot.schema, 1);
+      expect(snapshot.host, 'FAKE-PC');
+      expect(snapshot.cpu.usage, 12.4);
+      expect(snapshot.cpu.temp, 54.0);
+      expect(snapshot.gpu.usage, 33.0);
+      expect(snapshot.gpu.temp, 61.0);
+      expect(snapshot.gpu.tempKind, 'core');
+      expect(snapshot.issues, isEmpty);
+    },
+  );
+
+  privateHostTest(
     'normalizes uppercase, colon-separated and spaced fingerprint input',
     () async {
       final server = await _startFakeHost(setup, scenario: 'ok');
       addTearDown(server.stop);
-      final address = 'https://127.0.0.1:${server.port}';
+      final address = 'https://$host:${server.port}';
       final raw =
           ' ${_colonFingerprint(setup.fingerprint).replaceAll(':', ' : ')} ';
       final snapshot = await _withRealHttp(
@@ -276,7 +341,7 @@ void main() {
     },
   );
 
-  test(
+  privateHostTest(
     'checks /v1/health over HTTPS with pin, token and without exposing it',
     () async {
       final log = '${setup.tempDir.path}/health-requests.jsonl';
@@ -287,7 +352,7 @@ void main() {
         requestLog: log,
       );
       addTearDown(server.stop);
-      final address = 'https://127.0.0.1:${server.port}';
+      final address = 'https://$host:${server.port}';
 
       await _withRealHttp(() async {
         final health = await fetchPcStatsHealth(
@@ -334,7 +399,7 @@ void main() {
     },
   );
 
-  test(
+  privateHostTest(
     'rejects an impostor certificate with no request and no token sent',
     () async {
       final first = await _startFakeHost(setup, scenario: 'ok');
@@ -350,7 +415,7 @@ void main() {
       );
       addTearDown(impostor.stop);
 
-      final address = 'https://127.0.0.1:$port';
+      final address = 'https://$host:$port';
       await expectLater(
         _withRealHttp(
           () => fetchPcStats(
@@ -365,7 +430,7 @@ void main() {
     },
   );
 
-  test(
+  privateHostTest(
     'rejects a wrong fingerprint before any request or token reaches the host',
     () async {
       final log = '${setup.tempDir.path}/wrong-pin-requests.jsonl';
@@ -376,7 +441,7 @@ void main() {
         requestLog: log,
       );
       addTearDown(server.stop);
-      final address = 'https://127.0.0.1:${server.port}';
+      final address = 'https://$host:${server.port}';
       await expectLater(
         _withRealHttp(
           () => fetchPcStats(
@@ -395,7 +460,7 @@ void main() {
     },
   );
 
-  test(
+  privateHostTest(
     'rejects missing or invalid fingerprint without any network request',
     () async {
       final log = '${setup.tempDir.path}/missing-pin-requests.jsonl';
@@ -405,7 +470,7 @@ void main() {
         requestLog: log,
       );
       addTearDown(server.stop);
-      final address = 'https://127.0.0.1:${server.port}';
+      final address = 'https://$host:${server.port}';
 
       await expectLater(
         _withRealHttp(() => fetchPcStats(_ctx(address))),
@@ -435,9 +500,13 @@ void main() {
     },
   );
 
-  test(
+  privateHostTest(
     'rejects matching cert when host or port differs from the base',
     () async {
+      // This test checks only the pinned client handshake behaviour: it
+      // instantiates pcStatsHttpClient directly, bypassing
+      // parsePcStatsAddress, so the wrong base host/port cannot be accepted by
+      // the widget's RFC 1918 address validation (#61).
       final log = '${setup.tempDir.path}/host-port-requests.jsonl';
       final server = await _startFakeHost(
         setup,
@@ -446,10 +515,10 @@ void main() {
       );
       addTearDown(server.stop);
       final port = server.port;
-      final actualUrl = 'https://127.0.0.1:$port/v1/health';
+      final actualUrl = 'https://$host:$port/v1/health';
 
       final wrongHostDio = pcStatsHttpClient(
-        Uri.parse('https://127.0.0.2:$port'),
+        Uri.parse('https://10.255.255.254:$port'),
         setup.fingerprint,
       );
       addTearDown(() => wrongHostDio.close(force: true));
@@ -467,7 +536,7 @@ void main() {
 
       final otherPort = port == 65535 ? 65534 : port + 1;
       final wrongPortDio = pcStatsHttpClient(
-        Uri.parse('https://127.0.0.1:$otherPort'),
+        Uri.parse('https://$host:$otherPort'),
         setup.fingerprint,
       );
       addTearDown(() => wrongPortDio.close(force: true));
@@ -487,47 +556,53 @@ void main() {
     },
   );
 
-  test('parses null metrics from the fake host without failing', () async {
-    final server = await _startFakeHost(setup, scenario: 'nulls');
-    addTearDown(server.stop);
-    final address = 'https://127.0.0.1:${server.port}';
-    final snapshot = await _withRealHttp(
-      () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
-    );
+  privateHostTest(
+    'parses null metrics from the fake host without failing',
+    () async {
+      final server = await _startFakeHost(setup, scenario: 'nulls');
+      addTearDown(server.stop);
+      final address = 'https://$host:${server.port}';
+      final snapshot = await _withRealHttp(
+        () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+      );
 
-    expect(snapshot.cpu.name, 'Intel Core i5-11400F');
-    expect(snapshot.cpu.usage, isNull);
-    expect(snapshot.cpu.temp, isNull);
-    expect(snapshot.gpu.name, 'AMD Radeon RX 7600');
-    expect(snapshot.gpu.usage, isNull);
-    expect(snapshot.gpu.temp, isNull);
-    expect(snapshot.gpu.tempKind, isNull);
-    expect(snapshot.issues.toSet(), {
-      pcStatsIssueCpuUsageUnavailable,
-      pcStatsIssueCpuTempUnavailable,
-      pcStatsIssueGpuUsageUnavailable,
-      pcStatsIssueGpuTempUnavailable,
-    });
-  });
+      expect(snapshot.cpu.name, 'Intel Core i5-11400F');
+      expect(snapshot.cpu.usage, isNull);
+      expect(snapshot.cpu.temp, isNull);
+      expect(snapshot.gpu.name, 'AMD Radeon RX 7600');
+      expect(snapshot.gpu.usage, isNull);
+      expect(snapshot.gpu.temp, isNull);
+      expect(snapshot.gpu.tempKind, isNull);
+      expect(snapshot.issues.toSet(), {
+        pcStatsIssueCpuUsageUnavailable,
+        pcStatsIssueCpuTempUnavailable,
+        pcStatsIssueGpuUsageUnavailable,
+        pcStatsIssueGpuTempUnavailable,
+      });
+    },
+  );
 
-  test('keeps the current host null CPU temperature as n/a data', () async {
-    final server = await _startFakeHost(setup, scenario: 'cpu-missing');
-    addTearDown(server.stop);
-    final address = 'https://127.0.0.1:${server.port}';
-    final snapshot = await _withRealHttp(
-      () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
-    );
+  privateHostTest(
+    'keeps the current host null CPU temperature as n/a data',
+    () async {
+      final server = await _startFakeHost(setup, scenario: 'cpu-missing');
+      addTearDown(server.stop);
+      final address = 'https://$host:${server.port}';
+      final snapshot = await _withRealHttp(
+        () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+      );
 
-    expect(snapshot.cpu.temp, isNull);
-    expect(snapshot.hasIssue(pcStatsIssueCpuTempUnavailable), isTrue);
-    expect(snapshot.cpu.usage, 12.4);
-    expect(snapshot.gpu.temp, 61.0);
-  });
+      expect(snapshot.cpu.temp, isNull);
+      expect(snapshot.hasIssue(pcStatsIssueCpuTempUnavailable), isTrue);
+      expect(snapshot.cpu.usage, 12.4);
+      expect(snapshot.gpu.temp, 61.0);
+    },
+  );
 
-  test('rejects invalid JSON from the fake host', () async {
+  privateHostTest('rejects invalid JSON from the fake host', () async {
     final server = await _startFakeHost(setup, scenario: 'invalid-json');
     addTearDown(server.stop);
-    final address = 'https://127.0.0.1:${server.port}';
+    final address = 'https://$host:${server.port}';
 
     await expectLater(
       _withRealHttp(
@@ -539,29 +614,32 @@ void main() {
     expect(error.kind, PcStatsErrorKind.invalidResponse);
   });
 
-  test('reports an unsupported schema from the fake host separately', () async {
-    final server = await _startFakeHost(setup, scenario: 'unknown-schema');
-    addTearDown(server.stop);
-    final address = 'https://127.0.0.1:${server.port}';
+  privateHostTest(
+    'reports an unsupported schema from the fake host separately',
+    () async {
+      final server = await _startFakeHost(setup, scenario: 'unknown-schema');
+      addTearDown(server.stop);
+      final address = 'https://$host:${server.port}';
 
-    await expectLater(
-      _withRealHttp(
-        () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
-      ),
-      throwsA(
-        isA<PcStatsUnsupportedSchemaException>().having(
-          (e) => e.schema,
-          'schema',
-          2,
+      await expectLater(
+        _withRealHttp(
+          () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
         ),
-      ),
-    );
-  });
+        throwsA(
+          isA<PcStatsUnsupportedSchemaException>().having(
+            (e) => e.schema,
+            'schema',
+            2,
+          ),
+        ),
+      );
+    },
+  );
 
-  test('times out a delayed fake host response', () async {
+  privateHostTest('times out a delayed fake host response', () async {
     final server = await _startFakeHost(setup, scenario: 'ok', delay: 5);
     addTearDown(server.stop);
-    final address = 'https://127.0.0.1:${server.port}';
+    final address = 'https://$host:${server.port}';
     final watch = Stopwatch()..start();
 
     await expectLater(
@@ -575,16 +653,16 @@ void main() {
     expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
   });
 
-  test('reports an offline fake host as unreachable', () async {
+  privateHostTest('reports an offline fake host as unreachable', () async {
     final server = await _startFakeHost(setup, scenario: 'ok');
     final port = server.port;
     await server.stop();
-    final address = 'https://127.0.0.1:$port';
+    final address = 'https://$host:$port';
     final dio = pcStatsHttpClient(Uri.parse(address), setup.fingerprint);
     addTearDown(() => dio.close(force: true));
-    // On Windows a closed loopback port can take about two seconds to refuse,
-    // racing the production 2 s connect timeout; keep production pinning but
-    // allow the refusal to surface as unreachable here.
+    // On Windows a closed private-interface port can take a few seconds to
+    // refuse, racing the production 2 s connect timeout; keep production
+    // pinning but allow the refusal to surface as unreachable here.
     dio.options.connectTimeout = const Duration(seconds: 15);
 
     await expectLater(
@@ -598,14 +676,14 @@ void main() {
     );
   });
 
-  test('checks valid, missing and wrong bearer tokens without exposing them', () async {
+  privateHostTest('checks valid, missing and wrong bearer tokens without exposing them', () async {
     final server = await _startFakeHost(
       setup,
       scenario: 'ok',
       token: _fakeToken,
     );
     addTearDown(server.stop);
-    final address = 'https://127.0.0.1:${server.port}';
+    final address = 'https://$host:${server.port}';
 
     await _withRealHttp(() async {
       final valid = await fetchPcStats(
@@ -647,12 +725,12 @@ void main() {
     });
   });
 
-  test(
+  privateHostTest(
     'caches the last valid fake-host response and respects LRU limits',
     () async {
       final server = await _startFakeHost(setup, scenario: 'ok');
       addTearDown(server.stop);
-      final address = 'https://127.0.0.1:${server.port}';
+      final address = 'https://$host:${server.port}';
       final destination = Uri.parse(address);
       final snapshot = await _withRealHttp(
         () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
