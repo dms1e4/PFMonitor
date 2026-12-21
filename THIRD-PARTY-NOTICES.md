@@ -1,19 +1,19 @@
-# Avvisi e licenze di terze parti — PFMonitor 0.1.0
+# Third-party notices and licenses — PFMonitor 0.1.0
 
-Questo documento accompagna il pacchetto privato PFMonitor (`PFMonitor-0.1.0-private.zip`)
-e descrive i componenti di terze parti distribuiti o referenziati. I testi completi delle
-licenze sono nella cartella `licenses/` del pacchetto.
+This document accompanies the PFMonitor private package (`PFMonitor-0.1.0-private.zip`)
+and describes the third-party components distributed or referenced. The full license
+texts are in the `licenses/` folder of the package.
 
-Il pacchetto **non contiene** PawnIO né binari di PawnIO, non contiene token, password,
-chiavi private o certificati generati durante l'installazione. Non contiene aggiornamenti
-automatici: ogni nuova versione va fornita e verificata come nuovo pacchetto.
+The package **does not contain** PawnIO or PawnIO binaries, and does not contain tokens, passwords,
+private keys or certificates generated during installation. It does not contain automatic
+updates: every new version must be provided and verified as a new package.
 
-## 1. Componenti inclusi nell'host Windows (`HomeCanvasPcStats.exe`)
+## 1. Components included in the Windows host (`HomeCanvasPcStats.exe`)
 
-`HomeCanvasPcStats.exe` è un eseguibile self-contained single-file `win-x64` che incorpora
-il runtime .NET 10 e le librerie seguenti (DLL non modificate dai sorgenti del pacchetto):
+`HomeCanvasPcStats.exe` is a self-contained single-file `win-x64` executable that embeds
+the .NET 10 runtime and the following libraries (DLLs not modified from the package sources):
 
-| Componente | Versione | Licenza | Progetto / sorgente | Testo licenza |
+| Component | Version | License | Project / source | License text |
 |---|---:|---|---|---|
 | LibreHardwareMonitorLib | 0.9.6 | MPL-2.0 | <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor> (commit `3d331e3370efb858411f19511373eff65a218701`) | `licenses/MPL-2.0.txt` |
 | BlackSharp.Core | 1.0.7 | MPL-2.0 | <https://github.com/Blacktempel/BlackSharp> | `licenses/MPL-2.0.txt` |
@@ -30,61 +30,61 @@ il runtime .NET 10 e le librerie seguenti (DLL non modificate dai sorgenti del p
 | System.CodeDom | 10.0.2 | MIT | <https://dot.net/> | `licenses/MIT.txt` |
 | System.Security.Cryptography.ProtectedData | 10.0.16 | MIT | <https://dot.net/> | `licenses/MIT.txt` |
 | System.IO.FileSystem.AccessControl | 5.0.0 | MIT | <https://github.com/dotnet/runtime> | `licenses/MIT.txt` |
-| Runtime .NET 10 (self-contained) | 10.x | MIT | <https://github.com/dotnet/runtime> | `licenses/MIT.txt` |
+| .NET 10 Runtime (self-contained) | 10.x | MIT | <https://github.com/dotnet/runtime> | `licenses/MIT.txt` |
 
-Note:
+Notes:
 
-- **LibreHardwareMonitorLib 0.9.6** è distribuita con licenza MPL-2.0; il codice sorgente
-  del componente è disponibile nel repository ufficiale al commit indicato. Il pacchetto
-  include il sorgente del wrapper PFMonitor (`host/HomeCanvasPcStats/` e
-  `host/HomeCanvasPcStats.Core/`), non il sorgente di LibreHardwareMonitor.
-- Le versioni dei pacchetti sono fissate in `host/HomeCanvasPcStats/HomeCanvasPcStats.csproj`;
-  non vengono usate wildcard.
-- Il runtime .NET e il supporto Windows Forms sono inclusi anche nel wizard
-  `PFMonitor.Setup.exe` con licenza MIT (`licenses/MIT.txt`).
+- **LibreHardwareMonitorLib 0.9.6** is distributed under the MPL-2.0 license; the component
+  source code is available in the official repository at the indicated commit. The package
+  includes the PFMonitor wrapper source (`host/HomeCanvasPcStats/` and
+  `host/HomeCanvasPcStats.Core/`), not the LibreHardwareMonitor source.
+- Package versions are pinned in `host/HomeCanvasPcStats/HomeCanvasPcStats.csproj`;
+  no wildcards are used.
+- The .NET runtime and Windows Forms support are also included in the `PFMonitor.Setup.exe`
+  wizard under the MIT license (`licenses/MIT.txt`).
 
-## 2. Componenti inclusi nel wizard Windows (`PFMonitor.Setup.exe`)
+## 2. Components included in the Windows wizard (`PFMonitor.Setup.exe`)
 
-`PFMonitor.Setup.exe` è un eseguibile self-contained single-file `win-x64` basato su .NET 10
-e Windows Forms. Non referenzia pacchetti NuGet aggiuntivi oltre al runtime .NET condiviso
-con l'host; si applica `licenses/MIT.txt` per il runtime .NET.
+`PFMonitor.Setup.exe` is a self-contained single-file `win-x64` executable based on .NET 10
+and Windows Forms. It does not reference additional NuGet packages beyond the .NET runtime shared
+with the host; `licenses/MIT.txt` applies to the .NET runtime.
 
-## 3. Componenti derivati da HomeCanvas-Widgets
+## 3. Components derived from HomeCanvas-Widgets
 
-`tools/`, `templates/` e i file di supporto della libreria HomeCanvas derivano da
-[HomeCanvas-Widgets](https://github.com/vwillcox/HomeCanvas-Widgets), licenza MIT
-(Copyright (c) 2026 Vincent Willcox), testo in `licenses/HomeCanvas-Widgets-LICENSE.txt`.
-Il widget `dms1e4_pc_stats` e la guida utente sono di questo progetto.
+`tools/`, `templates/` and the HomeCanvas library support files are derived from
+[HomeCanvas-Widgets](https://github.com/vwillcox/HomeCanvas-Widgets), MIT license
+(Copyright (c) 2026 Vincent Willcox), text in `licenses/HomeCanvas-Widgets-LICENSE.txt`.
+The `dms1e4_pc_stats` widget and the user guide belong to this project.
 
-## 4. PawnIO — NON incluso nel pacchetto
+## 4. PawnIO — NOT included in the package
 
-**PawnIO non è incluso nel pacchetto** (nessun `PawnIO_setup.exe`, nessun driver, nessuna
-DLL PawnIO). La licenza e la ridistribuzione dell'artefatto ufficiale non sono state
-verificate e approvate per l'inclusione; il pacchetto contiene solo dati di riferimento e
-collegamenti ufficiali.
+**PawnIO is NOT included in the package** (no `PawnIO_setup.exe`, no driver, no
+PawnIO DLL). The license and redistribution of the official artifact have not been
+verified and approved for inclusion; the package contains only reference data and
+official links.
 
-- Repository ufficiale: <https://github.com/namazso/PawnIO>
-- Wiki LibreHardwareMonitor — PawnIO: <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/wiki/PawnIO>
-- Dati verificati in Fase 0 (issue #22, #26, #39): versione **PawnIO 2.2.0**, installer
-  ufficiale `PawnIO_setup.exe`, SHA-256
-  `1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032`, versione file
-  `2.2.0.0`, firma Authenticode valida del firmatario `namazso.eu`. Per una versione
-  diversa serve una nuova verifica.
+- Official repository: <https://github.com/namazso/PawnIO>
+- LibreHardwareMonitor Wiki — PawnIO: <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/wiki/PawnIO>
+- Data verified in Phase 0 (issue #22, #26, #39): version **PawnIO 2.2.0**, official
+  installer `PawnIO_setup.exe`, SHA-256
+  `1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032`, file version
+  `2.2.0.0`, valid Authenticode signature from signer `namazso.eu`. For a different version
+  a new verification is required.
 
-L'installazione di PawnIO è separata, richiede consenso esplicito dell'utente e verifica
-di hash/versione/firma (wizard #39). Senza PawnIO il servizio funziona con privilegi
-minimi e restituisce `cpu.temp: null` con `cpu_temp_unavailable`; il widget mostra `n/d`
-per la temperatura CPU. La deroga ACL al solo device `ROOT\PAWNIO\0000` per il service
-account virtuale è applicata da `install.ps1` e ripristinata da `uninstall.ps1`; il
-pacchetto non modifica HVCI né la blocklist dei driver.
+PawnIO installation is separate, requires explicit user consent and
+hash/version/signature verification (wizard #39). Without PawnIO the service runs with least
+privilege and returns `cpu.temp: null` with `cpu_temp_unavailable`; the widget shows `n/d`
+for CPU temperature. The ACL exception for the `ROOT\PAWNIO\0000` device only for the virtual
+service account is applied by `install.ps1` and restored by `uninstall.ps1`; the
+package does not modify HVCI or the driver blocklist.
 
-## 5. Strumenti di confronto non inclusi
+## 5. Comparison tools not included
 
-HWiNFO, Task Manager e altri strumenti citati nella documentazione sono usati solo per
-confronto e verifica manuale; non sono inclusi nel pacchetto e non sono necessari al
-funzionamento.
+HWiNFO, Task Manager and other tools mentioned in the documentation are used only for
+comparison and manual verification; they are not included in the package and are not
+required for operation.
 
-## 6. Come segnalare problemi
+## 6. How to report issues
 
-Repository privato `dms1e4/PFMonitor`: usare le issue del repository. Non allegare token,
-password, chiavi private, certificati privati o screenshot con segreti.
+Private repository `dms1e4/PFMonitor`: use the repository issues. Do not attach tokens,
+passwords, private keys, private certificates or screenshots containing secrets.

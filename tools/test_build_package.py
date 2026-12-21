@@ -307,7 +307,7 @@ class RepositoryMetadataTests(unittest.TestCase):
             "0.9.6",
             "MPL-2.0",
             "PawnIO",
-            "NON incluso",
+            "NOT included",
             "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032",
         ):
             self.assertIn(needle, notices)
@@ -339,8 +339,8 @@ class RepositoryMetadataTests(unittest.TestCase):
         package_doc = (REPO_ROOT / "docs/package.md").read_text(encoding="utf-8")
         for needle in (
             "checksum",
-            "provenienza",
-            "aggiornamento automatico",
+            "provenance",
+            "automatic update",
             "PawnIO",
             "SHA256SUMS.txt",
             "verifica-package",

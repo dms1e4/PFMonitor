@@ -1,75 +1,55 @@
-# Pacchetto privato PFMonitor 0.1.0
+# PFMonitor private package 0.1.0
 
-Questo documento descrive il **pacchetto privato** preparato nella Fase 6 (issue #27) a
-partire dal repository privato `dms1e4/PFMonitor`. Non è una release pubblica: il
-repository resta privato e nessuna release, modifica di visibilità o PR al catalogo
-HomeCanvas viene eseguita in questa fase (la pubblicazione è in #29 e la release GitHub in
-#42, solo dopo approvazione esplicita dell'utente).
+This document describes the **private package** prepared in Phase 6 (issue #27) from the private repository `dms1e4/PFMonitor`. It is not a public release: the repository remains private and no release, visibility change or PR to the HomeCanvas catalogue is performed in this phase (publication is in #29 and the GitHub release in #42, only after explicit user approval).
 
-Il pacchetto contiene i sorgenti del monorepo, l'host Windows self-contained per
-`win-x64`, il wizard Windows guidato (#39), lo ZIP self-contained dell'host, il widget
-Custom single-file, la documentazione, versione, checksum, avvisi/licenze di terze parti e
-i riferimenti a PawnIO. **Non contiene PawnIO** né token, chiavi private o certificati
-generati durante l'installazione.
+The package contains the monorepo sources, the Windows host self-contained for `win-x64`, the guided Windows wizard (#39), the host self-contained ZIP, the single-file Custom widget, the documentation, version, checksum, third-party notices/licenses and references to PawnIO. **It does not contain PawnIO** nor tokens, private keys or certificates generated during installation.
 
-## 1. Nome, versione e contenuto
+## 1. Name, version and contents
 
-- **Archivio:** `PFMonitor-0.1.0-private.zip` (estratto in una cartella qualsiasi, ad
-  esempio `C:\PFMonitor\PFMonitor-0.1.0` o direttamente `C:\PFMonitor`).
-- **File di checksum dell'archivio:** `PFMonitor-0.1.0-private.zip.sha256` (formato
-  `sha256sum`: `<sha256>  PFMonitor-0.1.0-private.zip`), prodotto accanto all'archivio.
-- **Versione:** `VERSION` = `0.1.0`; host `HomeCanvasPcStats 0.1.0` (versione file
-  `0.1.0.0`); wizard `PFMonitor.Setup.exe` (versione file `0.1.0.0`); widget
-  `dms1e4_pc_stats` `0.4.0`; schema API `1`; HomeCanvas `app-ref`
-  `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14).
-- **Repository ancora privato:** l'archivio va ottenuto solo dal proprietario o dal
-  checkout privato autorizzato; non esistono download pubblici né aggiornamenti
-  automatici.
+- **Archive:** `PFMonitor-0.1.0-private.zip` (extracted into any folder, for example `C:\PFMonitor\PFMonitor-0.1.0` or directly `C:\PFMonitor`).
+- **Archive checksum file:** `PFMonitor-0.1.0-private.zip.sha256` (`sha256sum` format: `<sha256>  PFMonitor-0.1.0-private.zip`), produced next to the archive.
+- **Version:** `VERSION` = `0.1.0`; host `HomeCanvasPcStats 0.1.0` (file version `0.1.0.0`); wizard `PFMonitor.Setup.exe` (file version `0.1.0.0`); widget `dms1e4_pc_stats` `0.4.0`; API schema `1`; HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14).
+- **Repository still private:** the archive must be obtained only from the owner or the authorized private checkout; there are no public downloads and no automatic updates.
 
-Struttura dopo l'estrazione (radice `PFMonitor-0.1.0/`):
+Structure after extraction (root `PFMonitor-0.1.0/`):
 
 ```text
 PFMonitor-0.1.0/
   VERSION                         # 0.1.0
-  SHA256SUMS.txt                  # SHA-256 di tutti i file del pacchetto
+  SHA256SUMS.txt                  # SHA-256 of all package files
   README.md
-  THIRD-PARTY-NOTICES.md          # avvisi e licenze di terze parti, riferimenti PawnIO
-  licenses/                       # testi completi MPL-2.0, MIT, Apache/HidSharp, Mono, HomeCanvas-Widgets
+  THIRD-PARTY-NOTICES.md          # third-party notices and licenses, PawnIO references
+  licenses/                       # full MPL-2.0, MIT, Apache/HidSharp, Mono, HomeCanvas-Widgets texts
   docs/
-    install.md                    # guida utente passo-passo multi-dispositivo
-    api.md                        # contratto API schema 1
-    package.md                    # questo documento
-    fase-*.md                    # report delle fasi e evidenze sanificate
+    install.md                    # step-by-step multi-device user guide
+    api.md                        # schema 1 API contract
+    package.md                    # this document
+    fase-*.md                    # phase reports and sanitized evidence
   host/
     install.ps1, uninstall.ps1
     InstallerCommon.ps1, InstallerCertificates.ps1, InstallerPawnio.ps1, InstallerVerify.ps1
     build.ps1, build-wizard.ps1
-    HomeCanvasPcStats/ ...        # sorgenti e test dell'host e del Core
-    PFMonitor.Setup/ ...          # sorgenti e test del wizard Windows guidato (#39)
+    HomeCanvasPcStats/ ...        # host and Core sources and tests
+    PFMonitor.Setup/ ...          # guided Windows wizard sources and tests (#39)
     artifacts/
       publish/win-x64/HomeCanvasPcStats.exe
       publish/wizard-win-x64/PFMonitor.Setup.exe
-      packages/HomeCanvasPcStats-0.1.0-win-x64.zip   # ZIP self-contained dell'host
+      packages/HomeCanvasPcStats-0.1.0-win-x64.zip   # self-contained host ZIP
   tools/
-    install-panel-ca.sh           # installazione CA pubblica sul Pi (fine riga LF)
-    build_package.py              # creazione/verifica del pacchetto
-    verify-package.ps1            # verifica pacchetto estratto (versione, SHA-256, file)
+    install-panel-ca.sh           # public CA installation on the Pi (LF line endings)
+    build_package.py              # package creation/verification
+    verify-package.ps1            # extracted package verification (version, SHA-256, files)
     export_custom_widget.py, catalogue.py, fake_host.py, test ...
-  widgets/dms1e4_pc_stats/        # add-on HomeCanvas canonico
-  exports/dms1e4_pc_stats_custom.dart  # Custom widget single-file
+  widgets/dms1e4_pc_stats/        # canonical HomeCanvas add-on
+  exports/dms1e4_pc_stats_custom.dart  # single-file Custom widget
   templates/, .github/, app-ref, .flutter-version, ...
 ```
 
-**Esclusioni obbligatorie:** nessun `PawnIO_setup.exe` o altro binario PawnIO; nessun
-`ca.key`, `server.key`, `server.crt`, `ca.crt`, `config.json`, `install.json`,
-`token.json`, `bundle/`, `*.pfx`, `*.p12`, `*.pdb`, `bin/`, `obj/`, `.app/`, `.git/`,
-credenziali, token, password o screenshot con segreti. Il controllo è automatico in
-`tools/build_package.py` e in `tools/verify-package.ps1`.
+**Mandatory exclusions:** no `PawnIO_setup.exe` or other PawnIO binary; no `ca.key`, `server.key`, `server.crt`, `ca.crt`, `config.json`, `install.json`, `token.json`, `bundle/`, `*.pfx`, `*.p12`, `*.pdb`, `bin/`, `obj/`, `.app/`, `.git/`, credentials, tokens, passwords or screenshots with secrets. The check is automatic in `tools/build_package.py` and in `tools/verify-package.ps1`.
 
-## 2. Come viene creato (riproducibile)
+## 2. How it is built (reproducible)
 
-Il pacchetto si costruisce solo quando esistono gli eseguibili pubblicati con i comandi
-documentati (`host/build.ps1` e `host/build-wizard.ps1` richiedono Windows e .NET SDK 10):
+The package is built only when the executables published with the documented commands exist (`host/build.ps1` and `host/build-wizard.ps1` require Windows and .NET SDK 10):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File host\build.ps1
@@ -77,72 +57,53 @@ powershell -NoProfile -ExecutionPolicy Bypass -File host\build-wizard.ps1
 python3 tools\build_package.py --out dist
 ```
 
-`tools/build_package.py` (solo libreria standard Python 3 + git):
+`tools/build_package.py` (standard library Python 3 + git only):
 
-1. legge `VERSION` e verifica che le versioni dei progetti host e wizard coincidano;
-2. copia solo i file **tracciati da git** (niente file locali non tracciati o sporchi);
-3. aggiunge `HomeCanvasPcStats.exe`, `PFMonitor.Setup.exe` e crea lo ZIP self-contained
-   `HomeCanvasPcStats-0.1.0-win-x64.zip` contenente `HomeCanvasPcStats.exe`;
-4. rifiuta file vietati, chiavi/certificati PEM incorporati, CR in `install-panel-ca.sh`,
-   PawnIO e file di build;
-5. genera `SHA256SUMS.txt` per tutti i file del pacchetto;
-6. crea l'archivio deterministico `dist\PFMonitor-0.1.0-private.zip` e il file
-   `dist\PFMonitor-0.1.0-private.zip.sha256`, poi lo estrae in una cartella temporanea e lo
-   verifica con la stessa procedura di `--verify`.
+1. reads `VERSION` and checks that the host and wizard project versions match;
+2. copies only **git-tracked** files (no untracked or dirty local files);
+3. adds `HomeCanvasPcStats.exe`, `PFMonitor.Setup.exe` and creates the self-contained ZIP `HomeCanvasPcStats-0.1.0-win-x64.zip` containing `HomeCanvasPcStats.exe`;
+4. rejects forbidden files, embedded PEM keys/certificates, CR in `install-panel-ca.sh`, PawnIO and build files;
+5. generates `SHA256SUMS.txt` for all package files;
+6. creates the deterministic archive `dist\PFMonitor-0.1.0-private.zip` and the file `dist\PFMonitor-0.1.0-private.zip.sha256`, then extracts it into a temporary folder and verifies it using the same procedure as `--verify`.
 
-La CI (`.github/workflows/check.yml`) esegue `tools/test_build_package.py` nel job
-`safety` e, nel job `host` su Windows, costruisce host e wizard, crea il pacchetto,
-verifica checksum ed estrazione pulita con `tools/verify-package.ps1`.
+CI (`.github/workflows/check.yml`) runs `tools/test_build_package.py` in the `safety` job and, in the `host` job on Windows, builds host and wizard, creates the package, verifies the checksum and clean extraction with `tools/verify-package.ps1`.
 
-Per verificare un archivio o una cartella già estratta:
+To verify an archive or an already extracted folder:
 
 ```powershell
 python3 tools\build_package.py --verify dist\PFMonitor-0.1.0-private.zip
 python3 tools\build_package.py --verify C:\PFMonitor\PFMonitor-0.1.0
 ```
 
-## 3. Verificare il pacchetto prima dell'installazione
+## 3. Verifying the package before installation
 
-### 3.1 Verifica dello SHA-256 dell'archivio scaricato/ricevuto
+### 3.1 Verifying the SHA-256 of the downloaded/received archive
 
-Confrontare l'impronta SHA-256 dell'archivio con il valore fornito dal proprietario del
-pacchetto e con il file `.sha256` allegato (64 caratteri esadecimali, maiuscole/minuscole
-indifferenti):
+Compare the archive SHA-256 fingerprint with the value provided by the package owner and with the attached `.sha256` file (64 hexadecimal characters, case-insensitive):
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\PFMonitor-0.1.0-private.zip
 Get-Content .\PFMonitor-0.1.0-private.zip.sha256
 ```
 
-In alternativa, con `sha256sum`:
+Alternatively, with `sha256sum`:
 
 ```bash
 sha256sum -c PFMonitor-0.1.0-private.zip.sha256
 ```
 
-Se i valori non coincidono, **non estrarre e non installare**: richiedere di nuovo il
-pacchetto dalla fonte privata. Lo ZIP contiene comunque un `SHA256SUMS.txt` interno: la
-sola verifica dell'hash interno non basta da sola a stabilire la provenienza (chi
-modificasse lo ZIP potrebbe rigenerare anche il file interno); per questo va confrontato
-prima l'hash dell'archivio con il valore pubblicato/fornito separatamente.
+If the values do not match, **do not extract and do not install**: request the package again from the private source. The ZIP still contains an internal `SHA256SUMS.txt`: verifying the internal hash alone is not enough to establish provenance (anyone modifying the ZIP could regenerate the internal file too); therefore the archive hash must first be compared with the value published/provided separately.
 
-### 3.2 Verifica della cartella estratta
+### 3.2 Verifying the extracted folder
 
-Dopo l'estrazione in una cartella nuova (ad esempio `C:\PFMonitor\PFMonitor-0.1.0`),
-eseguire:
+After extracting into a new folder (for example `C:\PFMonitor\PFMonitor-0.1.0`), run:
 
 ```powershell
 cd C:\PFMonitor\PFMonitor-0.1.0
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-package.ps1
 ```
 
-Lo script (senza privilegi di amministratore, non modifica nulla) controlla `VERSION`,
-`SHA256SUMS.txt` (tutti i file e assenza di file aggiunti/mancanti), presenza di host,
-wizard, ZIP host, script, widget e licenze, assenza di PawnIO/segreti/file vietati, fine
-riga LF di `tools\install-panel-ca.sh`, `HomeCanvasPcStats.exe --version`
-(`HomeCanvasPcStats 0.1.0`), versione file del wizard (`0.1.0.0`) e coincidenza tra
-`HomeCanvasPcStats.exe` e l'eseguibile nello ZIP self-contained. Stampa versione e SHA-256
-di host, wizard e ZIP host; esito atteso:
+The `tools/verify-package.ps1` script (no administrator privileges, changes nothing) checks `VERSION`, `SHA256SUMS.txt` (all files and absence of added/missing files), presence of host, wizard, host ZIP, scripts, widget and licenses, absence of PawnIO/secrets/forbidden files, LF line endings of `tools\install-panel-ca.sh`, `HomeCanvasPcStats.exe --version` (`HomeCanvasPcStats 0.1.0`), wizard file version (`0.1.0.0`) and match between `HomeCanvasPcStats.exe` and the executable in the self-contained ZIP. It prints version and SHA-256 of host, wizard and host ZIP; expected output:
 
 ```text
 Versione: 0.1.0
@@ -153,70 +114,40 @@ File verificati: <numero>
 OK: pacchetto PFMonitor 0.1.0 verificato.
 ```
 
-In alternativa manuale si possono controllare i singoli hash con `Get-FileHash` e il
-contenuto di `SHA256SUMS.txt` (formato `<sha256>  <percorso relativo>`); su Linux/Git Bash
-`sha256sum -c SHA256SUMS.txt` eseguito dalla radice del pacchetto.
+English translation of the same output (for reference; the script is not modified, so its literal output remains Italian):
 
-### 3.3 Cosa significa il checksum (e cosa non significa)
+```text
+Version: 0.1.0
+Host HomeCanvasPcStats.exe: HomeCanvasPcStats 0.1.0; file version 0.1.0.0; SHA-256 <fingerprint>
+Wizard PFMonitor.Setup.exe: file version 0.1.0.0; SHA-256 <fingerprint>
+Self-contained host ZIP SHA-256: <fingerprint>
+Files verified: <number>
+OK: PFMonitor 0.1.0 package verified.
+```
 
-Il checksum **rileva corruzioni e modifiche rispetto al valore atteso**, ma **non
-sostituisce la fiducia nella provenienza**: un hash fornisce garanzie solo se il valore di
-riferimento è stato ottenuto da una fonte attendibile e separata (il proprietario del
-pacchetto o un canale verificato). L'host e il wizard non sono firmati Authenticode da un
-certificato del progetto; la fiducia si basa sulla provenienza privata del pacchetto e sul
-confronto degli hash.
+As a manual alternative, the individual hashes can be checked with `Get-FileHash` and the contents of `SHA256SUMS.txt` (format `<sha256>  <relative path>`); on Linux/Git Bash run `sha256sum -c SHA256SUMS.txt` from the package root.
 
-**Non esiste aggiornamento automatico:** l'host, il wizard e il servizio non scaricano
-aggiornamenti e non contattano server remoti. Ogni nuova versione (correzioni, patch di
-sicurezza del runtime .NET, aggiornamento di LibreHardwareMonitorLib) deve essere fornita
-come nuovo pacchetto privato, verificata con il nuovo SHA-256 e installata con il wizard o
-i comandi manuali documentati.
+### 3.3 What the checksum means (and does not mean)
 
-## 4. Installazione e ripristino
+The checksum **detects corruption and modifications** with respect to the expected value, but **does not replace trust in provenance**: a hash provides guarantees only if the reference value was obtained from a trusted and separate source (the package owner or a verified channel). The host and wizard are not Authenticode-signed by a project certificate; trust relies on the private provenance of the package and on comparing hashes.
 
-Procedura completa, verifiche e troubleshooting: [`docs/install.md`](install.md).
+**There is no automatic update:** the host, wizard and service do not download updates and do not contact remote servers. Every new version (fixes, .NET runtime security patches, LibreHardwareMonitorLib update) must be provided as a new private package, verified with the new SHA-256 and installed with the wizard or the documented manual commands.
 
-- **Percorso consigliato (lato PC):** wizard
-  `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` con UAC (sezione 2 di
-  `docs/install.md`). Il wizard va avviato dalla cartella estratta del pacchetto: controlla
-  prerequisiti, versione/SHA-256 host, rete `Private`, porta, scelta PawnIO esplicita
-  (installazione separata con verifica hash/versione/firma oppure `cpu.temp` `n/d`), esegue
-  `host\install.ps1`, guida la CA pubblica sul Pi via OpenSSH e offre manutenzione,
-  disinstallazione e `-RemoveData`.
-- **Fallback manuale:** sezioni 3–6 di `docs/install.md` (`host\install.ps1 -PanelIp ...
-  -ListenAddress ... -PanelUser ... -GenerateToken`, comandi `scp`/`ssh` di
-  `tools\install-panel-ca.sh`, `-Verify`).
-- **Widget HomeCanvas:** sezione 7 di `docs/install.md` — Custom widget single-file
-  `exports\dms1e4_pc_stats_custom.dart` con repository privato; libreria di terze parti
-  `dms1e4/PFMonitor` solo dopo #29. Per regolare le dimensioni del tile, oltre al
-  ridimensionamento, è consigliato usare **Text size** dalla dashboard web (editor del
-  tile → pannello Widget → `Save to panel`).
-- **Ripristino/ripristino da stato pulito:**
-  1. estrarre il pacchetto in una cartella nuova e verificarlo (sezione 3);
-  2. se l'host è ancora installato e funzionante senza modifiche ai dati, una
-     reinstallazione/aggiornamento dal pacchetto senza `-GenerateToken` conserva CA,
-     certificati e token esistenti; verificare con `install.ps1 -Verify`;
-  3. se si riparte da zero o si è perso il PC: disinstallare l'eventuale host con
-     `uninstall.ps1` (per rimuovere anche i dati, **irreversibile**, `-RemoveData`),
-     eseguire il wizard (o i comandi manuali) dal pacchetto estratto, installare il nuovo
-     `ca.crt` pubblico sul Pi e aggiornare `Address`/`Token` nel widget;
-  4. se il PC è stato riavviato/formattato, verificare che la regola firewall e il servizio
-     siano presenti con `install.ps1 -Verify -PanelIp <IP_PI>` e `Get-Service
-     HomeCanvasPcStats`;
-  5. dettagli completi, inclusi rimozione del widget, della CA dal Pi e disinstallazione di
-     PawnIO separata, nella sezione 11 di `docs/install.md`.
+## 4. Installation and recovery
 
-## 5. Licenze, avvisi e PawnIO
+Full procedure, checks and troubleshooting: [`docs/install.md`](install.md).
 
-- [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md): componenti inclusi
-  (LibreHardwareMonitorLib `0.9.6` MPL-2.0 e dipendenze, runtime .NET MIT, HomeCanvas-Widgets
-  MIT) e testi in `licenses/`.
-- **PawnIO non è incluso nel pacchetto**: licenza e ridistribuzione dell'artefatto non sono
-  state verificate/approvate. Restano solo i riferimenti ufficiali
-  (<https://github.com/namazso/PawnIO> e
-  <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/wiki/PawnIO>) e i dati
-  verificati di PawnIO 2.2.0 (SHA-256
-  `1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032`, versione file
-  `2.2.0.0`, firma Authenticode `namazso.eu`). L'utente può scegliere nel wizard se
-  installare PawnIO separatamente con consenso e verifica oppure accettare `cpu.temp` `n/d`
-  / `cpu_temp_unavailable`.
+- **Recommended path (PC side):** wizard `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` with UAC (section 2 of `docs/install.md`). The wizard must be started from the extracted package folder: it checks prerequisites, host version/SHA-256, `Private` network, port, explicit PawnIO choice (separate installation with hash/version/signature verification or `cpu.temp` `n/d`), runs `host\install.ps1`, guides the public CA onto the Pi via OpenSSH and offers maintenance, uninstallation and `-RemoveData`.
+- **Manual fallback:** sections 3–6 of `docs/install.md` (`host\install.ps1 -PanelIp ... -ListenAddress ... -PanelUser ... -GenerateToken`, `scp`/`ssh` commands of `tools\install-panel-ca.sh`, `-Verify`).
+- **HomeCanvas widget:** section 7 of `docs/install.md` — single-file Custom widget `exports\dms1e4_pc_stats_custom.dart` with private repository; third-party library `dms1e4/PFMonitor` only after #29. To adjust the tile size, besides resizing, it is recommended to use **Text size** from the web dashboard (tile editor → Widget panel → `Save to panel`).
+- **Recovery/reset to a clean state:**
+  1. extract the package into a new folder and verify it (section 3);
+  2. if the host is still installed and working without data changes, a reinstall/update from the package without `-GenerateToken` preserves existing CA, certificates and token; verify with `install.ps1 -Verify`;
+  3. if starting from scratch or the PC was lost: uninstall any existing host with `uninstall.ps1` (to also remove data, **irreversible**, `-RemoveData`), run the wizard (or the manual commands) from the extracted package, install the new public `ca.crt` on the Pi and update `Address`/`Token` in the widget;
+  4. if the PC has been rebooted/formatted, verify that the firewall rule and service are present with `install.ps1 -Verify -PanelIp <IP_PI>` and `Get-Service HomeCanvasPcStats`;
+  5. full details, including removing the widget, the CA from the Pi and uninstalling PawnIO separately, in section 11 of `docs/install.md`.
+
+## 5. Licenses, notices and PawnIO
+
+- [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md): included components (LibreHardwareMonitorLib `0.9.6` MPL-2.0 and dependencies, .NET runtime MIT, HomeCanvas-Widgets MIT) and texts in `licenses/`.
+- **PawnIO is not included in the package:** the license and redistribution of the artifact have not been verified/approved. Only the official references (<https://github.com/namazso/PawnIO> and <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/wiki/PawnIO>) and the verified data of PawnIO 2.2.0 (SHA-256 `1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032`, file version `2.2.0.0`, Authenticode signature `namazso.eu`) remain. In the wizard the user can choose whether to install PawnIO separately with consent and verification or accept `cpu.temp` `n/d` / `cpu_temp_unavailable`.
