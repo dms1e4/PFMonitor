@@ -14,7 +14,9 @@ Thumbs.db
 # .NET
 host/**/bin/
 host/**/obj/
+# Host build and private package outputs (binaries are not committed)
 host/artifacts/
+/dist/
 *.user
 
 # Dart / Flutter local state (should not appear inside an add-on folder)

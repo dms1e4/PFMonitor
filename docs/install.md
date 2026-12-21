@@ -2,8 +2,8 @@
 
 Questa guida accompagna passo passo dall'installazione all'uso del widget **PC stats** (`dms1e4_pc_stats`) di PFMonitor: il widget mostra su un pannello HomeCanvas (Raspberry Pi) utilizzo e temperatura di CPU e GPU di un PC Windows della stessa rete locale.
 
-- **Versione di riferimento:** HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14), host `0.1.0`, schema JSON `1`.
-- **Stato:** guida della Fase 5 aggiornata con il wizard Windows guidato (#39) e verificata contro l'`app-ref` fissato e i comandi documentati nel repository. Per l'utente finale il percorso principale del lato PC è il wizard `PFMonitor.Setup.exe` (sezione 2); i comandi manuali delle sezioni 3–6 restano il riferimento sottostante, l'automazione e il fallback per troubleshooting. Il percorso wizard è stato verificato il 20/12/2026 sul PC target e sul Pi reali (evidenze in [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md)); la validazione end-to-end completa, incluso il test visivo senza PawnIO dopo un riavvio del PC, resta in #26. La versione inglese è prevista in #28.
+- **Versione di riferimento:** HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14), host `0.1.0`, wizard `PFMonitor.Setup.exe` `0.1.0` (versione file `0.1.0.0`), widget `dms1e4_pc_stats` `0.4.0`, schema JSON `1`, pacchetto privato `PFMonitor-0.1.0-private.zip`.
+- **Stato:** guida utente multi-dispositivo finalizzata nella Fase 6 (#27) e aggiornata con il wizard Windows guidato (#39), il pacchetto privato (`docs/package.md`) e i risultati della validazione end-to-end (#26). Per l'utente finale il percorso principale del lato PC è il wizard `PFMonitor.Setup.exe` (sezione 2); i comandi manuali delle sezioni 3–6 restano il riferimento sottostante, l'automazione e il fallback per troubleshooting. Il percorso wizard e la guida sono stati verificati sul PC target e sul Pi reali il 20–21/12/2026 (evidenze in [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md) e [`docs/fase-5-e2e-report.md`](fase-5-e2e-report.md); pacchetto privato in [`docs/package.md`](package.md) e [`docs/fase-6-package-report.md`](fase-6-package-report.md)). La versione inglese è prevista in #28.
 - **Ambito:** rete locale privata. Il servizio non usa cloud, non ha storico e non espone comandi di controllo; offre solo `GET /v1/health` e `GET /v1/stats` in HTTPS.
 
 > **Nota sui segreti:** token, chiavi private, certificati privati e password SSH non vanno mai scritti in screenshot, log, chat, issue o repository. Nei comandi qui sotto i segnaposto `<...>` vanno sostituiti con i propri valori; `<TOKEN_GENERATO>` non è un token reale.
@@ -51,10 +51,10 @@ I comandi manuali delle sezioni 3–6 restano il riferimento sottostante, l'auto
 
 ### 2.1 Avviare il wizard e verificare i prerequisiti
 
-1. Copiare il pacchetto privato in `C:\PFMonitor` (sezioni 3.2–3.3). Avviare con doppio clic `C:\PFMonitor\host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` (oppure `PFMonitor.Setup.exe --root C:\PFMonitor`): Windows chiede l'elevazione UAC; il wizard verifica di avere i privilegi di amministratore.
+1. Ottenere il pacchetto privato `PFMonitor-0.1.0-private.zip` solo dal proprietario/checkout privato, verificarne lo SHA-256 e la cartella estratta (sezione 3.3) e copiarlo/estrarlo in una cartella come `C:\PFMonitor\PFMonitor-0.1.0` (i percorsi di questa guida usano `C:\PFMonitor` come radice del pacchetto estratto: adattarli se si sceglie un'altra cartella). Avviare con doppio clic `C:\PFMonitor\host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` (oppure `PFMonitor.Setup.exe --root C:\PFMonitor`): Windows chiede l'elevazione UAC; il wizard verifica di avere i privilegi di amministratore.
 2. Nella pagina **Benvenuto e prerequisiti** il wizard controlla:
    - presenza di `host\install.ps1`, `host\uninstall.ps1`, `host\InstallerCommon.ps1`, `host\InstallerCertificates.ps1`, `host\InstallerPawnio.ps1`, `host\InstallerVerify.ps1`, `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe` e `tools\install-panel-ca.sh`;
-   - versione (`HomeCanvasPcStats --version`) e SHA-256 dell'eseguibile host, da confrontare con il valore pubblicato per il pacchetto/CI (l'host non è firmato Authenticode; la fiducia resta nella provenienza privata);
+   - versione (`HomeCanvasPcStats --version`, attesa `HomeCanvasPcStats 0.1.0`) e SHA-256 dell'eseguibile host, da confrontare con `SHA256SUMS.txt`/`verify-package.ps1` del pacchetto (l'host non è firmato Authenticode dal progetto; la fiducia resta nella provenienza privata e nel checksum verificato);
    - presenza di OpenSSH Client (`ssh.exe`/`scp.exe`) per l'installazione guidata della CA sul Pi;
    - presenza del device PawnIO `ROOT\PAWNIO\0000` (solo informativa: non installa nulla);
    - stato di `install.json` e del servizio se l'host è già configurato.
@@ -196,37 +196,48 @@ Il widget sul pannello mostra un errore di timeout/host irraggiungibile se il se
 - **PC Windows:** PowerShell 5.1 o superiore; privilegi di amministratore per il wizard, `install.ps1`, `-Verify` e `uninstall.ps1`. Per compilare l'host o il wizard dai sorgenti serve **.NET SDK 10** (`dotnet --version` deve riportare `10.x`); se il pacchetto contiene già `HomeCanvasPcStats.exe` e `PFMonitor.Setup.exe` non serve.
 - **Raspberry Pi:** HomeCanvas 2.1.1+14 funzionante; utente SSH con `sudo`; `openssl` e `curl` presenti (lo script CA verifica `openssl` e termina con un messaggio chiaro se manca).
 - **Browser:** PC o telefono sulla stessa rete privata, in grado di aprire `http://<IP_PI>:8090` e di selezionare il file `dms1e4_pc_stats_custom.dart`.
-- **File del pacchetto/repository privato:** copiare il contenuto in `C:\PFMonitor` (stessa struttura del repository). Devono esistere almeno:
+- **File del pacchetto/repository privato:** il pacchetto privato `PFMonitor-0.1.0-private.zip` va verificato (sezione 3.3) ed estratto in `C:\PFMonitor` (stessa struttura del repository: radice `PFMonitor-0.1.0\`). Devono esistere almeno:
+  - `VERSION`, `SHA256SUMS.txt`, `THIRD-PARTY-NOTICES.md` e `licenses\`;
   - `host\install.ps1`, `host\build.ps1`, `host\build-wizard.ps1`, `host\uninstall.ps1` e gli altri file di `host\`;
-  - `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe` e `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` (se il pacchetto include gli eseguibili pubblicati);
-  - `tools\install-panel-ca.sh`;
+  - `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe` e `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe`;
+  - `host\artifacts\packages\HomeCanvasPcStats-0.1.0-win-x64.zip` (ZIP self-contained dell'host, contiene `HomeCanvasPcStats.exe`);
+  - `tools\install-panel-ca.sh` e `tools\verify-package.ps1`;
   - `exports\dms1e4_pc_stats_custom.dart`.
+  Il pacchetto **non contiene** PawnIO (`PawnIO_setup.exe` o altri binari PawnIO), token, chiavi private o certificati: se questi file sono presenti il pacchetto è alterato o sbagliato e va rifiutato.
 
-### 3.3 Verificare provenienza e checksum del pacchetto
+### 3.3 Verificare provenienza, versione e checksum del pacchetto
 
-Il repository `dms1e4/PFMonitor` è **privato** in Fase 5: non esistono release pubbliche né aggiornamenti automatici. Usare solo il pacchetto/checkout fornito privatamente dal proprietario. Il checksum rileva corruzioni ma **non sostituisce** la fiducia nella provenienza.
+Il repository `dms1e4/PFMonitor` è **privato** in Fase 6: non esistono release pubbliche né aggiornamenti automatici. Usare solo il pacchetto privato `PFMonitor-0.1.0-private.zip` fornito dal proprietario o dal checkout privato autorizzato. **Non esiste aggiornamento automatico:** host, wizard e servizio non scaricano aggiornamenti; ogni nuova versione (incluse correzioni e patch di sicurezza del runtime .NET) va fornita come nuovo pacchetto, verificata con il nuovo SHA-256 e installata con il wizard o i comandi manuali. Il **checksum rileva corruzioni o modifiche** rispetto al valore atteso, ma **non sostituisce la fiducia nella provenienza**: l'hash vale solo se il valore di riferimento arriva da una fonte attendibile e separata (il proprietario del pacchetto); host e wizard non sono firmati Authenticode dal progetto. Dettagli e procedura completa in [`docs/package.md`](package.md).
 
-1. Se il pacchetto è un archivio con un valore SHA-256 pubblicato (o un file di checksum fornito insieme), calcolare l'impronta e confrontarla esattamente (64 caratteri esadecimali; maiuscole/minuscole indifferenti):
+1. Se il pacchetto è accompagnato dal file `.sha256` (o da un valore SHA-256 fornito separatamente), calcolare l'impronta dell'archivio e confrontarla esattamente (64 caratteri esadecimali; maiuscole/minuscole indifferenti):
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\PFMonitor.zip
+   Get-FileHash -Algorithm SHA256 .\PFMonitor-0.1.0-private.zip
+   Get-Content .\PFMonitor-0.1.0-private.zip.sha256
    ```
 
-   In caso di differenza non procedere: riscaricare il pacchetto dalla fonte privata.
-2. Dopo aver estratto/copiato il contenuto in `C:\PFMonitor`, verificare l'eventuale eseguibile già pubblicato nel pacchetto:
+   In alternativa con `sha256sum` (Git Bash/Linux): `sha256sum -c PFMonitor-0.1.0-private.zip.sha256`. In caso di differenza **non estrarre e non installare**: richiedere di nuovo il pacchetto dalla fonte privata.
+
+2. Estrarre l'archivio in una cartella nuova e pulita (ad esempio `C:\PFMonitor\PFMonitor-0.1.0`), quindi verificare l'intero contenuto con lo script del pacchetto (non richiede privilegi di amministratore e non modifica nulla):
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe
+   cd C:\PFMonitor\PFMonitor-0.1.0
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-package.ps1
+   ```
+
+   Lo script controlla `VERSION` (`0.1.0`), tutte le impronte in `SHA256SUMS.txt` (inclusi assenza di file mancanti o aggiunti), la presenza di host, wizard, ZIP host, script, widget, guide e licenze, l'assenza di PawnIO/segreti/file vietati, il fine riga LF di `tools\install-panel-ca.sh`, `HomeCanvasPcStats.exe --version` (`HomeCanvasPcStats 0.1.0`), la versione file del wizard (`0.1.0.0`) e la coincidenza tra `HomeCanvasPcStats.exe` e l'eseguibile nello ZIP self-contained. Stampa versione e SHA-256 di host, wizard e ZIP host e termina con `OK: pacchetto PFMonitor 0.1.0 verificato.`. In alternativa `python3 tools\build_package.py --verify .` verifica la cartella o l'archivio con gli stessi criteri. In caso di errore non procedere.
+
+3. Per controllare a mano versione e hash degli eseguibili (confrontandoli con l'output di `verify-package.ps1` e con `SHA256SUMS.txt`):
+
+   ```powershell
    .\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe --version
+   [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path .\host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe)).FileVersion
+   Get-FileHash -Algorithm SHA256 .\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe
+   Get-FileHash -Algorithm SHA256 .\host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe
+   Get-FileHash -Algorithm SHA256 .\host\artifacts\packages\HomeCanvasPcStats-0.1.0-win-x64.zip
    ```
 
-   L'hash deve corrispondere al valore pubblicato per quel pacchetto/CI. L'output di `--version` atteso è:
-
-   ```text
-   HomeCanvasPcStats 0.1.0
-   ```
-
-   L'eseguibile dell'host non è firmato con Authenticode: la verifica possibile è il confronto SHA-256 con il valore fornito dal pacchetto/CI e la provenienza privata.
+   L'output di `--version` atteso è `HomeCanvasPcStats 0.1.0`; la versione file del wizard è `0.1.0.0`; gli hash devono corrispondere a `SHA256SUMS.txt` e all'output di `verify-package.ps1`. Lo ZIP self-contained dell'host contiene un solo file `HomeCanvasPcStats.exe` con lo stesso hash dell'eseguibile in `host\artifacts\publish\win-x64\`.
 
 ### 3.4 PawnIO: installazione separata, consenso e temperatura CPU
 
@@ -298,6 +309,14 @@ Versione file wizard: 0.1.0.0; SHA-256: <impronta>
 ```
 
 Il wizard non incorpora PawnIO né segreti; per l'uso del pacchetto verificare anche l'hash di `PFMonitor.Setup.exe` fornito dal pacchetto/CI. Se il pacchetto contiene già `PFMonitor.Setup.exe`, non serve compilarlo.
+
+Per preparare il pacchetto privato completo (sorgenti, host, wizard, ZIP self-contained dell'host, `VERSION`, `SHA256SUMS.txt`, avvisi/licenze e documentazione) dopo aver pubblicato host e wizard:
+
+```powershell
+python3 tools\build_package.py --out dist
+```
+
+Il comando crea `dist\PFMonitor-0.1.0-private.zip` e `dist\PFMonitor-0.1.0-private.zip.sha256`, verifica automaticamente il pacchetto estratto e stampa versione e SHA-256 di host, wizard, ZIP host e archivio. `dist\` e `host\artifacts\` non vanno committati. Maggiori dettagli in [`docs/package.md`](package.md).
 
 ## 5. Installare l'host sul PC Windows
 
@@ -462,22 +481,22 @@ Se l'interruttore è spento, la pagina **Custom widgets** mostra il messaggio ro
 
 Per il resto della procedura non serve digitare nulla sul pannello: si usa il browser.
 
-### 7.3 Scegliere il percorso: Custom widget (Fase 5) oppure libreria di terze parti (#29)
+### 7.3 Scegliere il percorso: Custom widget (repository privato) oppure libreria di terze parti (#29)
 
-| | **Custom widget single-file** (usare in Fase 5) | **Libreria di terze parti** (solo dopo #29) |
+| | **Custom widget single-file** (usare con repository privato) | **Libreria di terze parti** (solo dopo #29) |
 |---|---|---|
 | File/sorgente | `C:\PFMonitor\exports\dms1e4_pc_stats_custom.dart` | repository pubblico `dms1e4/PFMonitor`, indice sul branch `catalogue` |
 | Dove si carica | editor → **Custom widgets** → **Upload a widget** | editor → **Add-ons** → **Third-party libraries** → `dms1e4/PFMonitor` |
 | Disponibile ora? | **Sì**, con repository privato | **No**: HomeCanvas legge `raw.githubusercontent.com` senza autenticazione, quindi con repository privato la libreria non è leggibile |
 | Etichetta di sicurezza | codice Dart caricato manualmente; richiede l'interruttore sul pannello | HomeCanvas la segna **Untested** (non verificata) e mostra l'avviso di rischio |
-| Quando si prova | Fase 5 (#25/#26) | #29, solo dopo approvazione esplicita e pubblicazione |
+| Quando si prova | Fase 5–6 (#25/#26/#27) | #29, solo dopo approvazione esplicita e pubblicazione |
 
 Entrambi i percorsi portano allo stesso tile **PC stats** (tipo `dms1e4_pc_stats`, categoria **Home lab**). Non tenere installati entrambi insieme: se il Custom widget è già installato, rimuoverlo dalla pagina Custom widgets prima di scaricare l'add-on dalla libreria (altrimenti HomeCanvas lo lascia fuori perché il tipo di widget esiste già). Finché il repository resta privato, nella pagina Add-ons la voce `dms1e4/PFMonitor` in Third-party libraries non è un guasto: usare il Custom widget e rimandare la prova della libreria a #29.
 
 ### 7.4 Caricare il Custom widget single-file e attendere la compilazione
 
 1. Nell'editor fare clic su **Custom widgets** (barra in alto sotto “Also here”) oppure aprire direttamente `http://<IP_PI>:8090/widgets`. La pagina mostra **Custom widgets**, la sezione **Installed** e il pulsante **＋ Upload a widget**.
-2. Fare clic su **＋ Upload a widget** e selezionare il file `exports\dms1e4_pc_stats_custom.dart` (sul PC: `C:\PFMonitor\exports\dms1e4_pc_stats_custom.dart`; se si usa il telefono, copiare prima il file sul telefono). Il file deve mantenere il nome in minuscolo con lettere, cifre e underscore (`dms1e4_pc_stats_custom.dart`), un solo `.dart`, dimensione sotto 256 KB (circa 60 KB). Non modificarlo.
+2. Fare clic su **＋ Upload a widget** e selezionare il file `exports\dms1e4_pc_stats_custom.dart` (sul PC: `C:\PFMonitor\exports\dms1e4_pc_stats_custom.dart`; se si usa il telefono, copiare prima il file sul telefono). Il file deve mantenere il nome in minuscolo con lettere, cifre e underscore (`dms1e4_pc_stats_custom.dart`), un solo `.dart`, dimensione sotto 256 KB (circa 85 KB). Non modificarlo.
 3. La pagina mostra l'avanzamento:
    - `Checking dms1e4_pc_stats_custom.dart…`
    - `Building dms1e4_pc_stats_custom.dart into the panel — this takes a few minutes…`
@@ -558,6 +577,7 @@ Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 ## 8. Checklist di successo
 
 - [ ] Rete privata, profilo Windows `Private`, prenotazioni DHCP per PC e Pi; nessun port forwarding.
+- [ ] **Pacchetto privato (#27):** archivio `PFMonitor-0.1.0-private.zip` ricevuto dalla fonte privata; SHA-256 dell'archivio confrontato con il file `.sha256`/valore fornito; `tools\verify-package.ps1` termina con `OK: pacchetto PFMonitor 0.1.0 verificato.`; versione host `0.1.0`, versione file wizard `0.1.0.0`, assenza di PawnIO/segreti nel pacchetto.
 - [ ] **Percorso wizard (#39):** `PFMonitor.Setup.exe` avviato con UAC, prerequisiti `[OK]` (host/versione/SHA-256, script, OpenSSH), configurazione valida (IP Pi, IP PC, porta, utente SSH), scelta PawnIO esplicita — installer verificato (hash/versione/firma) e installato con conferma oppure **Continua senza PawnIO** —, installazione/verifica host `OK`, token copiato una sola volta dal campo mascherato e mai scritto in log/file/riepiloghi, CA pubblica installata sul Pi con esito `OK:` e riavvio HomeCanvas (o comandi copiabili), verifica finale `OK`, Address/Token incollati nel tile e **Save to panel**.
 - [ ] **Percorso manuale (fallback):** pacchetto/checksum verificato; `HomeCanvasPcStats.exe --version` stampa `HomeCanvasPcStats 0.1.0` (o versione del pacchetto).
 - [ ] `install.ps1` termina con `Installazione completata.` e `Verifica post-installazione completata: OK.`; token salvato una sola volta e in luogo sicuro.
@@ -573,7 +593,8 @@ Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 
 ### 9.1 Aggiornare l'host o il widget
 
-- **Host:** sostituire il pacchetto/eseguibile con la nuova versione e verificare il nuovo SHA-256 (anche del wizard `PFMonitor.Setup.exe`); eseguire `host\build.ps1` e/o `host\build-wizard.ps1` se si compila dai sorgenti; rieseguire `install.ps1` come amministratore **senza** `-GenerateToken` (sezione 5.2) oppure il wizard (pagina **Installa o aggiorna host**, senza spuntare **Genera un nuovo token** se il token esiste già). CA, certificato server e token esistenti vengono conservati se validi. Non esiste aggiornamento automatico.
+- **Nessun aggiornamento automatico:** host, wizard e servizio non controllano né scaricano aggiornamenti. Ogni nuova versione (correzioni, patch di sicurezza del runtime .NET self-contained, aggiornamento di LibreHardwareMonitorLib) arriva come nuovo pacchetto privato con nuovo `VERSION` e nuovi `SHA256SUMS.txt`/`.sha256`.
+- **Host:** verificare il nuovo pacchetto con lo SHA-256 e `tools\verify-package.ps1` (sezione 3.3) e sostituire la cartella del pacchetto con quella nuova (ad esempio in una cartella nuova `C:\PFMonitor\PFMonitor-<nuova versione>`); eseguire `host\build.ps1` e/o `host\build-wizard.ps1` solo se si compila dai sorgenti; rieseguire `install.ps1` come amministratore **senza** `-GenerateToken` (sezione 5.2) oppure il wizard dalla nuova cartella (pagina **Installa o aggiorna host**, senza spuntare **Genera un nuovo token** se il token esiste già). CA, certificato server e token esistenti vengono conservati se validi. La distribuzione self-contained non riceve automaticamente le patch del runtime .NET.
 - **Widget:** caricare il nuovo `exports\dms1e4_pc_stats_custom.dart` dalla pagina **Custom widgets** con lo stesso nome (sostituisce la versione installata e ricompila il pannello), oppure aggiornare l'add-on dalla libreria dopo #29. L'host e il widget devono restare compatibili con lo schema `1`.
 
 ### 9.2 Cambio di IP del PC o del Pi
@@ -648,10 +669,12 @@ Quando il repository sarà pubblico e l'indice `catalogue` sarà raggiungibile:
 | `tools/install-panel-ca.sh` rifiuta il file (`contiene una chiave privata`, `non e' una CA`, `scaduta`) | È stato copiato `ca.key`/`server.key` o un certificato non CA; CA scaduta. | Copiare solo `C:\ProgramData\HomeCanvasPcStats\ca.crt` (sezione 6). Se la CA è scaduta, eseguire `-RotateCa` sul PC e ricopiare il nuovo `ca.crt`. Non tentare di forzare il trust store a mano. |
 | Upload Custom widget: messaggio rosso `Widgets written in Dart are switched off...` o add-on non installato | Interruttore Dart spento sul pannello. | Attivarlo fisicamente sul pannello (sezione 7.1) e ricaricare/riprovare. L'editor non può attivarlo. |
 | Upload fallisce con errore di analisi/compilazione o file rifiutato | File modificato/troncato, nome non valido o build già in corso (`A build is already running.`). | Usare il file integro del pacchetto, nome `dms1e4_pc_stats_custom.dart`, dimensione < 256 KB; attendere la fine della build in corso e ricaricare. Il pannello conserva la build precedente in caso di errore. |
-| Add-ons → Third-party libraries: `dms1e4/PFMonitor` mostra `could not be read` | Repository ancora privato in Fase 5: HomeCanvas legge `raw.githubusercontent.com` senza autenticazione. | Comportamento atteso: usare il Custom widget (sezione 7.4). La prova dalla libreria è in #29 dopo pubblicazione e approvazione esplicita. |
-| Add-on dalla libreria scaricato ma non presente nell'app | `Widgets written in Dart` spento, oppure tipo `dms1e4_pc_stats` già fornito dal Custom widget installato. | Attivare l'interruttore sul pannello (6.1) oppure rimuovere il Custom widget da **Custom widgets** e riscaricare/recompilare. |
+| Add-ons → Third-party libraries: `dms1e4/PFMonitor` mostra `could not be read` | Repository ancora privato in Fase 6: HomeCanvas legge `raw.githubusercontent.com` senza autenticazione. | Comportamento atteso: usare il Custom widget (sezione 7.4). La prova dalla libreria è in #29 dopo pubblicazione e approvazione esplicita. |
+| Add-on dalla libreria scaricato ma non presente nell'app | `Widgets written in Dart` spento, oppure tipo `dms1e4_pc_stats` già fornito dal Custom widget installato. | Attivare l'interruttore sul pannello (sezione 7.1) oppure rimuovere il Custom widget da **Custom widgets** e riscaricare/recompilare. |
 | Certificato o CA in scadenza | Avviso di scadenza nelle esecuzioni/verifica (server < 30 giorni, CA < 90 giorni). | Eseguire `-RenewCertificate` per il solo server (nessuna azione sul Pi) o `-RotateCa` per CA+server (poi ricopiare `ca.crt` sul Pi con la sezione 6). Verificare con `-Verify`. |
-| Il token è visibile nell'editor? | HomeCanvas maschera il campo come password ma salva il valore in chiaro nella propria configurazione; non è una cifratura. | Non fare screenshot delle impostazioni del tile con il token; non condividere il file di configurazione di HomeCanvas; in caso di dubbio eseguire `--rotate-token` e aggiornare il tile (8.3). |
+| Il token è visibile nell'editor? | HomeCanvas maschera il campo come password ma salva il valore in chiaro nella propria configurazione; non è una cifratura. | Non fare screenshot delle impostazioni del tile con il token; non condividere il file di configurazione di HomeCanvas; in caso di dubbio eseguire `--rotate-token` e aggiornare il tile (sezione 9.3). |
+| `verify-package.ps1` segnala SHA-256 non corrispondente o file aggiunto/mancante | Archivio corrotto o modificato, estrazione incompleta, oppure file estranei copiati nella cartella del pacchetto. | Non installare: estrarre di nuovo l'archivio verificato in una cartella pulita e rieseguire `tools\verify-package.ps1`; se l'archivio non corrisponde al valore fornito dal proprietario, richiederlo di nuovo (sezione 3.3). |
+| Il wizard non trova il pacchetto o dice file obbligatori mancanti | Estratto solo l'eseguibile o una cartella incompleta; il wizard va avviato dal pacchetto completo (o con `--root`). | Estrarre l'intero `PFMonitor-0.1.0-private.zip`, verificarlo con `tools\verify-package.ps1` e avviare `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` dalla cartella estratta. |
 
 ## 11. Disinstallazione e ripristino
 
@@ -697,6 +720,16 @@ ssh <UTENTE_PI>@<IP_PI> 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user res
 - Se si reinstalla dopo `-RemoveData`, viene generata una nuova CA/certificato e, con `-GenerateToken`, un nuovo token: occorre rieseguire `tools/install-panel-ca.sh` sul Pi con il nuovo `ca.crt` e aggiornare **Address**/**Token** nel tile del widget.
 - L'installazione è idempotente: due esecuzioni consecutive di `install.ps1` senza `-GenerateToken` conservano byte per byte i file validi (incluso `install.json`) e l'ACL PawnIO viene riapplicata solo se non conforme.
 
+### 11.5 Ripristino da un pacchetto pulito
+
+Se il PC è stato formattato, l'host è stato rimosso accidentalmente o si vuole ripartire da uno stato pulito:
+
+1. Ottenere `PFMonitor-0.1.0-private.zip` dalla fonte privata, verificare il checksum dell'archivio e `tools\verify-package.ps1` dopo l'estrazione in una cartella nuova (sezione 3.3).
+2. Se l'host è ancora installato su questo PC, disinstallarlo con il wizard (**Manutenzione → Disinstalla host**) oppure con `host\uninstall.ps1` (con `-RemoveData` solo se si vuole eliminare anche CA, chiavi, configurazione e hash del token; l'operazione è irreversibile, sezione 11.2).
+3. Eseguire il wizard dalla cartella del pacchetto nuovo (sezione 2) oppure `host\install.ps1` come amministratore (sezione 5.1). Se si parte da zero o dopo `-RemoveData`, viene generata una nuova CA e, con `-GenerateToken`, un nuovo token: installare il nuovo `ca.crt` pubblico sul Pi (sezione 6) e aggiornare **Address** e **Token** del tile (sezione 7.6).
+4. Se si reinstalla senza `-RemoveData` e i dati esistenti sono validi, CA/certificati/token vengono conservati; il riepilogo indica il percorso del `ca.crt` corrente. Se il Pi non ha più la CA pubblica (ad esempio dopo una reinstallazione del sistema del Pi), ricopiare `ca.crt` con la sezione 6; il token esistente non viene ristampato (se perso usare `--rotate-token`, sezione 9.3).
+5. Verificare con `host\install.ps1 -Verify -PanelIp <IP_PI>` (sezione 6), con `curl` dal Pi, con il wizard (**Manutenzione → Verifica**) e dal pannello. Riferimenti: [`docs/package.md`](package.md) e [`docs/fase-5-e2e-report.md`](fase-5-e2e-report.md).
+
 ## 12. Sicurezza e limiti
 
 - **Token:** è una difesa aggiuntiva opzionale. HomeCanvas lo maschera nell'editor ma lo **salva in chiaro** nella propria configurazione sul Pi; non va mai inserito in URL, log, screenshot, issue, chat o repository. Sul PC è conservato solo come hash salato (`token.json`, ACL ristretta); l'installer e `--rotate-token` non lo scrivono in file di riepilogo o log. Dopo una rotazione il token precedente è rifiutato subito, senza riavvio.
@@ -707,11 +740,15 @@ ssh <UTENTE_PI>@<IP_PI> 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user res
 - **Editor HomeCanvas:** la porta `8090` è pensata per la rete locale, non va esposta su Internet. L'accesso richiede un codice mostrato sul pannello; il browser resta connesso un anno. Fare **Sign out everywhere** se si usa un dispositivo condiviso.
 - **Wizard Windows (#39):** `PFMonitor.Setup.exe` richiede elevazione UAC ma riusa `host\install.ps1`, `Installer*.ps1`, `InstallerVerify.ps1`, `host\uninstall.ps1` e `tools\install-panel-ca.sh` senza duplicare né allentare le regole di sicurezza. Non scarica nulla e non include PawnIO: l'eventuale `PawnIO_setup.exe` è scelto dall'utente, verificato (hash SHA-256, versione file, firma Authenticode `namazso.eu`) e confermato esplicitamente prima dell'esecuzione; il wizard non modifica HVCI né la blocklist dei driver. Il token resta solo in memoria, mostrato mascherato con pulsante di copia, mai scritto in log/file/riepiloghi; le password SSH/sudo vengono digitate nella finestra OpenSSH e non salvate; lo script temporaneo di aiuto contiene solo percorsi/IP/utente pubblici e viene eliminato; verso il Pi vengono trasferiti solo `ca.crt` pubblico e `tools/install-panel-ca.sh` (mai `ca.key`/`server.key`/`server.crt`). Il download guidato di PawnIO dal repository ufficiale è tracciato come follow-up #43 (solo dopo consenso esplicito e con verifica obbligatoria hash/versione/firma). Il restyling grafico e UX del wizard è tracciato come follow-up #45.
 - **Servizio in background:** il servizio non mostra icona nell'area di notifica; lo stato si verifica da Servizi Windows, `Get-Service HomeCanvasPcStats` o wizard (sezione 2.9). Un indicatore tray è tracciato come follow-up #44.
-- **Repository:** `dms1e4/PFMonitor` resta privato durante l'implementazione; nessuna release pubblica, cambio di visibilità o PR al catalogo HomeCanvas senza approvazione esplicita dell'utente (#29).
+- **Repository e pacchetto:** `dms1e4/PFMonitor` resta privato durante l'implementazione; nessuna release pubblica, cambio di visibilità o PR al catalogo HomeCanvas senza approvazione esplicita dell'utente (#29). Il pacchetto privato `PFMonitor-0.1.0-private.zip` contiene sorgenti, host, wizard, ZIP self-contained dell'host, `VERSION`, `SHA256SUMS.txt`, avvisi/licenze e documentazione, ma **non contiene PawnIO** né segreti (`ca.key`, `server.key`, `server.crt`, `ca.crt`, token, configurazioni). La verifica del checksum è descritta in [`docs/package.md`](package.md): rileva corruzioni/modifiche rispetto al valore di riferimento ma non sostituisce la fiducia nella provenienza. Non esiste aggiornamento automatico.
 
 ## 13. Riferimenti
 
 - [`README.md`](../README.md) — stato del progetto, comandi di sviluppo e verifica locali.
+- [`docs/package.md`](package.md) — pacchetto privato `PFMonitor-0.1.0-private.zip`: contenuto, creazione, verifica, installazione e ripristino.
+- [`docs/fase-6-package-report.md`](fase-6-package-report.md) — evidenze della preparazione e verifica del pacchetto privato (#27).
+- [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) — avvisi/licenze di terze parti e riferimenti PawnIO (non incluso nel pacchetto).
+- [`docs/fase-5-e2e-report.md`](fase-5-e2e-report.md) — validazione end-to-end su PC e Pi reali (#26).
 - [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md) — implementazione, test automatici e verifica manuale del wizard Windows guidato (#39).
 - [`docs/api.md`](api.md) — contratto API schema 1, errori e fake host HTTPS.
 - [`PIANO_PC_STATS.md`](../PIANO_PC_STATS.md) — decisioni di progetto, fasi e criteri di accettazione.

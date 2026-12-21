@@ -48,6 +48,8 @@ jobs:
         run: |
           python3 tools/export_custom_widget.py --check
           python3 tools/test_export_custom_widget.py
+      - name: The private package rules and verification hold
+        run: python3 tools/test_build_package.py
       - name: Read every add-on
         run: python3 tools/catalogue.py check
 
@@ -149,6 +151,60 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File host/build.ps1
       - name: Publish self-contained single-file wizard
         run: powershell -NoProfile -ExecutionPolicy Bypass -File host/build-wizard.ps1
+      - name: Build and verify the private package from a clean extraction
+        shell: pwsh
+        run: |
+          python tools/build_package.py --out "$env:RUNNER_TEMP\dist"
+          $zip = Join-Path $env:RUNNER_TEMP "dist\PFMonitor-0.1.0-private.zip"
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          $sidecar = (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim()
+          if ($sidecar -ne "$sha  PFMonitor-0.1.0-private.zip") {
+            throw "SHA-256 dell'archivio non corrispondente al file .sha256"
+          }
+          $clean = Join-Path $env:RUNNER_TEMP "package-clean"
+          if (Test-Path -LiteralPath $clean) { Remove-Item -LiteralPath $clean -Recurse -Force }
+          Expand-Archive -LiteralPath $zip -DestinationPath $clean
+          $root = Join-Path $clean "PFMonitor-0.1.0"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\verify-package.ps1" -PackageRoot $root
+          if ($LASTEXITCODE -ne 0) { throw "verify-package.ps1 non riuscito (exit $LASTEXITCODE)" }
+          python tools/build_package.py --verify $zip
+          if ($LASTEXITCODE -ne 0) { throw "build_package.py --verify non riuscito (exit $LASTEXITCODE)" }
+          $env:PFMONITOR_PACKAGE_TEST_ROOT = $root
+          dotnet test host/PFMonitor.Setup.Tests/PFMonitor.Setup.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw "test wizard su pacchetto estratto non riuscito (exit $LASTEXITCODE)" }
+      - name: Install, verify and uninstall the host from the clean package
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "package-clean\PFMonitor-0.1.0"
+          $addr = Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
+            $_.AddressState -eq 'Preferred' -and
+            $_.InterfaceAlias -notmatch 'Loopback' -and
+            $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'
+          } | Select-Object -First 1
+          if (-not $addr) { throw "Nessun IP IPv4 privato attivo sul runner" }
+          $profile = Get-NetConnectionProfile -InterfaceIndex $addr.InterfaceIndex
+          if ($profile.NetworkCategory -ne 'Private') {
+            Set-NetConnectionProfile -InterfaceIndex $addr.InterfaceIndex -NetworkCategory Private
+          }
+          $listen = $addr.IPAddress
+          $panel = '10.255.255.254'
+          if ($panel -eq $listen) { $panel = '10.255.255.253' }
+          $port = 18765
+          $install = Join-Path $root "host\install.ps1"
+          $uninstall = Join-Path $root "host\uninstall.ps1"
+          & powershell -NoProfile -ExecutionPolicy Bypass -File $install -PanelIp $panel -ListenAddress $listen -Port $port -PanelUser pi
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 dal pacchetto fallito (exit $LASTEXITCODE)" }
+          $packageHost = Join-Path $root "host\artifacts\publish\win-x64\HomeCanvasPcStats.exe"
+          $installedHost = 'C:\Program Files\HomeCanvasPcStats\HomeCanvasPcStats.exe'
+          $packageHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $packageHost).Hash.ToLowerInvariant()
+          $installedHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installedHost).Hash.ToLowerInvariant()
+          if ($installedHash -ne $packageHash) { throw "L'eseguibile installato non coincide con quello del pacchetto" }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File $install -Verify -PanelIp $panel -ListenAddress $listen -Port $port
+          if ($LASTEXITCODE -ne 0) { throw "-Verify dal pacchetto fallito (exit $LASTEXITCODE)" }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File $uninstall -RemoveData
+          if ($LASTEXITCODE -ne 0) { throw "uninstall.ps1 dal pacchetto fallito (exit $LASTEXITCODE)" }
+          if (Test-Path -LiteralPath 'C:\Program Files\HomeCanvasPcStats') { throw "cartella Program Files rimasta dopo uninstall" }
+          if (Test-Path -LiteralPath 'C:\ProgramData\HomeCanvasPcStats') { throw "cartella ProgramData rimasta dopo uninstall -RemoveData" }
 
   publish:
     name: Publish the catalogue
