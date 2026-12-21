@@ -4,7 +4,7 @@ Verifica il pacchetto di release PFMonitor 0.1.0 estratto (Fase 6, issue #27/#42
 
 Controlla:
 - VERSION e coerenza delle versioni dei progetti host e wizard;
-- versione e metadati del widget dms1e4_pc_stats 0.5.1 e export Custom single-file;
+- versione e metadati del widget dms1e4_pc_stats 0.5.2 (corrente; 0.5.1 nel pacchetto v0.1.0 pubblicato) e export Custom single-file;
 - SHA256SUMS.txt: impronte di tutti i file, assenza di file mancanti o aggiunti;
 - presenza di host, wizard, ZIP self-contained dell'host, script, widget, README, licenze e documentazione;
 - assenza di PawnIO, token, chiavi private, certificati, script CA obsoleti e file di build vietati;
@@ -127,7 +127,7 @@ try {
 
     $addonPath = Join-Path $PackageRoot 'widgets\dms1e4_pc_stats\addon.json'
     $addon = [IO.File]::ReadAllText($addonPath) | ConvertFrom-Json
-    if ("$($addon.version)" -ne '0.5.1') { throw "Versione widget inattesa in addon.json: '$($addon.version)', attesa '0.5.1'." }
+    if ("$($addon.version)" -ne '0.5.2') { throw "Versione widget inattesa in addon.json: '$($addon.version)', attesa '0.5.2'." }
     if ("$($addon.kind)" -ne 'dart' -or "$($addon.entry)" -ne 'dms1e4_pc_stats.dart') { throw 'Metadati widget inattesi in addon.json.' }
 
     $exportPath = Join-Path $PackageRoot 'exports\dms1e4_pc_stats_custom.dart'

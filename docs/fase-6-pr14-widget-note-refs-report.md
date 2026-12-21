@@ -26,7 +26,7 @@ All bare PFMonitor `#N` references in upstream-facing widget files and the expor
 
 ## 3. Version, export, tests and documentation
 
-- `widgets/dms1e4_pc_stats/addon.json`: version bumped once from `0.5.1` to `0.5.2` (same options and API contract). `tools/build_package.py`/`verify-package.ps1` and `docs/package.md` remain pinned to `0.5.1` because they describe the immutable published v0.1.0 release package; no new release/tag/assets were created.
+- `widgets/dms1e4_pc_stats/addon.json`: version bumped once from `0.5.1` to `0.5.2` (same options and API contract). `tools/build_package.py`, `tools/verify-package.ps1`, `tools/build_release.ps1` and `tools/test_build_package.py` now expect the current widget `0.5.2`, so the Windows CI clean-package job keeps building and verifying a package from current `main`; `docs/package.md` and `docs/development.md` record that the published v0.1.0 release assets remain unchanged at widget `0.5.1` and that the script inside that archive checks `0.5.1`. No new release/tag/assets were created.
 - `exports/dms1e4_pc_stats_custom.dart`: regenerated with `tools/export_custom_widget.py`, 98,103 bytes, header `dms1e4/PFMonitor#24`, updated note/tooltip and qualified comments; `--check` passes. Diff outside the note/tooltip/`_NoticeLine` wiring is comments only.
 - `widgets/dms1e4_pc_stats/test/dms1e4_pc_stats_test.dart`: expectations updated for the simple note and detailed tooltip; widget test verifies `n/a`, no error, no visible `cpu_temp_unavailable`/`PawnIO`/`ACL`, tooltip message property and long-press tooltip; added responsive test covering missing CPU temperature in 2×2, 3×3, 4×2, 6×2, 12×2, 2×4, 2×6, 2×8 and 12×8 at text scales 1.0, 1.6 and 2.0 (no overflow, `n/a` plus the other metrics visible, notice present, no red error, no technical text visible). Existing parser test still verifies `cpu_temp_unavailable` in the payload and `issues`, and the real-TLS fake-host test still verifies the missing CPU temperature response as `n/a` data without failure.
 - Documentation updated where the old panel note was quoted or described: `README.md`, `docs/install.md` (sections 2.6, 2.7, 3.4, 7.7, 8 and 10), `docs/development.md`, `docs/api.md`, `AGENTS.md`, `PIANO_PC_STATS.md`. Historical reports were left as historical evidence.
@@ -52,7 +52,7 @@ Environment: Windows, Flutter `3.47.7` (Dart `3.13.5`), pinned HomeCanvas `app-r
 | `python3 tools/test_export_custom_widget.py` | **PASS** — 8 tests (including no bare `#N` in widget/export and rejection of bare `#61`). |
 | `python3 tools/test_catalogue.py` | **PASS** — 20 tests. |
 | `python3 tools/test_fake_host.py` | **PASS** — 11 tests (OpenSSL on PATH). |
-| `python3 tools/test_build_package.py` | **PASS** — 10 tests. |
+| `python3 tools/test_build_package.py` | **PASS** — 10 tests (fixtures use current widget `0.5.2`; documentation still records the published v0.1.0 `0.5.1`). |
 | `python3 tools/catalogue.py check` | **PASS** — `Checked 1 add-ons. Nothing to put right.` (informational `network` permission). |
 | `python3 tools/catalogue.py check --app .app` | **PASS** — `Checked 1 add-ons. Nothing to put right.` |
 | `flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/dashboard/widgets/custom test/addons` (HomeCanvas app-ref) | **PASS** — `No issues found!`. |

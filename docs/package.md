@@ -1,6 +1,6 @@
 # PFMonitor release package 0.1.0
 
-This document describes the public PFMonitor **v0.1.0** release package published on GitHub: <https://github.com/dms1e4/PFMonitor/releases/tag/v0.1.0>. The `dms1e4/PFMonitor` repository is public under the [MIT License](../LICENSE) (#29); the widget `dms1e4_pc_stats` `0.5.1` was approved and merged into the official HomeCanvas catalogue in `vwillcox/HomeCanvas-Widgets#14` on 21/12/2026 and remains installable from the HomeCanvas third-party library `dms1e4/PFMonitor` (verified in #29).
+This document describes the public PFMonitor **v0.1.0** release package published on GitHub: <https://github.com/dms1e4/PFMonitor/releases/tag/v0.1.0>. The `dms1e4/PFMonitor` repository is public under the [MIT License](../LICENSE) (#29); the widget `dms1e4_pc_stats` `0.5.1` was approved and merged into the official HomeCanvas catalogue in `vwillcox/HomeCanvas-Widgets#14` on 21/12/2026 and remains installable from the HomeCanvas third-party library `dms1e4/PFMonitor` (verified in #29). The published v0.1.0 assets are unchanged at widget `0.5.1`; the current repository source is widget `0.5.2` (#66/#67), prepared for a future widget update and upstream sync.
 
 The release package contains the monorepo sources, the Windows host self-contained for `win-x64`, the guided Windows wizard (#39), the host self-contained ZIP, the single-file Custom widget, the documentation, version, checksums, third-party notices/licenses and references to PawnIO. **It does not contain PawnIO** nor tokens, private keys or certificates generated during installation.
 
@@ -9,7 +9,7 @@ The release package contains the monorepo sources, the Windows host self-contain
 - **Release archive:** `PFMonitor-0.1.0-windows-x64.zip` (extracted into any new folder, for example `C:\PFMonitor\PFMonitor-0.1.0`; the package root inside the archive is `PFMonitor-0.1.0/`). **Verified v0.1.0 archive SHA-256:** `60115a1e112184d857371cf36fe98ed2551c2c270e07a4ccfe16a30f0133aa60` (also in the release body and `PFMonitor-0.1.0-SHA256SUMS.txt`; evidence in [`fase-6-release-report.md`](fase-6-release-report.md)).
 - **Separate release checksum asset:** `PFMonitor-0.1.0-SHA256SUMS.txt` (`sha256sum` format). Its first line is `<sha256>  PFMonitor-0.1.0-windows-x64.zip`; for convenience it also lists the SHA-256 of the host and wizard executables and of `exports/dms1e4_pc_stats_custom.dart` with paths relative to the folder containing the extracted `PFMonitor-0.1.0/` folder (for example `PFMonitor-0.1.0/host/artifacts/publish/win-x64/HomeCanvasPcStats.exe`). The same archive SHA-256 is reported in the release body on GitHub.
 - **Source archives:** the automatic GitHub `Source code (zip)` / `Source code (tar.gz)` archives for tag `v0.1.0` contain the complete monorepo (host, widget, tools, tests, CI, documentation); no duplicate source archive is uploaded.
-- **Version:** `VERSION` = `0.1.0`; host `HomeCanvasPcStats 0.1.0` (file version `0.1.0.0`); wizard `PFMonitor.Setup.exe` (file version `0.1.0.0`); widget `dms1e4_pc_stats` `0.5.1`; API schema `1`; HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14).
+- **Version:** `VERSION` = `0.1.0`; host `HomeCanvasPcStats 0.1.0` (file version `0.1.0.0`); wizard `PFMonitor.Setup.exe` (file version `0.1.0.0`); widget `dms1e4_pc_stats` `0.5.1` in the published v0.1.0 archive (`0.5.2` in the current repository source); API schema `1`; HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14).
 - **Availability and automatic updates:** obtain the package only from the GitHub release <https://github.com/dms1e4/PFMonitor/releases/tag/v0.1.0> or build it from a verified commit of the public repository. There are no automatic updates: the host, wizard and service do not download updates or contact remote servers.
 
 Structure after extraction (root `PFMonitor-0.1.0/`):
@@ -44,7 +44,7 @@ PFMonitor-0.1.0/
     build_release.ps1             # full clean-checkout release build and verification
     verify-package.ps1            # extracted package verification (version, SHA-256, files)
     export_custom_widget.py, catalogue.py, fake_host.py, test ... 
-  widgets/dms1e4_pc_stats/        # canonical HomeCanvas add-on 0.5.1, tests, screenshot
+  widgets/dms1e4_pc_stats/        # canonical HomeCanvas add-on 0.5.1 in v0.1.0 (0.5.2 in current source), tests, screenshot
   exports/dms1e4_pc_stats_custom.dart  # single-file Custom widget
   templates/, .github/, app-ref, .flutter-version, ...
 ```
@@ -72,7 +72,7 @@ python3 tools\build_package.py --out dist
 
 `tools/build_package.py` (standard library Python 3 + git only):
 
-1. reads `VERSION` and checks that the host and wizard project versions match and that the widget manifest and export are `dms1e4_pc_stats` `0.5.1` with the expected files, screenshot, tests and certificate-pinning markers;
+1. reads `VERSION` and checks that the host and wizard project versions match and that the current widget manifest and export are `dms1e4_pc_stats` `0.5.2` with the expected files, screenshot, tests and certificate-pinning markers (the published v0.1.0 archive built before #66/#67 contains `0.5.1`, verified by its bundled `tools/verify-package.ps1`);
 2. copies only **git-tracked** files (no untracked or dirty local files);
 3. adds `HomeCanvasPcStats.exe`, `PFMonitor.Setup.exe` and creates the self-contained ZIP `HomeCanvasPcStats-0.1.0-win-x64.zip` containing `HomeCanvasPcStats.exe`;
 4. rejects forbidden files/directories, legacy CA scripts, embedded PEM keys/certificates, GitHub tokens, CRLF shell scripts, PawnIO and build files, and checks that the relative links in the packaged Markdown documentation resolve;
@@ -116,7 +116,7 @@ cd C:\PFMonitor\PFMonitor-0.1.0
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-package.ps1
 ```
 
-The `tools/verify-package.ps1` script (no administrator privileges, changes nothing) checks `VERSION`, `SHA256SUMS.txt` (all files and absence of added/missing files), presence of host, wizard, host ZIP, scripts, widget `0.5.1` (manifest, sources, tests, screenshot and export markers), README, LICENSE, guides, assets and licenses, absence of PawnIO/secrets/forbidden files and legacy CA scripts, `HomeCanvasPcStats.exe --version` (`HomeCanvasPcStats 0.1.0`), wizard file version (`0.1.0.0`) and match between `HomeCanvasPcStats.exe` and the executable in the self-contained ZIP. It prints the version and SHA-256 of host, wizard, host ZIP and Custom widget export; expected output:
+The `tools/verify-package.ps1` script bundled in the published v0.1.0 archive (no administrator privileges, changes nothing) checks `VERSION`, `SHA256SUMS.txt` (all files and absence of added/missing files), presence of host, wizard, host ZIP, scripts, widget `0.5.1` (manifest, sources, tests, screenshot and export markers), README, LICENSE, guides, assets and licenses, absence of PawnIO/secrets/forbidden files and legacy CA scripts, `HomeCanvasPcStats.exe --version` (`HomeCanvasPcStats 0.1.0`), wizard file version (`0.1.0.0`) and match between `HomeCanvasPcStats.exe` and the executable in the self-contained ZIP. The current repository copy checks the current widget `0.5.2` for future packages. It prints the version and SHA-256 of host, wizard, host ZIP and Custom widget export; expected output of the published v0.1.0 archive:
 
 ```text
 Versione: 0.1.0
@@ -154,7 +154,7 @@ Full procedure, checks and troubleshooting: [`docs/install.md`](install.md).
 
 - **Recommended path (PC side):** download and verify `PFMonitor-0.1.0-windows-x64.zip`, extract it into a **new folder in full** (for example `C:\PFMonitor`), then start `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` with UAC **from the extracted package** (section 2 of `docs/install.md`). Starting the wizard copied alone or a lone `.exe` does not work: it locates `host\install.ps1`, `host\Installer*.ps1`, `host\InstallerVerify.ps1`, `host\uninstall.ps1` and `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe` from the package root (or with `--root <package folder>`). The wizard checks prerequisites, host version/SHA-256, `Private` network, port, explicit PawnIO choice (separate installation with hash/version/signature verification or `cpu.temp` `n/a`/`cpu_temp_unavailable`), runs `host\install.ps1`, shows the self-signed PC server certificate's SHA-256 fingerprint with **Copia impronta** for the tile, and offers maintenance, uninstallation and `-RemoveData`. No CA is installed on the Pi.
 - **Manual fallback:** sections 3–6 of `docs/install.md` (`host\install.ps1 -PanelIp ... -ListenAddress ... -PanelUser ... -GenerateToken`, `Certificate fingerprint (SHA-256)` output, `-Verify`).
-- **HomeCanvas widget:** section 7 of `docs/install.md` — the widget `dms1e4_pc_stats` `0.5.1` is in the official HomeCanvas catalogue (`vwillcox/HomeCanvas-Widgets#14`, merged on 21/12/2026) and in the HomeCanvas third-party library `dms1e4/PFMonitor` (verified in #29 on the real Pi); the single-file Custom widget `exports\dms1e4_pc_stats_custom.dart` is the local/fallback path. The tile's **Certificate fingerprint (SHA-256)** option must match the PC's self-signed certificate; no CA is installed on the Pi. To adjust the tile size, besides resizing, it is recommended to use **Text size** from the web dashboard (tile editor → Widget panel → `Save to panel`).
+- **HomeCanvas widget:** section 7 of `docs/install.md` — the widget `dms1e4_pc_stats` `0.5.1` is in the official HomeCanvas catalogue (`vwillcox/HomeCanvas-Widgets#14`, merged on 21/12/2026) and in the HomeCanvas third-party library `dms1e4/PFMonitor` (verified in #29 on the real Pi; current repository source `0.5.2` pending upstream sync); the single-file Custom widget `exports\dms1e4_pc_stats_custom.dart` is the local/fallback path. The tile's **Certificate fingerprint (SHA-256)** option must match the PC's self-signed certificate; no CA is installed on the Pi. To adjust the tile size, besides resizing, it is recommended to use **Text size** from the web dashboard (tile editor → Widget panel → `Save to panel`).
 - **Recovery/reset to a clean state:**
   1. download the release archive again and verify it (section 3);
   2. if the host is still installed and working without data changes, a reinstall/update from the package without `-GenerateToken` preserves the existing self-signed server certificate, key and token; legacy CA files are removed from `C:\ProgramData\HomeCanvasPcStats`; verify with `install.ps1 -Verify`;
@@ -170,4 +170,4 @@ Full procedure, checks and troubleshooting: [`docs/install.md`](install.md).
 
 ## 6. Support and reporting issues
 
-Use the public GitHub repository <https://github.com/dms1e4/PFMonitor> (Issues) and the release page <https://github.com/dms1e4/PFMonitor/releases/tag/v0.1.0>. Do not attach tokens, passwords, private keys, private certificates or screenshots containing secrets. Follow-up improvements that do not block 0.1.0 are tracked in the repository issues (#43–#45, #49, #62, #66, #67).
+Use the public GitHub repository <https://github.com/dms1e4/PFMonitor> (Issues) and the release page <https://github.com/dms1e4/PFMonitor/releases/tag/v0.1.0>. Do not attach tokens, passwords, private keys, private certificates or screenshots containing secrets. Follow-up improvements that do not block 0.1.0 are tracked in the repository issues (#43–#45, #49, #62); #66 and #67 are implemented in the current widget `0.5.2` (pending upstream sync and a future release).

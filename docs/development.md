@@ -60,7 +60,7 @@ THIRD-PARTY-NOTICES.md           # third-party notices/licenses and PawnIO refer
 licenses/                        # full third-party license texts
 tools/build_package.py           # 0.1.0 release package creation and verification (#27/#42)
 tools/build_release.ps1          # clean-checkout release build, full checks, package and clean-extraction verification (#42)
-tools/verify-package.ps1         # extracted package verification: version, widget 0.5.1 (v0.1.0 package), SHA-256, files, no secrets/PawnIO
+tools/verify-package.ps1         # extracted package verification: version, current widget 0.5.2 (published v0.1.0 archive: 0.5.1), SHA-256, files, no secrets/PawnIO
 tools/test_build_package.py      # automatic package rules tests (#27/#42)
 .github/workflows/check.yml      # CI: safety/tools, widget, Core, host, wizard, package, index publish
 app-ref                          # HomeCanvas commit used for widget and tests
@@ -162,7 +162,7 @@ In CI, after `generate`, the export `exports/dms1e4_pc_stats_custom.dart` is cop
 
 The public [v0.1.0 release](https://github.com/dms1e4/PFMonitor/releases/tag/v0.1.0) distributes `PFMonitor-0.1.0-windows-x64.zip` together with the separate `PFMonitor-0.1.0-SHA256SUMS.txt`; the automatic GitHub source archives for tag `v0.1.0` contain the full monorepo. The package is created on Windows from a clean checkout after publishing host and wizard (`powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_release.ps1`, or the equivalent manual steps below) and contains:
 
-- git-tracked sources, documentation, widget `dms1e4_pc_stats` `0.5.1` (manifest, sources, tests, screenshot), `exports/dms1e4_pc_stats_custom.dart` and `tools/` (including `build_package.py`, `build_release.ps1`, `verify-package.ps1`, `export_custom_widget.py`, `catalogue.py`, `fake_host.py` and tests);
+- git-tracked sources, documentation, widget `dms1e4_pc_stats` `0.5.1` in the published v0.1.0 archive (current repository source `0.5.2`; manifest, sources, tests, screenshot), `exports/dms1e4_pc_stats_custom.dart` and `tools/` (including `build_package.py`, `build_release.ps1`, `verify-package.ps1`, `export_custom_widget.py`, `catalogue.py`, `fake_host.py` and tests);
 - `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe` (self-contained single-file `win-x64`, version `0.1.0`);
 - `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` (self-contained single-file wizard #39, file version `0.1.0.0`);
 - `host\artifacts\packages\HomeCanvasPcStats-0.1.0-win-x64.zip` (self-contained host ZIP with only `HomeCanvasPcStats.exe`);
@@ -179,7 +179,7 @@ python3 tools\build_package.py --verify dist\PFMonitor-0.1.0-windows-x64.zip
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-package.ps1 -PackageRoot <extracted package folder>
 ```
 
-The script rejects forbidden files (PawnIO, `ca.key`/`server.key`/`server.crt`/`ca.crt`, legacy `tools/install-panel-ca.sh`/`tools/test_install_panel_ca.sh`, `token.json`, `config.json`, `install.json`, `bundle/`, `*.pfx`/`*.p12`/`*.pdb`/`*.pem`/`*.key`/`*.crt`, `bin/obj`, `.git`), embedded PEM keys/certificates, GitHub tokens and CR in shell scripts, checks widget metadata/export markers and version `0.5.1`, checks relative Markdown links in the packaged documentation and verifies the extracted hashes; creation is deterministic on the same inputs. The **checksum detects corruption/modifications relative to the expected value but does not replace trust in provenance**; host and wizard are not Authenticode-signed by the project. **There is no automatic update:** every new version must be provided as a new verified release/package. Full details in [`package.md`](package.md) and historical evidence in [`fase-6-package-report.md`](fase-6-package-report.md).
+The script rejects forbidden files (PawnIO, `ca.key`/`server.key`/`server.crt`/`ca.crt`, legacy `tools/install-panel-ca.sh`/`tools/test_install_panel_ca.sh`, `token.json`, `config.json`, `install.json`, `bundle/`, `*.pfx`/`*.p12`/`*.pdb`/`*.pem`/`*.key`/`*.crt`, `bin/obj`, `.git`), embedded PEM keys/certificates, GitHub tokens and CR in shell scripts, checks current widget metadata/export markers and version `0.5.2` (the published v0.1.0 archive contains `0.5.1` and its bundled script checks `0.5.1`), checks relative Markdown links in the packaged documentation and verifies the extracted hashes; creation is deterministic on the same inputs. The **checksum detects corruption/modifications relative to the expected value but does not replace trust in provenance**; host and wizard are not Authenticode-signed by the project. **There is no automatic update:** every new version must be provided as a new verified release/package. Full details in [`package.md`](package.md) and historical evidence in [`fase-6-package-report.md`](fase-6-package-report.md).
 
 ## 6. Build and run from source (wizard and manual fallback)
 

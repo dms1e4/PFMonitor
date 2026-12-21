@@ -486,6 +486,7 @@ class RepositoryMetadataTests(unittest.TestCase):
             "PFMonitor-0.1.0-SHA256SUMS.txt",
             "verify-package.ps1",
             "0.5.1",
+            "0.5.2",
             "no CA is installed on the Pi",
         ):
             self.assertIn(needle, package_doc)
