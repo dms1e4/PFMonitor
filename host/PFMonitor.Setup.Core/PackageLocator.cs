@@ -15,7 +15,6 @@ public static class PackageLocator
         "host/InstallerPawnio.ps1",
         "host/InstallerVerify.ps1",
         "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe",
-        "tools/install-panel-ca.sh",
     };
 
     private static readonly string[] OptionalRelativeFiles =
@@ -64,11 +63,11 @@ public static class PackageLocator
         try
         {
             var host = Path.Combine(directory, "host");
-            var tools = Path.Combine(directory, "tools");
             return File.Exists(Path.Combine(host, "install.ps1")) &&
                    File.Exists(Path.Combine(host, "uninstall.ps1")) &&
                    File.Exists(Path.Combine(host, "InstallerCommon.ps1")) &&
-                   File.Exists(Path.Combine(tools, "install-panel-ca.sh"));
+                   File.Exists(Path.Combine(host, "InstallerCertificates.ps1")) &&
+                   File.Exists(Path.Combine(host, "InstallerVerify.ps1"));
         }
         catch
         {
@@ -125,7 +124,6 @@ public sealed class SetupPaths
     public string PackageRoot { get; }
     public string InstallScript => Path.Combine(PackageRoot, "host", "install.ps1");
     public string UninstallScript => Path.Combine(PackageRoot, "host", "uninstall.ps1");
-    public string PanelCaScript => Path.Combine(PackageRoot, "tools", "install-panel-ca.sh");
     public string WidgetExportFile => Path.Combine(PackageRoot, "exports", "dms1e4_pc_stats_custom.dart");
     public string PublishHostExe => Path.Combine(PackageRoot, "host", "artifacts", "publish", "win-x64", "HomeCanvasPcStats.exe");
 
@@ -134,7 +132,7 @@ public sealed class SetupPaths
     public static string InstalledHostExe => Path.Combine(InstallDirectory, "HomeCanvasPcStats.exe");
     public static string InstallMetadataPath => Path.Combine(DataDirectory, "install.json");
     public static string TokenFilePath => Path.Combine(DataDirectory, "token.json");
-    public static string DefaultCaCertificatePath => Path.Combine(DataDirectory, "ca.crt");
+    public static string ServerCertificatePath => Path.Combine(DataDirectory, "server.crt");
 
     public static bool HasExistingTokenFile() => File.Exists(TokenFilePath);
 }
@@ -144,19 +142,11 @@ public sealed record InstallMetadata(
     int Port,
     string PanelIp,
     string PanelUser,
-    bool ManagedCa,
-    string CaExportPath,
-    string CaExpiresUtc,
-    string ServerExpiresUtc)
+    string CertificateFingerprint,
+    string ServerExpiresUtc,
+    bool ExternalCertificate = false)
 {
-    public string? GetEffectiveCaPath(string dataDirectory)
-    {
-        if (!ManagedCa)
-            return null;
-        if (!string.IsNullOrWhiteSpace(CaExportPath))
-            return CaExportPath;
-        return Path.Combine(dataDirectory, "ca.crt");
-    }
+    public bool HasCertificateFingerprint => CertificateFingerprint.Length == 64;
 
     public WizardInput ToWizardInput(bool generateToken = false) => new()
     {
@@ -202,10 +192,18 @@ public sealed record InstallMetadata(
             var port = 0;
             if (root.TryGetProperty("port", out var portElement) && portElement.ValueKind == System.Text.Json.JsonValueKind.Number)
                 portElement.TryGetInt32(out port);
-            var managed = true;
-            if (root.TryGetProperty("managedCa", out var managedElement) &&
-                (managedElement.ValueKind == System.Text.Json.JsonValueKind.True || managedElement.ValueKind == System.Text.Json.JsonValueKind.False))
-                managed = managedElement.GetBoolean();
+            var externalCertificate = false;
+            if (root.TryGetProperty("externalCertificate", out var externalElement) &&
+                (externalElement.ValueKind == System.Text.Json.JsonValueKind.True || externalElement.ValueKind == System.Text.Json.JsonValueKind.False))
+            {
+                externalCertificate = externalElement.GetBoolean();
+            }
+            else if (root.TryGetProperty("managedCa", out var managedElement) &&
+                     (managedElement.ValueKind == System.Text.Json.JsonValueKind.True || managedElement.ValueKind == System.Text.Json.JsonValueKind.False))
+            {
+                // Compatibilità con install.json precedenti: managedCa=false indicava certificato esterno.
+                externalCertificate = !managedElement.GetBoolean();
+            }
 
             var listen = GetString("listenAddress").Trim();
             var panelIp = GetString("panelIp").Trim();
@@ -215,16 +213,15 @@ public sealed record InstallMetadata(
             if (string.IsNullOrEmpty(panelUser) || !SetupInputRules.IsValidPanelUser(panelUser))
                 panelUser = WizardInput.DefaultPanelUser;
 
-            var caExportPath = GetString("caExportPath").Trim();
+            var fingerprint = PFMonitor.Setup.Core.CertificateFingerprint.Normalize(GetString("certificateFingerprint")) ?? string.Empty;
             metadata = new InstallMetadata(
                 listen,
                 port,
                 panelIp,
                 panelUser,
-                managed,
-                caExportPath,
-                GetString("caExpiresUtc").Trim(),
-                GetString("serverExpiresUtc").Trim());
+                fingerprint,
+                GetString("serverExpiresUtc").Trim(),
+                externalCertificate);
             return true;
         }
         catch
@@ -232,95 +229,5 @@ public sealed record InstallMetadata(
             metadata = null;
             return false;
         }
-    }
-}
-
-/// <summary>
-/// Controllo preliminare che il percorso scelto per il Pi contenga solo un certificato pubblico
-/// della CA (mai chiavi private o file di dati dell'host). Lo script sul Pi ripete comunque i controlli.
-/// </summary>
-public static class CaCertificateGuard
-{
-    private static readonly string[] ForbiddenNames =
-    {
-        "ca.key", "server.key", "server.crt", "config.json", "token.json", "install.json",
-    };
-
-    public static IReadOnlyList<string> ValidatePublicCaFile(string? path)
-    {
-        var problems = new List<string>();
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            problems.Add("Percorso del certificato pubblico CA mancante.");
-            return problems;
-        }
-        var full = path.Trim();
-        var fileName = GetFileNamePortable(full);
-        foreach (var forbidden in ForbiddenNames)
-        {
-            if (string.Equals(fileName, forbidden, StringComparison.OrdinalIgnoreCase))
-            {
-                problems.Add($"Il file {fileName} non è il certificato pubblico della CA: trasferire sul Pi solo ca.crt (mai chiavi private o file di dati).");
-                return problems;
-            }
-        }
-        if (!File.Exists(full))
-        {
-            problems.Add($"Certificato pubblico CA non trovato: {full}. Eseguire prima l'installazione dell'host.");
-            return problems;
-        }
-        string text;
-        try
-        {
-            text = File.ReadAllText(full);
-        }
-        catch (Exception ex)
-        {
-            problems.Add($"Certificato pubblico CA non leggibile ({full}): {ex.Message}");
-            return problems;
-        }
-        problems.AddRange(ValidatePublicCaText(text, full));
-        return problems;
-    }
-
-    public static IReadOnlyList<string> ValidatePublicCaText(string? text, string? path = null)
-    {
-        var problems = new List<string>();
-        var suffix = string.IsNullOrWhiteSpace(path) ? string.Empty : $" ({path})";
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            problems.Add("Il file del certificato pubblico CA è vuoto" + suffix + ".");
-            return problems;
-        }
-        if (text.Contains("PRIVATE KEY", StringComparison.OrdinalIgnoreCase))
-        {
-            problems.Add("Il file selezionato contiene una chiave privata: trasferire sul Pi solo il certificato pubblico ca.crt" + suffix + ".");
-            return problems;
-        }
-        var beginCount = CountOccurrences(text, "-----BEGIN CERTIFICATE-----");
-        var endCount = CountOccurrences(text, "-----END CERTIFICATE-----");
-        if (beginCount != 1 || endCount != 1)
-        {
-            problems.Add($"Il file selezionato deve contenere un solo certificato pubblico PEM (trovati BEGIN={beginCount}, END={endCount}){suffix}.");
-        }
-        return problems;
-    }
-
-    private static string GetFileNamePortable(string path)
-    {
-        var index = path.LastIndexOfAny(new[] { '\\', '/' });
-        return index >= 0 ? path[(index + 1)..] : path;
-    }
-
-    private static int CountOccurrences(string text, string value)
-    {
-        var count = 0;
-        var index = 0;
-        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
-        {
-            count++;
-            index += value.Length;
-        }
-        return count;
     }
 }

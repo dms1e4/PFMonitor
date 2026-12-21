@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using HomeCanvasPcStats.Core;
@@ -23,7 +24,7 @@ public class HttpsApiServerTests
         Issues: ["cpu_temp_unavailable"]);
 
     [Fact]
-    public async Task ServesHealthAndStatsOverHttpsWithTrustedCa()
+    public async Task ServesHealthAndStatsOverHttpsWithPinnedSelfSignedCertificate()
     {
         await using var context = await StartAsync();
 
@@ -50,9 +51,9 @@ public class HttpsApiServerTests
     }
 
     [Fact]
-    public async Task RejectsUntrustedCertificate()
+    public async Task RejectsWrongPinnedSelfSignedCertificate()
     {
-        await using var context = await StartAsync(trustedClient: false);
+        await using var context = await StartAsync(pinnedFingerprintOverride: new string('0', 64));
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => context.Client.GetAsync("/v1/health"));
         Assert.NotNull(ex.InnerException);
@@ -62,8 +63,7 @@ public class HttpsApiServerTests
     public async Task RejectsCertificateWithWrongSan()
     {
         await using var context = await StartAsync(
-            trustedClient: true,
-            serverCertificateFactory: ca => ca.IssueServerCertificate(IPAddress.Parse("127.0.0.2")));
+            serverCertificateFactory: () => TestServerCertificates.CreateSelfSigned(IPAddress.Parse("127.0.0.2")));
 
         await Assert.ThrowsAsync<HttpRequestException>(() => context.Client.GetAsync("/v1/health"));
     }
@@ -174,7 +174,7 @@ public class HttpsApiServerTests
 
         var raw = await SendRawAsync(
             context.Port,
-            context.Ca.Certificate,
+            context.ExpectedFingerprint,
             $"GET /v1/stats HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nX-Junk: \u0001\r\n\r\n");
         Assert.StartsWith("HTTP/1.1 400", raw, StringComparison.Ordinal);
         Assert.DoesNotContain(token, raw, StringComparison.Ordinal);
@@ -186,14 +186,14 @@ public class HttpsApiServerTests
     {
         await using var context = await StartAsync();
 
-        var bad = await SendRawAsync(context.Port, context.Ca.Certificate, "BAD\r\n\r\n");
+        var bad = await SendRawAsync(context.Port, context.ExpectedFingerprint, "BAD\r\n\r\n");
         Assert.StartsWith("HTTP/1.1 400", bad, StringComparison.Ordinal);
 
-        var oldVersion = await SendRawAsync(context.Port, context.Ca.Certificate, "GET /v1/health HTTP/1.0\r\nHost: localhost\r\n\r\n");
+        var oldVersion = await SendRawAsync(context.Port, context.ExpectedFingerprint, "GET /v1/health HTTP/1.0\r\nHost: localhost\r\n\r\n");
         Assert.StartsWith("HTTP/1.1 505", oldVersion, StringComparison.Ordinal);
 
         var huge = "GET /v1/health HTTP/1.1\r\nHost: localhost\r\nX-Big: " + new string('a', HttpRequestParser.MaxHeaderBytes) + "\r\n\r\n";
-        var tooLarge = await SendRawAsync(context.Port, context.Ca.Certificate, huge);
+        var tooLarge = await SendRawAsync(context.Port, context.ExpectedFingerprint, huge);
         Assert.StartsWith("HTTP/1.1 431", tooLarge, StringComparison.Ordinal);
 
         using var health = await context.Client.GetAsync("/v1/health");
@@ -226,22 +226,36 @@ public class HttpsApiServerTests
         return await client.SendAsync(request);
     }
 
-    private static async Task<string> SendRawAsync(int port, X509Certificate2 ca, string request)
+    private static string ComputeFingerprint(X509Certificate2 certificate)
+        => Convert.ToHexString(SHA256.HashData(certificate.RawData)).ToLowerInvariant();
+
+    private static bool MatchesPinnedServerCertificate(X509Certificate2 leaf, IPAddress expectedIp, string expectedFingerprint)
+    {
+        if (!string.Equals(ComputeFingerprint(leaf), expectedFingerprint, StringComparison.Ordinal))
+            return false;
+        var basicConstraints = leaf.Extensions.OfType<X509BasicConstraintsExtension>().FirstOrDefault();
+        if (basicConstraints is null || basicConstraints.CertificateAuthority)
+            return false;
+        var eku = leaf.Extensions.OfType<X509EnhancedKeyUsageExtension>().FirstOrDefault();
+        if (eku is null || !eku.EnhancedKeyUsages.Cast<Oid>().Any(o => o.Value == HostCertificate.ServerAuthOid))
+            return false;
+        var san = leaf.Extensions.OfType<X509SubjectAlternativeNameExtension>().FirstOrDefault();
+        if (san is null || !san.EnumerateIPAddresses().Any(ip => ip.Equals(expectedIp)))
+            return false;
+        using var rsa = leaf.GetRSAPublicKey();
+        return rsa is not null && rsa.KeySize >= 2048;
+    }
+
+    private static async Task<string> SendRawAsync(int port, string expectedFingerprint, string request)
     {
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(IPAddress.Loopback, port);
-        using var ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false, (_, certificate, _, errors) =>
+        using var ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false, (_, certificate, _, _) =>
         {
             if (certificate is null)
                 return false;
-            if (errors != SslPolicyErrors.None && errors != SslPolicyErrors.RemoteCertificateChainErrors)
-                return false;
             using var leaf = new X509Certificate2(certificate);
-            using var chain = new X509Chain();
-            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-            chain.ChainPolicy.CustomTrustStore.Add(ca);
-            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-            return chain.Build(leaf);
+            return MatchesPinnedServerCertificate(leaf, IPAddress.Loopback, expectedFingerprint);
         });
         await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
         {
@@ -271,20 +285,21 @@ public class HttpsApiServerTests
 
     private static async Task<ServerContext> StartAsync(
         string? initialToken = null,
-        bool trustedClient = true,
-        Func<TestCertificateAuthority, TestServerCertificate>? serverCertificateFactory = null)
+        string? pinnedFingerprintOverride = null,
+        Func<TestServerCertificate>? serverCertificateFactory = null)
     {
-        var ca = new TestCertificateAuthority();
         var dataDirectory = Path.Combine(Path.GetTempPath(), $"pfmonitor-https-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dataDirectory);
         var material = serverCertificateFactory is null
-            ? ca.IssueServerCertificate(IPAddress.Loopback)
-            : serverCertificateFactory(ca);
+            ? TestServerCertificates.CreateSelfSigned(IPAddress.Loopback)
+            : serverCertificateFactory();
         File.WriteAllText(HostLayout.CertificatePath(dataDirectory), material.CertificatePem);
         File.WriteAllText(HostLayout.PrivateKeyPath(dataDirectory), material.PrivateKeyPem);
         var certificate = serverCertificateFactory is null
             ? HostCertificate.Load(dataDirectory, IPAddress.Loopback)
             : material.CreateCertificateWithKey();
+        using var publicCertificate = material.CreatePublicCertificate();
+        var expectedFingerprint = pinnedFingerprintOverride ?? ComputeFingerprint(publicCertificate);
         var tokenStore = new TokenFileStore(HostLayout.TokenPath(dataDirectory));
         if (initialToken is not null)
             tokenStore.WriteAtomic(TokenHasher.CreateRecord(initialToken));
@@ -309,29 +324,20 @@ public class HttpsApiServerTests
             UseCookies = false,
             ConnectTimeout = TimeSpan.FromSeconds(3),
         };
-        if (trustedClient)
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, serverCertificate, _, _) =>
         {
-            handler.SslOptions.RemoteCertificateValidationCallback = (_, serverCertificate, _, errors) =>
-            {
-                if (serverCertificate is null)
-                    return false;
-                if (errors != SslPolicyErrors.None && errors != SslPolicyErrors.RemoteCertificateChainErrors)
-                    return false;
-                using var leaf = new X509Certificate2(serverCertificate);
-                using var chain = new X509Chain();
-                chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-                chain.ChainPolicy.CustomTrustStore.Add(ca.Certificate);
-                chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-                return chain.Build(leaf);
-            };
-        }
+            if (serverCertificate is null)
+                return false;
+            using var leaf = new X509Certificate2(serverCertificate);
+            return MatchesPinnedServerCertificate(leaf, IPAddress.Loopback, expectedFingerprint);
+        };
 
         var client = new HttpClient(handler)
         {
             BaseAddress = new Uri($"https://127.0.0.1:{server.LocalEndPoint!.Port}"),
             Timeout = TimeSpan.FromSeconds(5),
         };
-        return new ServerContext(ca, dataDirectory, certificate, tokenStore, server, client, logs, () => Volatile.Read(ref sampleCount));
+        return new ServerContext(dataDirectory, certificate, expectedFingerprint, tokenStore, server, client, logs, () => Volatile.Read(ref sampleCount));
     }
 
     private sealed class ServerContext : IAsyncDisposable
@@ -339,18 +345,18 @@ public class HttpsApiServerTests
         private readonly Func<int> _getSampleCount;
 
         public ServerContext(
-            TestCertificateAuthority ca,
             string dataDirectory,
             X509Certificate2 certificate,
+            string expectedFingerprint,
             TokenFileStore tokenStore,
             HttpsApiServer server,
             HttpClient client,
             List<string> logs,
             Func<int> getSampleCount)
         {
-            Ca = ca;
             DataDirectory = dataDirectory;
             Certificate = certificate;
+            ExpectedFingerprint = expectedFingerprint;
             TokenStore = tokenStore;
             Server = server;
             Client = client;
@@ -358,11 +364,11 @@ public class HttpsApiServerTests
             _getSampleCount = getSampleCount;
         }
 
-        public TestCertificateAuthority Ca { get; }
-
         public string DataDirectory { get; }
 
         public X509Certificate2 Certificate { get; }
+
+        public string ExpectedFingerprint { get; }
 
         public TokenFileStore TokenStore { get; }
 
@@ -381,7 +387,6 @@ public class HttpsApiServerTests
             Client.Dispose();
             await Server.DisposeAsync();
             Certificate.Dispose();
-            Ca.Dispose();
             try
             {
                 Directory.Delete(DataDirectory, recursive: true);

@@ -38,66 +38,54 @@ public class DataAndPolicyTests
     }
 
     [Fact]
-    public void InstallMetadata_ParseLeggeConfigurazioneSenzaSegretiEUsaCaPredefinita()
+    public void InstallMetadata_ParseLeggeConfigurazioneSenzaSegretiENormalizzaFingerprint()
     {
-        var json = "{\"listenAddress\":\"192.168.1.213\",\"port\":8765,\"panelIp\":\"192.168.1.221\",\"panelUser\":\"semos\",\"managedCa\":true,\"caExportPath\":\"\",\"caExpiresUtc\":\"2036-12-16T13:49:00Z\",\"serverExpiresUtc\":\"2028-01-20T13:49:00Z\"}";
+        var fingerprint = new string('a', 64);
+        var json = "{\"listenAddress\":\"192.168.1.213\",\"port\":8765,\"panelIp\":\"192.168.1.221\",\"panelUser\":\"semos\",\"certificateFingerprint\":\"" + fingerprint + "\",\"serverExpiresUtc\":\"2028-01-20T13:49:00Z\",\"externalCertificate\":false}";
         Assert.True(InstallMetadata.TryParse(json, out var metadata));
         Assert.NotNull(metadata);
         Assert.Equal("192.168.1.213", metadata!.ListenAddress);
         Assert.Equal(8765, metadata.Port);
         Assert.Equal("192.168.1.221", metadata.PanelIp);
         Assert.Equal("semos", metadata.PanelUser);
-        Assert.True(metadata.ManagedCa);
-        var expectedCa = Path.Combine(@"C:\data", "ca.crt");
-        Assert.Equal(expectedCa, metadata.GetEffectiveCaPath(@"C:\data"));
+        Assert.Equal(fingerprint, metadata.CertificateFingerprint);
+        Assert.True(metadata.HasCertificateFingerprint);
+        Assert.Equal("2028-01-20T13:49:00Z", metadata.ServerExpiresUtc);
+        Assert.False(metadata.ExternalCertificate);
         Assert.Equal("semos", metadata.ToWizardInput().PanelUser);
         Assert.False(metadata.ToWizardInput().GenerateToken);
 
-        var external = json.Replace("\"managedCa\":true", "\"managedCa\":false").Replace("\"panelUser\":\"semos\"", "\"panelUser\":\"semos\"");
-        Assert.True(InstallMetadata.TryParse(external, out var externalMeta));
-        Assert.Null(externalMeta!.GetEffectiveCaPath(@"C:\data"));
+        var spaced = json.Replace("\"certificateFingerprint\":\"" + fingerprint + "\"", "\"certificateFingerprint\":\"" + string.Join(":", Enumerable.Range(0, 32).Select(_ => "AA")).ToUpperInvariant() + "\"");
+        Assert.True(InstallMetadata.TryParse(spaced, out var spacedMeta));
+        Assert.Equal(new string('a', 64), spacedMeta!.CertificateFingerprint);
 
-        Assert.False(InstallMetadata.TryParse("{\"listenAddress\":\"8.8.8.8\",\"port\":8765,\"panelIp\":\"192.168.1.221\",\"panelUser\":\"pi\",\"managedCa\":true}", out _));
+        var legacy = "{\"listenAddress\":\"192.168.1.213\",\"port\":8765,\"panelIp\":\"192.168.1.221\",\"panelUser\":\"semos\",\"managedCa\":false,\"caExportPath\":\"C:\\\\old\\\\ca.crt\",\"caExpiresUtc\":\"2036-12-16T13:49:00Z\",\"serverExpiresUtc\":\"2028-01-20T13:49:00Z\"}";
+        Assert.True(InstallMetadata.TryParse(legacy, out var legacyMeta));
+        Assert.NotNull(legacyMeta);
+        Assert.Equal(string.Empty, legacyMeta!.CertificateFingerprint);
+        Assert.False(legacyMeta.HasCertificateFingerprint);
+        Assert.True(legacyMeta.ExternalCertificate);
+
+        Assert.False(InstallMetadata.TryParse("{\"listenAddress\":\"8.8.8.8\",\"port\":8765,\"panelIp\":\"192.168.1.221\",\"panelUser\":\"pi\"}", out _));
         Assert.False(InstallMetadata.TryParse("non json", out _));
         Assert.False(InstallMetadata.TryParse("{\"listenAddress\":\"192.168.1.213\",\"port\":0,\"panelIp\":\"192.168.1.221\",\"panelUser\":\"pi\"}", out _));
     }
 
     [Fact]
-    public void CaCertificateGuard_AccettaSoloUnCertificatoPubblicoERifiutaChiaviPrivate()
+    public void CertificateFingerprint_NormalizzaMaiuscoleDuePuntiSpaziERifiutaValoriNonValidi()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "pfmonitor-ca-guard-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var publicCa = Path.Combine(dir, "ca.crt");
-            File.WriteAllText(publicCa, "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n");
-            Assert.Empty(CaCertificateGuard.ValidatePublicCaFile(publicCa));
-
-            var customPublic = Path.Combine(dir, "ca-pubblica.crt");
-            File.WriteAllText(customPublic, "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n");
-            Assert.Empty(CaCertificateGuard.ValidatePublicCaFile(customPublic));
-
-            var privateKey = Path.Combine(dir, "ca.key");
-            File.WriteAllText(privateKey, "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n");
-            Assert.NotEmpty(CaCertificateGuard.ValidatePublicCaFile(privateKey));
-
-            var mixed = Path.Combine(dir, "misto.crt");
-            File.WriteAllText(mixed, "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n");
-            Assert.Contains(CaCertificateGuard.ValidatePublicCaFile(mixed), p => p.Contains("chiave privata", StringComparison.Ordinal));
-
-            var two = Path.Combine(dir, "due.crt");
-            File.WriteAllText(two, "-----BEGIN CERTIFICATE-----\nA\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nB\n-----END CERTIFICATE-----\n");
-            Assert.NotEmpty(CaCertificateGuard.ValidatePublicCaFile(two));
-
-            Assert.NotEmpty(CaCertificateGuard.ValidatePublicCaFile(Path.Combine(dir, "assente.crt")));
-            var forbiddenName = Path.Combine(dir, "server.crt");
-            File.WriteAllText(forbiddenName, "-----BEGIN CERTIFICATE-----\nA\n-----END CERTIFICATE-----\n");
-            Assert.Contains(CaCertificateGuard.ValidatePublicCaFile(forbiddenName), p => p.Contains("non è il certificato pubblico", StringComparison.Ordinal));
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
+        var raw = string.Concat(Enumerable.Repeat("0123456789abcdef", 4));
+        Assert.Equal(raw, CertificateFingerprint.Normalize(raw));
+        Assert.Equal(raw, CertificateFingerprint.Normalize(raw.ToUpperInvariant()));
+        Assert.Equal(raw, CertificateFingerprint.Normalize(string.Join(":", Enumerable.Range(0, 32).Select(i => raw.Substring(i * 2, 2).ToUpperInvariant()))));
+        Assert.Equal(raw, CertificateFingerprint.Normalize(" " + string.Join(" ", Enumerable.Range(0, 16).Select(i => raw.Substring(i * 4, 4))) + " "));
+        Assert.True(CertificateFingerprint.IsValid(raw));
+        Assert.Null(CertificateFingerprint.Normalize(null));
+        Assert.Null(CertificateFingerprint.Normalize(string.Empty));
+        Assert.Null(CertificateFingerprint.Normalize(new string('a', 63)));
+        Assert.Null(CertificateFingerprint.Normalize(new string('a', 65)));
+        Assert.Null(CertificateFingerprint.Normalize(new string('g', 64)));
+        Assert.False(CertificateFingerprint.IsValid("non-hex"));
     }
 
     [Fact]
@@ -188,15 +176,16 @@ public class DataAndPolicyTests
     }
 
     [Fact]
-    public void RiepilogoFinale_NonContieneTokenEIndicaIPassiHomeCanvas()
+    public void RiepilogoFinale_NonContieneTokenEIndicaImprontaEPassiHomeCanvas()
     {
+        var fingerprint = string.Concat(Enumerable.Repeat("0123456789abcdef", 4));
         var model = new SummaryModel(
             "192.168.1.213",
             8765,
             "192.168.1.221",
             "semos",
-            @"C:\ProgramData\HomeCanvasPcStats\ca.crt",
-            ManagedCa: true,
+            fingerprint,
+            ExternalCertificate: false,
             TokenAvailable: true,
             PawnIoDevicePresent: false,
             PawnIoInstallChosen: false,
@@ -204,6 +193,11 @@ public class DataAndPolicyTests
         var text = HomeCanvasInstructions.BuildNextStepsText(model);
         Assert.Contains("https://192.168.1.213:8765", text);
         Assert.Contains("http://192.168.1.221:8090", text);
+        Assert.Contains("Certificate fingerprint (SHA-256): " + fingerprint, text);
+        Assert.Contains("Certificate fingerprint (SHA-256)", text);
+        Assert.Contains("nessuna CA va installata sul Raspberry Pi", text);
+        Assert.Contains("update-ca-certificates --fresh", text);
+        Assert.Contains("pfmonitor-host-ca.crt", text);
         Assert.Contains("Settings", text);
         Assert.Contains("Display", text);
         Assert.Contains("Dashboard", text);
@@ -212,14 +206,38 @@ public class DataAndPolicyTests
         Assert.Contains("PC stats", text);
         Assert.Contains("cpu_temp_unavailable", text);
         Assert.Contains("Save to panel", text);
+        Assert.DoesNotContain("Installare sul Pi la CA", text);
         Assert.DoesNotContain("PRIVATE KEY", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotMatch(@"Token:\s*[A-Za-z0-9_-]{16,}", text);
         Assert.Contains("Ruota token", text);
         Assert.Equal("https://192.168.1.213:8765/v1/stats", HomeCanvasInstructions.BuildWidgetStatsUrl("192.168.1.213", 8765));
         Assert.Equal("https://192.168.1.213:8765/v1/health", HomeCanvasInstructions.BuildHealthUrl("192.168.1.213", 8765));
 
-        var external = HomeCanvasInstructions.BuildNextStepsText(model with { ManagedCa = false, CaCertificatePath = null, TokenAvailable = false });
+        var missing = HomeCanvasInstructions.BuildNextStepsText(model with { CertificateFingerprint = null, TokenAvailable = false });
+        Assert.Contains("non disponibile in questa sessione", missing);
+        Assert.Contains("in questa sessione non è stato generato", missing);
+
+        var external = HomeCanvasInstructions.BuildNextStepsText(model with { ExternalCertificate = true });
         Assert.Contains("Certificato server esterno", external);
-        Assert.Contains("in questa sessione non è stato generato", external);
+
+        var fingerprintText = HomeCanvasInstructions.BuildFingerprintText(fingerprint.ToUpperInvariant(), "2028-01-20T13:49:00Z", "192.168.1.213", 8765, false);
+        Assert.Contains("Certificate fingerprint (SHA-256): " + fingerprint, fingerprintText);
+        Assert.Contains("Scadenza certificato server: 2028-01-20T13:49:00Z", fingerprintText);
+        Assert.Contains("non serve installare alcuna CA", fingerprintText);
+        var missingFingerprintText = HomeCanvasInstructions.BuildFingerprintText("AA:BB", "", "192.168.1.213", 8765, false);
+        Assert.Contains("non ancora disponibile", missingFingerprintText);
+        var validFpText = HomeCanvasInstructions.BuildFingerprintText(fingerprint, "", "192.168.1.213", 8765, false);
+        Assert.Contains(fingerprint, validFpText);
+        Assert.Contains("non serve installare alcuna CA", validFpText);
+
+        var cleanup = HomeCanvasInstructions.BuildLegacyCaCleanupText("192.168.1.221", "semos");
+        Assert.Contains("ssh semos@192.168.1.221", cleanup);
+        Assert.Contains("/usr/local/share/ca-certificates/pfmonitor-host-ca.crt", cleanup);
+        Assert.Contains("update-ca-certificates --fresh", cleanup);
+        Assert.Contains("/tmp/pfmonitor-ca.crt", cleanup);
+        Assert.Contains("/tmp/install-panel-ca.sh", cleanup);
+        Assert.Contains("restart homecanvas.service", cleanup);
+        var genericCleanup = HomeCanvasInstructions.BuildLegacyCaCleanupText("8.8.8.8", "pi;rm");
+        Assert.Contains("<UTENTE_PI>@<IP_PI>", genericCleanup);
     }
 }

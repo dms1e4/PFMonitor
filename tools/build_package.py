@@ -59,7 +59,6 @@ VERSIONED_FILES = (
     "host/PFMonitor.Setup/PFMonitor.Setup.csproj",
     "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe",
     "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe",
-    "tools/install-panel-ca.sh",
     "tools/build_package.py",
     "tools/verify-package.ps1",
     "exports/dms1e4_pc_stats_custom.dart",
@@ -76,6 +75,10 @@ FORBIDDEN_DIR_PARTS = {
     "__pycache__",
     "bin",
     "obj",
+}
+FORBIDDEN_PATHS = {
+    "tools/install-panel-ca.sh",
+    "tools/test_install_panel_ca.sh",
 }
 FORBIDDEN_NAMES = {
     "token.json",
@@ -153,6 +156,8 @@ def check_csproj_versions(package_root, version):
 def is_forbidden_path(relative, version=None, allow_artifacts=False):
     rel = str(PurePosixPath(relative))
     if rel.startswith("/") or ".." in PurePosixPath(rel).parts:
+        return True
+    if rel in FORBIDDEN_PATHS:
         return True
     parts = PurePosixPath(rel).parts
     if any(part in FORBIDDEN_DIR_PARTS for part in parts):
@@ -458,11 +463,6 @@ def verify_package_dir(package_root):
         if is_forbidden_path(relative, version=version, allow_artifacts=True):
             raise PackageError(f"File vietato nel pacchetto: {relative}")
         scan_file_content(relative, path.read_bytes())
-
-    if not (package_root / "tools" / "install-panel-ca.sh").read_bytes().endswith(b"\n"):
-        raise PackageError("tools/install-panel-ca.sh deve terminare con newline LF")
-    if b"\r" in (package_root / "tools" / "install-panel-ca.sh").read_bytes():
-        raise PackageError("tools/install-panel-ca.sh deve avere fine riga LF")
 
     expected = verify_sha256sums(package_root)
     verify_host_zip(package_root, version)

@@ -1,15 +1,16 @@
 #Requires -Version 5.1
 <#
-Installa o aggiorna il servizio HomeCanvasPcStats (Fase 3, issue #20, #22 e #23).
+Installa o aggiorna il servizio HomeCanvasPcStats (Fase 3, issue #20, #22, #58).
 Richiede PowerShell avviato come amministratore.
 
 Modalita' predefinita (Install):
-- genera e gestisce in modo idempotente una CA locale e un certificato server
-  con SAN IP:<ListenAddress>;
-- esporta il solo certificato pubblico della CA (ca.crt) e stampa il
-  riepilogo con URL, percorso CA e comandi scp/ssh per il Pi;
+- genera e gestisce in modo idempotente un certificato server self-signed
+  con SAN IP:<ListenAddress>; lo conserva byte per byte finche' valido,
+  senza rinnovo automatico, e lo rigenera solo su -RenewCertificate o cambio IP;
+- mostra l'impronta SHA-256 del certificato server pronta da copiare
+  nell'opzione Certificate fingerprint (SHA-256) del tile HomeCanvas;
 - configura servizio, token opzionale, firewall ristretto e verifica
-  post-installazione (/v1/health via HTTPS con CA e token quando disponibile);
+  post-installazione (/v1/health via HTTPS con pinning del certificato);
 - se il device PawnIO e' presente, imposta la sua security descriptor con
   accesso completo solo a SYSTEM, Administrators e service account (issue #22).
 
@@ -40,12 +41,14 @@ param(
     [Parameter(ParameterSetName = 'Install')]
     [switch]$GenerateToken,
 
+    # Parametro rimosso: mantenuto solo per restituire un errore chiaro.
     [Parameter(ParameterSetName = 'Install')]
     [string]$ExportCaTo,
 
     [Parameter(ParameterSetName = 'Install')]
     [switch]$RenewCertificate,
 
+    # Parametro rimosso: mantenuto solo per restituire un errore chiaro.
     [Parameter(ParameterSetName = 'Install')]
     [switch]$RotateCa,
 
@@ -62,6 +65,12 @@ param(
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
+if ($PSBoundParameters.ContainsKey('RotateCa')) {
+    throw "Il parametro -RotateCa e' stato rimosso: il certificato server e' self-signed e non esiste piu' una CA locale. Usare -RenewCertificate per rigenerare il certificato e mostrare la nuova impronta SHA-256."
+}
+if ($PSBoundParameters.ContainsKey('ExportCaTo')) {
+    throw "Il parametro -ExportCaTo e' stato rimosso: la CA locale non viene piu' generata ne' esportata. Il widget usa l'impronta SHA-256 del certificato server mostrata da install.ps1."
+}
 . (Join-Path $PSScriptRoot 'InstallerCommon.ps1')
 . (Join-Path $PSScriptRoot 'InstallerVerify.ps1')
 
@@ -201,28 +210,30 @@ if ($haveCertParam -xor $haveKeyParam) {
 }
 $externalCertificate = $haveCertParam -and $haveKeyParam
 if ($externalCertificate) {
-    if ($RenewCertificate -or $RotateCa) {
-        throw "RenewCertificate e RotateCa non sono compatibili con -CertificatePath/-PrivateKeyPath."
-    }
-    if (-not [string]::IsNullOrWhiteSpace($ExportCaTo)) {
-        throw "ExportCaTo non e' compatibile con un certificato esterno fornito con -CertificatePath/-PrivateKeyPath."
+    if ($RenewCertificate) {
+        throw "RenewCertificate non e' compatibile con -CertificatePath/-PrivateKeyPath."
     }
     if (-not [IO.File]::Exists($CertificatePath)) { throw "Certificato non trovato: $CertificatePath" }
     if (-not [IO.File]::Exists($PrivateKeyPath)) { throw "Chiave privata non trovata: $PrivateKeyPath" }
     $certSource = [IO.Path]::GetFullPath($CertificatePath)
     $keySource = [IO.Path]::GetFullPath($PrivateKeyPath)
-    $externalServerExpiresText = 'n/d'
-    $externalCert = $null
+    $externalServerExpiresText = Format-UtcTimestamp -Value ([DateTimeOffset]::UtcNow)
+    $externalCertPem = ''
+    $externalKeyPem = ''
     try {
         $externalCertPem = [IO.File]::ReadAllText($certSource)
-        $externalCert = [HomeCanvasPcStats.Installer.CertificateHelper]::LoadCertificateFromPem($externalCertPem)
-        $externalServerExpiresText = Format-UtcTimestamp -Value ([DateTimeOffset]$externalCert.NotAfter.ToUniversalTime())
+        $externalKeyPem = [IO.File]::ReadAllText($keySource)
+        $externalValidation = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate(
+            $externalCertPem, $externalKeyPem, $ListenAddress, [DateTimeOffset]::UtcNow)
+        if (-not [string]::IsNullOrEmpty($externalValidation)) {
+            throw $externalValidation
+        }
+        $externalServerExpiresValue = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateNotAfter($externalCertPem)
+        $externalServerExpiresText = Format-UtcTimestamp -Value $externalServerExpiresValue
+        $externalServerExpiresIso = ([DateTimeOffset]$externalServerExpiresValue).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
     }
     catch {
         throw "Certificato esterno non valido: $($_.Exception.Message)"
-    }
-    finally {
-        if ($null -ne $externalCert) { $externalCert.Dispose() }
     }
 }
 
@@ -262,37 +273,51 @@ Set-RestrictedAcl -Path $bundleDir -ServiceSid $serviceSid -Directory -AllowServ
 
 Install-FileAtomic -SourcePath $sourceExe -DestinationPath $exeDest -ServiceSid $serviceSid
 
-$managedCa = -not $externalCertificate
+$managedCertificate = -not $externalCertificate
 $certificatePlan = $null
-$caExportPath = ''
-$caExpiresText = ''
+$serverFingerprint = ''
 $serverExpiresText = ''
+$serverExpiresIso = ''
+$removedLegacyCaFiles = @()
+$certificateChanged = $false
 if ($externalCertificate) {
     Install-FileAtomic -SourcePath $certSource -DestinationPath $certDest -ServiceSid $serviceSid
     Install-FileAtomic -SourcePath $keySource -DestinationPath $keyDest -ServiceSid $serviceSid
+    $serverFingerprint = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($externalCertPem).ToLowerInvariant()
     $serverExpiresText = $externalServerExpiresText
-    Write-Output 'Certificato server esterno installato; CA locale non generata ne'' esportata.'
+    $serverExpiresIso = $externalServerExpiresIso
+    $removedLegacyCaFiles = @(Remove-ObsoleteCaFiles -DataDirectory $dataDir)
+    Write-Output 'Certificato server esterno installato; nessuna CA locale generata o esportata.'
+    Write-Output ("Certificate fingerprint (SHA-256): {0}" -f $serverFingerprint)
+    Write-Output ("Scadenza certificato server: {0}." -f $serverExpiresText)
 }
 else {
-    $certificatePlan = Resolve-CertificatePlan -DataDirectory $dataDir -ListenAddress $ListenAddress -RenewCertificate:$RenewCertificate -RotateCa:$RotateCa
-    $caExportPath = Save-ManagedCertificatePlan -Plan $certificatePlan -DataDirectory $dataDir -ServiceSid $serviceSid -ExportCaTo $ExportCaTo
-    $caExpiresText = Format-UtcTimestamp -Value $certificatePlan.CaNotAfter
+    $certificatePlan = Resolve-CertificatePlan -DataDirectory $dataDir -ListenAddress $ListenAddress -RenewCertificate:$RenewCertificate
+    $removedLegacyCaFiles = @(Save-ManagedCertificatePlan -Plan $certificatePlan -DataDirectory $dataDir -ServiceSid $serviceSid)
+    $serverFingerprint = ([string]$certificatePlan.ServerSha256).ToLowerInvariant()
     $serverExpiresText = Format-UtcTimestamp -Value $certificatePlan.ServerNotAfter
+    $serverExpiresIso = ([DateTimeOffset]$certificatePlan.ServerNotAfter).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
     switch ($certificatePlan.Action) {
         'created' {
-            Write-Output ("Generati CA locale e certificato server con SAN IP:{0}." -f $ListenAddress)
+            Write-Output ("Generato certificato server self-signed con SAN IP:{0}." -f $ListenAddress)
+            $certificateChanged = $true
         }
         'kept' {
-            Write-Output ("CA locale e certificato server esistenti conservati (motivo: {0})." -f $certificatePlan.Reason)
+            Write-Output ("Certificato server esistente conservato byte per byte (motivo: {0})." -f $certificatePlan.Reason)
         }
         'renewed-server' {
-            Write-Output ("Certificato server rinnovato con la CA locale esistente ({0}); nessuna azione richiesta sul Pi." -f $certificatePlan.Reason)
-        }
-        'rotated-ca' {
-            Write-Output ("CA locale e certificato server rigenerati ({0}); eseguire i comandi scp/ssh del riepilogo sul Pi." -f $certificatePlan.Reason)
+            Write-Output ("Certificato server rigenerato ({0})." -f $certificatePlan.Reason)
+            $certificateChanged = $true
         }
     }
-    Write-Output ("Scadenze certificati: CA {0}; server {1}." -f $caExpiresText, $serverExpiresText)
+    Write-Output ("Certificate fingerprint (SHA-256): {0}" -f $serverFingerprint)
+    Write-Output ("Scadenza certificato server: {0}." -f $serverExpiresText)
+    if ($certificateChanged) {
+        Write-Output "La nuova impronta SHA-256 e' cambiata: aggiornare l'opzione Certificate fingerprint (SHA-256) del tile HomeCanvas e salvare."
+    }
+}
+if ($removedLegacyCaFiles.Count -gt 0) {
+    Write-Output ("Rimossi file CA obsoleti dalla cartella dati: {0}." -f ($removedLegacyCaFiles -join ', '))
 }
 
 $generatedToken = $null
@@ -317,8 +342,9 @@ $metadataJson = New-InstallMetadataJson `
     -Port $Port `
     -PanelIp $PanelIp `
     -PanelUser $PanelUser `
-    -ManagedCa $managedCa `
-    -CaExportPath $caExportPath `
+    -ExternalCertificate:$externalCertificate `
+    -CertificateFingerprint $serverFingerprint `
+    -ServerExpiresUtc $serverExpiresIso `
     -CertificatePlan $certificatePlan
 Write-RestrictedUtf8FileAtomic -Path $metadataDest -Content $metadataJson -ServiceSid $serviceSid
 
@@ -419,21 +445,17 @@ $installScriptPath = $PSCommandPath
 if ([string]::IsNullOrWhiteSpace($installScriptPath)) {
     $installScriptPath = $MyInvocation.MyCommand.Path
 }
-$panelCaScriptPath = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\install-panel-ca.sh'))
 $summaryArguments = @{
     ListenAddress = $ListenAddress
     Port = $Port
     PanelIp = $PanelIp
     PanelUser = $PanelUser
-    CaCertificatePath = $(if ($managedCa) { $caExportPath } else { Join-Path $dataDir 'ca.crt' })
+    CertificateFingerprint = $serverFingerprint
     InstallScriptPath = $installScriptPath
-    PanelCaScriptPath = $panelCaScriptPath
-    CaExpires = $(if ($managedCa) { $caExpiresText } else { '' })
     ServerExpires = $serverExpiresText
     ExternalCertificate = [bool]$externalCertificate
     TokenGenerated = [bool]$GenerateToken
-    CaRotated = [bool]($null -ne $certificatePlan -and $certificatePlan.Action -eq 'rotated-ca')
-    ServerRenewed = [bool]($null -ne $certificatePlan -and $certificatePlan.Action -eq 'renewed-server')
+    CertificateChanged = [bool]$certificateChanged
 }
 Get-InstallSummaryLines @summaryArguments | ForEach-Object { Write-Output $_ }
 

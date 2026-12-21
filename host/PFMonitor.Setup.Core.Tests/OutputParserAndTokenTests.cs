@@ -5,22 +5,25 @@ namespace PFMonitor.Setup.Core.Tests;
 public class OutputParserAndTokenTests
 {
     private const string SampleToken = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcd";
+    private const string SampleFingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     [Fact]
-    public void ParseInstallOutput_EstraeTokenEMaiLoRiportaNelleRighe()
+    public void ParseInstallOutput_EstraeTokenEImprontaEMaiLiRiportaNelleRighe()
     {
         var stdout = string.Join("\r\n", new[]
         {
-            "Generati CA locale e certificato server con SAN IP:192.168.1.213.",
-            "Scadenze certificati: CA 2036-12-16 13:49 UTC; server 2028-01-20 13:49 UTC.",
+            "Generato certificato server self-signed con SAN IP:192.168.1.213.",
+            "Certificate fingerprint (SHA-256): " + SampleFingerprint,
+            "Scadenza certificato server: 2028-01-20 13:49 UTC.",
             "Nuovo token generato: viene mostrato una sola volta, conservarlo ora.",
             "Token: " + SampleToken,
             "ACL device PawnIO aggiornata: accesso completo solo a SYSTEM, Administrators e NT SERVICE\\HomeCanvasPcStats; riavviare il PC se cpu.temp resta n/d.",
             "[OK] Servizio Windows 'HomeCanvasPcStats' in esecuzione con account NT SERVICE\\HomeCanvasPcStats.",
             "[OK] Regola firewall 'HomeCanvasPcStats HTTPS' ristretta a TCP/8765, profilo Private, 192.168.1.213, IP pannello 192.168.1.221.",
             "[WARN] Device PawnIO non rilevato (ROOT\\PAWNIO\\0000): cpu.temp restera' n/d.",
-            "[OK] Certificati locali validi per 192.168.1.213; CA pubblica in C:\\ProgramData\\HomeCanvasPcStats\\ca.crt.",
-            "[OK] GET /v1/health su https://192.168.1.213:8765 con verifica TLS e CA: HTTP 200, token accettato, versione 0.1.0.",
+            "[OK] Certificato server valido per 192.168.1.213; impronta SHA-256 " + SampleFingerprint + ".",
+            "Certificate fingerprint (SHA-256): " + SampleFingerprint,
+            "[OK] GET /v1/health su https://192.168.1.213:8765 con verifica TLS e pinning del certificato: HTTP 200, token accettato, versione 0.1.0.",
             "Verifica post-installazione completata: OK.",
             "Riepilogo installazione HomeCanvasPcStats:",
             "Installazione completata.",
@@ -28,6 +31,7 @@ public class OutputParserAndTokenTests
 
         var parsed = OutputParser.ParseInstallOutput(stdout, string.Empty);
         Assert.Equal(SampleToken, parsed.Token);
+        Assert.Equal(SampleFingerprint, parsed.CertificateFingerprint);
         Assert.True(parsed.Completed);
         Assert.True(parsed.VerificationCompleted);
         Assert.False(parsed.HasProblems);
@@ -37,6 +41,16 @@ public class OutputParserAndTokenTests
         var allText = string.Join("\n", parsed.Lines) + "\n" + string.Join("\n", parsed.Entries.Select(e => e.Message));
         Assert.DoesNotContain(SampleToken, allText);
         Assert.Contains(OutputParser.TokenPlaceholder, allText);
+        Assert.Contains("Certificate fingerprint (SHA-256): " + SampleFingerprint, allText);
+    }
+
+    [Fact]
+    public void ParseInstallOutput_NormalizzaImprontaConMaiuscoleDuePuntiESpazi()
+    {
+        var spaced = string.Join(":", Enumerable.Range(0, 32).Select(i => SampleFingerprint.Substring(i * 2, 2).ToUpperInvariant()));
+        var parsed = OutputParser.ParseInstallOutput("Certificate fingerprint (SHA-256): " + spaced + "\r\n", string.Empty);
+        Assert.Equal(SampleFingerprint, parsed.CertificateFingerprint);
+        Assert.Contains("Certificate fingerprint (SHA-256): " + SampleFingerprint, parsed.Lines);
     }
 
     [Fact]
@@ -73,9 +87,11 @@ public class OutputParserAndTokenTests
             "[OK] Servizio Windows 'HomeCanvasPcStats' in esecuzione con account NT SERVICE\\HomeCanvasPcStats.",
             "[FAIL] Servizio Windows 'HomeCanvasPcStats' non in esecuzione (stato: Stopped). Avviarlo con Start-Service HomeCanvasPcStats oppure rieseguire install.ps1.",
             "[WARN] Device PawnIO non rilevato (ROOT\\PAWNIO\\0000): cpu.temp restera' n/d.",
+            "Certificate fingerprint (SHA-256): " + SampleFingerprint,
         });
         var parsed = OutputParser.ParseVerifyOutput(stdout, "ERRORE: Verifica post-installazione non riuscita:\n - Servizio non avviato");
         Assert.True(parsed.HasProblems);
+        Assert.Equal(SampleFingerprint, parsed.CertificateFingerprint);
         Assert.NotEmpty(parsed.Failures);
         Assert.Contains(parsed.Errors, e => e.Contains("Verifica post-installazione non riuscita", StringComparison.Ordinal));
         Assert.Contains(parsed.Entries, e => e.Level == OutputLevel.Ok);
@@ -130,30 +146,5 @@ public class OutputParserAndTokenTests
         Assert.Throws<ArgumentException>(() => vault.Set("token con spazi non validi!!"));
         vault.Clear();
         Assert.False(vault.HasToken);
-    }
-
-    [Fact]
-    public void ParsePanelCaOutput_RiconosceOkRiavvioESalto()
-    {
-        var ok = OutputParser.ParsePanelCaOutput(string.Join("\n", new[]
-        {
-            "CA pubblica da installare: /tmp/pfmonitor-ca.crt",
-            "Verifica catena openssl: /usr/local/share/ca-certificates/pfmonitor-host-ca.crt: OK",
-            "HomeCanvas riavviato: homecanvas.service attivo.",
-            "OK: certificato pubblico CA installato in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt, trust store aggiornato e catena verificata con openssl verify.",
-        }), 0);
-        Assert.True(ok.Completed);
-        Assert.False(ok.HasProblems);
-        Assert.Contains("HomeCanvas riavviato", ok.Lines[2]);
-        Assert.Contains(ok.Entries, e => e.Level == OutputLevel.Ok && e.Message.StartsWith("OK:", StringComparison.Ordinal));
-
-        var skipped = OutputParser.ParsePanelCaOutput("Servizio systemd utente homecanvas.service non presente: riavvio di HomeCanvas saltato.\nOK: certificato pubblico CA installato", 0);
-        Assert.Contains(skipped.Entries, e => e.Level == OutputLevel.Warn && e.Message.Contains("saltato", StringComparison.Ordinal));
-        Assert.True(skipped.Completed);
-
-        var failed = OutputParser.ParsePanelCaOutput("ERRORE: openssl verify non riuscito", 1);
-        Assert.False(failed.Completed);
-        Assert.True(failed.HasProblems);
-        Assert.Contains(failed.Errors, e => e.Contains("openssl verify", StringComparison.Ordinal));
     }
 }

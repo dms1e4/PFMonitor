@@ -37,7 +37,7 @@ public class CommandBuilderTests
         Assert.Equal("8765", ArgValue(call, "-Port"));
         Assert.Equal("semos", ArgValue(call, "-PanelUser"));
         Assert.Contains(call.Arguments, a => a.Name == "-GenerateToken" && a.Value is null);
-        Assert.DoesNotContain(call.Arguments, a => a.Name is "-Verify" or "-RotateCa" or "-RenewCertificate");
+        Assert.DoesNotContain(call.Arguments, a => a.Name is "-Verify" or "-RotateCa" or "-RenewCertificate" or "-ExportCaTo");
 
         var withoutToken = CommandBuilder.BuildInstall(paths, Input() with { GenerateToken = false });
         Assert.DoesNotContain(withoutToken.Arguments, a => a.Name == "-GenerateToken");
@@ -51,7 +51,7 @@ public class CommandBuilderTests
     }
 
     [Fact]
-    public void BuildVerify_Renew_RotateCa_UsanoSoloLeModalitaPreviste()
+    public void BuildVerify_Renew_UsanoSoloLeModalitaPreviste()
     {
         var paths = MakePaths();
         var verify = CommandBuilder.BuildVerify(paths, Input());
@@ -63,10 +63,14 @@ public class CommandBuilderTests
         var renew = CommandBuilder.BuildRenewCertificate(paths, Input());
         Assert.Contains(renew.Arguments, a => a.Name == "-RenewCertificate");
         Assert.DoesNotContain(renew.Arguments, a => a.Name == "-GenerateToken" || a.Name == "-RotateCa");
+    }
 
-        var rotate = CommandBuilder.BuildRotateCa(paths, Input());
-        Assert.Contains(rotate.Arguments, a => a.Name == "-RotateCa");
-        Assert.DoesNotContain(rotate.Arguments, a => a.Name == "-GenerateToken" || a.Name == "-RenewCertificate");
+    [Fact]
+    public void ComandiCA_RimossiDalWizard()
+    {
+        Assert.Null(typeof(CommandBuilder).GetMethod("BuildRotateCa"));
+        Assert.Null(typeof(CommandBuilder).GetMethod("BuildPanelCaCommands"));
+        Assert.Null(typeof(CommandBuilder).GetMethod("BuildPanelCaConsoleScript"));
     }
 
     [Fact]
@@ -102,44 +106,6 @@ public class CommandBuilderTests
         var quoted = CommandBuilder.QuoteLiteral("C:\\cartella con spazi\\l'utente\\file.ps1");
         Assert.Equal("'C:\\cartella con spazi\\l''utente\\file.ps1'", quoted);
         Assert.Throws<ArgumentException>(() => CommandBuilder.QuoteLiteral("riga\nnuova"));
-    }
-
-    [Fact]
-    public void ComandiCA_PiTrasferisconoSoloCaPubblicaeScriptConComandiEsatti()
-    {
-        var caPath = "C:\\ProgramData\\HomeCanvasPcStats\\ca.crt";
-        var scriptPath = "C:\\PFMonitor\\tools\\install-panel-ca.sh";
-        var commands = CommandBuilder.BuildPanelCaCommands(caPath, scriptPath, "192.168.1.221", "semos");
-
-        Assert.Equal($"scp \"{caPath}\" semos@192.168.1.221:/tmp/pfmonitor-ca.crt", commands.ScpCaCommand);
-        Assert.Equal($"scp \"{scriptPath}\" semos@192.168.1.221:/tmp/install-panel-ca.sh", commands.ScpScriptCommand);
-        Assert.Equal("ssh semos@192.168.1.221 \"chmod +x /tmp/install-panel-ca.sh && /tmp/install-panel-ca.sh /tmp/pfmonitor-ca.crt\"", commands.SshCommand);
-        Assert.Equal("ssh -t semos@192.168.1.221 \"chmod +x /tmp/install-panel-ca.sh && /tmp/install-panel-ca.sh /tmp/pfmonitor-ca.crt\"", commands.SshTtyCommand);
-        Assert.Contains("ssh -t", commands.CopyableText);
-
-        var all = commands.CopyableText + "\n" + commands.ConsoleScriptContent;
-        Assert.DoesNotContain("ca.key", all, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("server.key", all, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("server.crt", all, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("PRIVATE KEY", all, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("& scp '" + caPath + "' 'semos@192.168.1.221:/tmp/pfmonitor-ca.crt'", commands.ConsoleScriptContent);
-        Assert.Contains("& ssh -t 'semos@192.168.1.221' 'chmod +x /tmp/install-panel-ca.sh && /tmp/install-panel-ca.sh /tmp/pfmonitor-ca.crt'", commands.ConsoleScriptContent);
-        Assert.Contains("Read-Host", commands.ConsoleScriptContent);
-        Assert.DoesNotContain("password=", commands.ConsoleScriptContent, StringComparison.OrdinalIgnoreCase);
-
-        // Il file temporaneo dello script deve poter essere solo ASCII (PowerShell 5.1).
-        Assert.All(commands.ConsoleScriptContent, c => Assert.True(c <= 127, $"carattere non ASCII nello script generato: {(int)c}"));
-    }
-
-    [Fact]
-    public void ComandiCA_RifiutanoChiaviPrivateOScriptSbagliato()
-    {
-        var scriptPath = "C:\\PFMonitor\\tools\\install-panel-ca.sh";
-        Assert.Throws<ArgumentException>(() => CommandBuilder.BuildPanelCaCommands("C:\\ProgramData\\HomeCanvasPcStats\\ca.key", scriptPath, "192.168.1.221", "pi"));
-        Assert.Throws<ArgumentException>(() => CommandBuilder.BuildPanelCaCommands("C:\\ProgramData\\HomeCanvasPcStats\\server.key", scriptPath, "192.168.1.221", "pi"));
-        Assert.Throws<ArgumentException>(() => CommandBuilder.BuildPanelCaCommands("C:\\ProgramData\\HomeCanvasPcStats\\ca.crt", "C:\\PFMonitor\\tools\\altro.sh", "192.168.1.221", "pi"));
-        Assert.Throws<ArgumentException>(() => CommandBuilder.BuildPanelCaCommands("C:\\Temp\\ca.crt", scriptPath, "8.8.8.8", "pi"));
-        Assert.Throws<ArgumentException>(() => CommandBuilder.BuildPanelCaCommands("C:\\Temp\\ca.crt", scriptPath, "192.168.1.221", "pi;rm"));
     }
 
     [Fact]

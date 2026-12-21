@@ -1,6 +1,6 @@
-# Verifica post-installazione dell'host HomeCanvasPcStats (issue #23).
-# Controlla servizio, regola firewall, certificati/CA e GET /v1/health via HTTPS
-# con verifica TLS ancorata alla CA locale e al certificato server installato.
+# Verifica post-installazione dell'host HomeCanvasPcStats (issue #23, #58).
+# Controlla servizio, regola firewall, certificato server self-signed e GET /v1/health
+# via HTTPS con verifica TLS ancorata all'impronta SHA-256 del certificato server (pinning).
 # Nessun token viene stampato o salvato.
 
 function Get-InstalledHostConfiguration {
@@ -160,11 +160,56 @@ function Get-HostServiceCheck {
     }
 }
 
+function Test-PinnedServerCertificate {
+    param(
+        [AllowNull()]$RemoteCertificate,
+        [Parameter(Mandatory = $true)][string]$ExpectedServerSha256,
+        [Parameter(Mandatory = $true)][string]$ListenAddress,
+        [Parameter(Mandatory = $true)][int]$ExpectedPort
+    )
+
+    try {
+        if ($ExpectedPort -lt 1 -or $ExpectedPort -gt 65535) {
+            return [pscustomobject]@{ Ok = $false; Reason = 'porta del listener non valida'; Fingerprint = '' }
+        }
+        if ([string]::IsNullOrWhiteSpace($ListenAddress)) {
+            return [pscustomobject]@{ Ok = $false; Reason = 'indirizzo del listener mancante'; Fingerprint = '' }
+        }
+        if ($null -eq $RemoteCertificate) {
+            return [pscustomobject]@{ Ok = $false; Reason = 'nessun certificato presentato dal listener'; Fingerprint = '' }
+        }
+        $remote = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($RemoteCertificate)
+        try {
+            $remotePem = [HomeCanvasPcStats.Installer.CertificateHelper]::ExportCertificatePem($remote.RawData)
+            $remoteSha = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($remotePem)
+            $expected = $ExpectedServerSha256.Trim().ToLowerInvariant()
+            if ($remoteSha -ne $expected) {
+                return [pscustomobject]@{
+                    Ok = $false
+                    Reason = 'il certificato presentato dal listener non coincide con l''impronta SHA-256 attesa (pin)'
+                    Fingerprint = $remoteSha
+                }
+            }
+            $validation = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate(
+                $remotePem, $null, $ListenAddress, [DateTimeOffset]::UtcNow)
+            if (-not [string]::IsNullOrEmpty($validation)) {
+                return [pscustomobject]@{ Ok = $false; Reason = $validation; Fingerprint = $remoteSha }
+            }
+            return [pscustomobject]@{ Ok = $true; Reason = ''; Fingerprint = $remoteSha }
+        }
+        finally {
+            $remote.Dispose()
+        }
+    }
+    catch {
+        return [pscustomobject]@{ Ok = $false; Reason = "errore di validazione TLS: $($_.Exception.Message)"; Fingerprint = '' }
+    }
+}
+
 function Invoke-HostHealthRequest {
     param(
         [Parameter(Mandatory = $true)][string]$ListenAddress,
         [Parameter(Mandatory = $true)][int]$Port,
-        [Parameter(Mandatory = $true)][string]$CaCertificatePath,
         [Parameter(Mandatory = $true)][string]$ExpectedServerCertificatePath,
         [AllowNull()][string]$Token,
         [Parameter(Mandatory = $true)][bool]$TokenRequired,
@@ -172,65 +217,41 @@ function Invoke-HostHealthRequest {
     )
 
     Initialize-InstallerCertificateHelper
-    if (-not [IO.File]::Exists($CaCertificatePath)) {
-        return [pscustomobject]@{ Ok = $false; Reason = ("Certificato pubblico CA mancante ({0}): eseguire install.ps1." -f $CaCertificatePath); Summary = '' }
-    }
     if (-not [IO.File]::Exists($ExpectedServerCertificatePath)) {
         return [pscustomobject]@{ Ok = $false; Reason = ("Certificato server mancante ({0}): eseguire install.ps1." -f $ExpectedServerCertificatePath); Summary = '' }
     }
 
-    $caPem = [IO.File]::ReadAllText($CaCertificatePath)
     $expectedServerPem = [IO.File]::ReadAllText($ExpectedServerCertificatePath)
-    $caValidation = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate(
+    $serverValidation = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate(
         $expectedServerPem,
         $null,
-        $caPem,
         $ListenAddress,
         [DateTimeOffset]::UtcNow)
-    if (-not [string]::IsNullOrEmpty($caValidation)) {
-        return [pscustomobject]@{ Ok = $false; Reason = ("Certificati locali non validi: {0}. Eseguire install.ps1 -RenewCertificate oppure -RotateCa." -f $caValidation); Summary = '' }
+    if (-not [string]::IsNullOrEmpty($serverValidation)) {
+        return [pscustomobject]@{ Ok = $false; Reason = ("Certificato server locale non valido: {0}. Eseguire install.ps1 -RenewCertificate." -f $serverValidation); Summary = '' }
     }
-    $expectedServerSha = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($expectedServerPem)
+    $expectedServerSha = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($expectedServerPem).ToLowerInvariant()
 
-    $script:pfVerifyCaPem = $caPem
     $script:pfVerifyListenAddress = $ListenAddress
+    $script:pfVerifyPort = $Port
     $script:pfVerifyExpectedServerSha = $expectedServerSha
     $script:pfVerifyTlsError = $null
     $callback = [System.Net.Security.RemoteCertificateValidationCallback]{
         param($sender, $certificate, $chain, $policyErrors)
-        try {
-            if ($null -eq $certificate) {
-                $script:pfVerifyTlsError = 'nessun certificato presentato dal listener'
-                return $false
-            }
-            $remote = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($certificate)
-            try {
-                $remotePem = [HomeCanvasPcStats.Installer.CertificateHelper]::ExportCertificatePem($remote.RawData)
-                $remoteSha = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($remotePem)
-                if ($remoteSha -ne $script:pfVerifyExpectedServerSha) {
-                    $script:pfVerifyTlsError = 'il certificato presentato dal listener non coincide con server.crt installato'
-                    return $false
-                }
-                $validation = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate(
-                    $remotePem,
-                    $null,
-                    $script:pfVerifyCaPem,
-                    $script:pfVerifyListenAddress,
-                    [DateTimeOffset]::UtcNow)
-                if (-not [string]::IsNullOrEmpty($validation)) {
-                    $script:pfVerifyTlsError = $validation
-                    return $false
-                }
-                return $true
-            }
-            finally {
-                $remote.Dispose()
-            }
-        }
-        catch {
-            $script:pfVerifyTlsError = "errore di validazione TLS: $($_.Exception.Message)"
+        if ([string]$script:pfVerifyListenAddress -ne [string]$ListenAddress -or [int]$script:pfVerifyPort -ne [int]$Port) {
+            $script:pfVerifyTlsError = 'host o porta del listener non corrispondenti alla verifica'
             return $false
         }
+        $pinCheck = Test-PinnedServerCertificate `
+            -RemoteCertificate $certificate `
+            -ExpectedServerSha256 $script:pfVerifyExpectedServerSha `
+            -ListenAddress $script:pfVerifyListenAddress `
+            -ExpectedPort $script:pfVerifyPort
+        if (-not $pinCheck.Ok) {
+            $script:pfVerifyTlsError = $pinCheck.Reason
+            return $false
+        }
+        return $true
     }
 
     $tcp = $null
@@ -267,7 +288,7 @@ function Invoke-HostHealthRequest {
             $tlsDetail = if (-not [string]::IsNullOrEmpty($script:pfVerifyTlsError)) { $script:pfVerifyTlsError } else { $_.Exception.Message }
             return [pscustomobject]@{
                 Ok = $false
-                Reason = ("Verifica TLS fallita su {0}:{1}: {2}. Verificare SAN IP del certificato server, scadenze e CA pubblica." -f $ListenAddress, $Port, $tlsDetail)
+                Reason = ("Verifica TLS fallita su {0}:{1}: {2}. Verificare SAN IP e validita' del certificato server e che l'impronta SHA-256 corrisponda a quella mostrata dall'installer." -f $ListenAddress, $Port, $tlsDetail)
                 Summary = ''
             }
         }
@@ -324,7 +345,7 @@ function Invoke-HostHealthRequest {
             }
         }
 
-        $summaryPrefix = "GET /v1/health su https://{0}:{1} con verifica TLS e CA" -f $ListenAddress, $Port
+        $summaryPrefix = "GET /v1/health su https://{0}:{1} con verifica TLS e pinning del certificato" -f $ListenAddress, $Port
         if ($TokenRequired) {
             if ($tokenSupplied) {
                 if ($statusCode -ne 200) {
@@ -360,9 +381,9 @@ function Invoke-HostHealthRequest {
         return [pscustomobject]@{ Ok = $true; Reason = ''; Summary = ("{0}: HTTP 200, versione {1}." -f $summaryPrefix, $bodyCheck.Version) }
     }
     finally {
-        $script:pfVerifyCaPem = $null
-        $script:pfVerifyExpectedServerSha = $null
         $script:pfVerifyListenAddress = $null
+        $script:pfVerifyPort = $null
+        $script:pfVerifyExpectedServerSha = $null
         $script:pfVerifyTlsError = $null
         if ($null -ne $ssl) { $ssl.Dispose() }
         if ($null -ne $tcp) { $tcp.Close() }
@@ -423,12 +444,8 @@ function Invoke-PostInstallVerification {
     }
 
     $statePanelIp = ''
-    $managedCa = $true
-    $stateCaExportPath = ''
     if ($null -ne $state) {
         if ($state.PSObject.Properties['panelIp']) { $statePanelIp = [string]$state.panelIp }
-        if ($state.PSObject.Properties['managedCa']) { $managedCa = [bool]$state.managedCa }
-        if ($state.PSObject.Properties['caExportPath']) { $stateCaExportPath = [string]$state.caExportPath }
     }
     $expectedPanel = $PanelIp
     if ([string]::IsNullOrWhiteSpace($expectedPanel)) { $expectedPanel = $statePanelIp }
@@ -472,68 +489,54 @@ function Invoke-PostInstallVerification {
         }
     }
 
-    $caPath = Join-Path $DataDirectory $script:CaCertificateFileName
     $serverCertPath = Join-Path $DataDirectory 'server.crt'
     $serverKeyPath = Join-Path $DataDirectory 'server.key'
-    $certificatesOk = $false
-    if ($managedCa) {
-        if (-not [IO.File]::Exists($caPath) -or -not [IO.File]::Exists($serverCertPath) -or -not [IO.File]::Exists($serverKeyPath)) {
-            $problem = ("File certificati/CA mancanti in {0}: eseguire install.ps1." -f $DataDirectory)
-            $failures.Add($problem)
-            if (-not $QuietSuccess) { Write-Output ("[FAIL] " + $problem) }
-        }
-        else {
-            try {
-                $caPem = [IO.File]::ReadAllText($caPath)
-                $serverPem = [IO.File]::ReadAllText($serverCertPath)
-                $serverKeyPem = [IO.File]::ReadAllText($serverKeyPath)
-                $validation = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate(
-                    $serverPem, $serverKeyPem, $caPem, $expectedListen, [DateTimeOffset]::UtcNow)
-                if (-not [string]::IsNullOrEmpty($validation)) {
-                    throw $validation
-                }
-                $certificatesOk = $true
-            }
-            catch {
-                $problem = ("Certificati locali non validi: {0}. Eseguire install.ps1 -RenewCertificate oppure -RotateCa." -f $_.Exception.Message)
-                $failures.Add($problem)
-                if (-not $QuietSuccess) { Write-Output ("[FAIL] " + $problem) }
-            }
-        }
-
-        $exportPath = $caPath
-        if (-not [string]::IsNullOrWhiteSpace($stateCaExportPath)) { $exportPath = $stateCaExportPath }
-        if (-not [IO.File]::Exists($exportPath)) {
-            $problem = ("Certificato pubblico CA esportato mancante in {0}: rieseguire install.ps1 (o indicare -ExportCaTo)." -f $exportPath)
-            $failures.Add($problem)
-            if (-not $QuietSuccess) { Write-Output ("[FAIL] " + $problem) }
-        }
-        elseif ([IO.File]::Exists($caPath)) {
-            $exportText = [IO.File]::ReadAllText($exportPath)
-            $caText = [IO.File]::ReadAllText($caPath)
-            if ($exportText -ne $caText) {
-                $problem = ("Il certificato pubblico CA esportato ({0}) non coincide con ca.crt: rieseguire install.ps1." -f $exportPath)
-                $failures.Add($problem)
-                if (-not $QuietSuccess) { Write-Output ("[FAIL] " + $problem) }
-            }
-            elseif ($exportText -match 'PRIVATE KEY') {
-                $problem = ("Il file CA esportato ({0}) contiene una chiave privata: sostituirlo con il solo certificato pubblico." -f $exportPath)
-                $failures.Add($problem)
-                if (-not $QuietSuccess) { Write-Output ("[FAIL] " + $problem) }
-            }
-        }
-        if ($certificatesOk) {
-            if (-not $QuietSuccess) {
-                Write-Output ("[OK] Certificati locali validi per {0}; CA pubblica in {1}." -f $expectedListen, $caPath)
-            }
+    $obsoleteCaFiles = @()
+    foreach ($legacyName in @($script:LegacyCaCertificateFileName, $script:LegacyCaPrivateKeyFileName)) {
+        if ([IO.File]::Exists((Join-Path $DataDirectory $legacyName))) {
+            $obsoleteCaFiles += $legacyName
         }
     }
+    if ($obsoleteCaFiles.Count -gt 0) {
+        $problem = ("File CA obsoleti presenti in {0} ({1}): eseguire install.ps1 per rimuoverli." -f $DataDirectory, ($obsoleteCaFiles -join ', '))
+        $failures.Add($problem)
+        if (-not $QuietSuccess) { Write-Output ("[FAIL] " + $problem) }
+    }
 
-    if ($managedCa -and [IO.File]::Exists($caPath) -and [IO.File]::Exists($serverCertPath)) {
+    $certificatesOk = $false
+    $serverFingerprint = ''
+    if (-not [IO.File]::Exists($serverCertPath) -or -not [IO.File]::Exists($serverKeyPath)) {
+        $problem = ("File certificato server o chiave privata mancanti in {0}: eseguire install.ps1." -f $DataDirectory)
+        $failures.Add($problem)
+        if (-not $QuietSuccess) { Write-Output ("[FAIL] " + $problem) }
+    }
+    else {
+        try {
+            $serverPem = [IO.File]::ReadAllText($serverCertPath)
+            $serverKeyPem = [IO.File]::ReadAllText($serverKeyPath)
+            $validation = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate(
+                $serverPem, $serverKeyPem, $expectedListen, [DateTimeOffset]::UtcNow)
+            if (-not [string]::IsNullOrEmpty($validation)) {
+                throw $validation
+            }
+            $serverFingerprint = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($serverPem).ToLowerInvariant()
+            $certificatesOk = $true
+        }
+        catch {
+            $problem = ("Certificato server non valido: {0}. Eseguire install.ps1 -RenewCertificate oppure reinstallare con install.ps1." -f $_.Exception.Message)
+            $failures.Add($problem)
+            if (-not $QuietSuccess) { Write-Output ("[FAIL] " + $problem) }
+        }
+    }
+    if ($certificatesOk -and -not $QuietSuccess) {
+        Write-Output ("[OK] Certificato server valido per {0}; impronta SHA-256 {1}." -f $expectedListen, $serverFingerprint)
+        Write-Output ("Certificate fingerprint (SHA-256): {0}" -f $serverFingerprint)
+    }
+
+    if ($certificatesOk -and [IO.File]::Exists($serverCertPath)) {
         $health = Invoke-HostHealthRequest `
             -ListenAddress $expectedListen `
             -Port $expectedPort `
-            -CaCertificatePath $caPath `
             -ExpectedServerCertificatePath $serverCertPath `
             -Token $Token `
             -TokenRequired $config.TokenRequired

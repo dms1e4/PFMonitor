@@ -42,8 +42,6 @@ jobs:
         run: python3 tools/test_catalogue.py
       - name: The fake host serves the contract
         run: python3 tools/test_fake_host.py
-      - name: The panel CA installer is idempotent and safe
-        run: bash tools/test_install_panel_ca.sh
       - name: The single-file Custom widget export is current and valid
         run: |
           python3 tools/export_custom_widget.py --check

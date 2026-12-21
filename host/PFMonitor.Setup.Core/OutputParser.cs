@@ -22,6 +22,7 @@ public sealed record ParsedOperationOutput
     public bool VerificationCompleted { get; init; }
     public IReadOnlyList<string> Failures { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> Errors { get; init; } = Array.Empty<string>();
+    public string? CertificateFingerprint { get; init; }
     public bool HasProblems => Failures.Count > 0 || Errors.Count > 0;
     public string ErrorText
     {
@@ -36,7 +37,7 @@ public sealed record ParsedOperationOutput
 }
 
 /// <summary>
-/// Interpreta l'output di install.ps1, -Verify, uninstall.ps1, --rotate-token e dello script CA sul Pi.
+/// Interpreta l'output di install.ps1, -Verify, uninstall.ps1 e --rotate-token.
 /// Il token viene estratto una sola volta in memoria e rimosso da qualunque riga mostrata o registrata.
 /// </summary>
 public static class OutputParser
@@ -47,6 +48,7 @@ public static class OutputParser
     private const string TokenPattern = "[A-Za-z0-9_-]{8,}";
     private static readonly Regex TokenLineRegex = new(@"^\s*Token:\s*(?<token>[A-Za-z0-9_-]{8,})\s*$", RegexOptions.Compiled);
     private static readonly Regex TokenLineLooseRegex = new(@"^(\s*Token:\s*)\S+.*$", RegexOptions.Compiled);
+    private static readonly Regex FingerprintLineRegex = new(@"^\s*Certificate fingerprint \(SHA-256\):\s*(?<fingerprint>.+?)\s*$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex StatusLineRegex = new(@"^\[(?<level>OK|WARN|FAIL)\]\s*(?<message>.*)$", RegexOptions.Compiled);
     private static readonly Regex BareTokenRegex = new(@"^[A-Za-z0-9_-]{40,64}$", RegexOptions.Compiled);
     private static readonly Regex ErrorPrefixRegex = new(@"ERRORE:\s*(?<message>.*)$", RegexOptions.Compiled);
@@ -93,12 +95,26 @@ public static class OutputParser
         var failures = new List<string>();
         var errors = new List<string>();
         string? token = null;
+        string? certificateFingerprint = null;
         var completed = false;
         var verificationCompleted = false;
 
         foreach (var rawLine in SplitLines(stdout))
         {
             var trimmed = rawLine.Trim();
+            var fingerprintMatch = FingerprintLineRegex.Match(trimmed);
+            if (fingerprintMatch.Success)
+            {
+                var normalizedFingerprint = CertificateFingerprint.Normalize(fingerprintMatch.Groups["fingerprint"].Value);
+                if (normalizedFingerprint is not null)
+                {
+                    certificateFingerprint ??= normalizedFingerprint;
+                    var fingerprintLine = "Certificate fingerprint (SHA-256): " + normalizedFingerprint;
+                    lines.Add(fingerprintLine);
+                    entries.Add(new OutputEntry(OutputLevel.Info, fingerprintLine));
+                    continue;
+                }
+            }
             var tokenMatch = TokenLineRegex.Match(trimmed);
             if (tokenMatch.Success)
             {
@@ -205,6 +221,7 @@ public static class OutputParser
             VerificationCompleted = verificationCompleted,
             Failures = failures,
             Errors = errors,
+            CertificateFingerprint = certificateFingerprint,
         };
     }
 
@@ -238,83 +255,5 @@ public static class OutputParser
 
         var parsed = ParseScriptOutput(stdout, stderr, expectToken: false);
         return parsed;
-    }
-
-    public static ParsedOperationOutput ParsePanelCaOutput(string? output, int exitCode)
-    {
-        var entries = new List<OutputEntry>();
-        var lines = new List<string>();
-        var failures = new List<string>();
-        var errors = new List<string>();
-        var completed = false;
-        var restartSeen = false;
-
-        foreach (var rawLine in SplitLines(output))
-        {
-            var trimmed = rawLine.Trim();
-            OutputLevel level;
-            string message;
-            if (trimmed.StartsWith("OK:", StringComparison.Ordinal))
-            {
-                level = OutputLevel.Ok;
-                message = trimmed;
-                completed = true;
-            }
-            else if (trimmed.StartsWith("ERRORE:", StringComparison.Ordinal))
-            {
-                level = OutputLevel.Error;
-                message = trimmed;
-                errors.Add(trimmed);
-            }
-            else if (trimmed.Contains("HomeCanvas riavviato:", StringComparison.Ordinal))
-            {
-                level = OutputLevel.Ok;
-                message = trimmed;
-                restartSeen = true;
-            }
-            else if (trimmed.Contains("riavvio di HomeCanvas saltato", StringComparison.OrdinalIgnoreCase) ||
-                     trimmed.Contains("systemctl non disponibile", StringComparison.OrdinalIgnoreCase))
-            {
-                level = OutputLevel.Warn;
-                message = trimmed;
-                restartSeen = true;
-            }
-            else if (trimmed.StartsWith("Verifica catena openssl:", StringComparison.Ordinal) ||
-                     trimmed.Contains("OK", StringComparison.Ordinal) && trimmed.Contains("openssl verify", StringComparison.Ordinal))
-            {
-                level = OutputLevel.Ok;
-                message = trimmed;
-            }
-            else
-            {
-                level = OutputLevel.Info;
-                message = trimmed;
-            }
-            lines.Add(trimmed);
-            entries.Add(new OutputEntry(level, message));
-        }
-
-        if (exitCode != 0)
-        {
-            if (errors.Count == 0)
-            {
-                var generic = $"Comando SSH/SCP non riuscito (codice uscita {exitCode}).";
-                errors.Add(generic);
-                lines.Add("ERRORE: " + generic);
-                entries.Add(new OutputEntry(OutputLevel.Error, generic));
-            }
-            completed = false;
-        }
-
-        return new ParsedOperationOutput
-        {
-            Entries = entries,
-            Lines = lines,
-            Token = null,
-            Completed = completed,
-            VerificationCompleted = restartSeen,
-            Failures = failures,
-            Errors = errors,
-        };
     }
 }
