@@ -6,8 +6,7 @@ Controlla:
 - VERSION e coerenza delle versioni dei progetti host e wizard;
 - SHA256SUMS.txt: impronte di tutti i file, assenza di file mancanti o aggiunti;
 - presenza di host, wizard, ZIP self-contained dell'host, script, widget e licenze;
-- assenza di PawnIO, token, chiavi private, certificati e file di build vietati;
-- fine riga LF di tools\install-panel-ca.sh;
+- assenza di PawnIO, token, chiavi private, certificati, script CA obsoleti e file di build vietati;
 - `HomeCanvasPcStats.exe --version` e versione file del wizard;
 - corrispondenza tra HomeCanvasPcStats.exe e quello contenuto nello ZIP host.
 
@@ -100,7 +99,6 @@ try {
         $hostExeRelative,
         $wizardExeRelative,
         $hostZipRelative,
-        'tools/install-panel-ca.sh',
         'tools/build_package.py',
         'tools/verify-package.ps1',
         'exports/dms1e4_pc_stats_custom.dart',
@@ -129,6 +127,9 @@ try {
             if ($forbiddenDirs -contains $part) { throw "Cartella vietata nel pacchetto: $relative" }
         }
         $nameLower = $parts[-1].ToLowerInvariant()
+        if ($relative -ieq 'tools/install-panel-ca.sh' -or $relative -ieq 'tools/test_install_panel_ca.sh') {
+            throw "Script CA obsoleto nel pacchetto: $relative"
+        }
         if ($forbiddenNames -contains $nameLower) { throw "File vietato nel pacchetto: $relative" }
         if ($nameLower.StartsWith('pawnio') -and ($nameLower -match '\.(exe|dll|sys|msi|cab|zip|inf|cat)$')) {
             throw "Artefatto PawnIO vietato nel pacchetto: $relative"
@@ -183,11 +184,6 @@ try {
         if ($relative -eq 'SHA256SUMS.txt') { continue }
         if (-not $expected.ContainsKey($relative)) { throw "File non elencato in SHA256SUMS.txt: $relative" }
     }
-
-    $panelCaScript = Join-Path $PackageRoot 'tools\install-panel-ca.sh'
-    $panelBytes = [IO.File]::ReadAllBytes($panelCaScript)
-    if ($panelBytes.Length -eq 0 -or $panelBytes[$panelBytes.Length - 1] -ne 10) { throw 'tools\install-panel-ca.sh non termina con LF.' }
-    foreach ($b in $panelBytes) { if ($b -eq 13) { throw 'tools\install-panel-ca.sh contiene CR: deve avere fine riga LF.' } }
 
     $hostExePath = Join-Path $PackageRoot ($hostExeRelative.Replace('/', '\'))
     $wizardExePath = Join-Path $PackageRoot ($wizardExeRelative.Replace('/', '\'))

@@ -5,7 +5,7 @@ using HomeCanvasPcStats.Core.Hosting;
 
 namespace HomeCanvasPcStats.Hosting;
 
-/// <summary>Caricamento e validazione del certificato server PEM con chiave privata.</summary>
+/// <summary>Caricamento e validazione del certificato server self-signed PEM con chiave privata.</summary>
 public static class HostCertificate
 {
     public const string ServerAuthOid = "1.3.6.1.5.5.7.3.1";
@@ -60,7 +60,9 @@ public static class HostCertificate
             throw new InvalidDataException("Il certificato server non e' valido nell'istante corrente.");
 
         var basicConstraints = certificate.Extensions.OfType<X509BasicConstraintsExtension>().FirstOrDefault();
-        if (basicConstraints is not null && basicConstraints.CertificateAuthority)
+        if (basicConstraints is null)
+            throw new InvalidDataException("Il certificato server non dichiara basicConstraints CA:FALSE.");
+        if (basicConstraints.CertificateAuthority)
             throw new InvalidDataException("Il certificato server non puo' essere un certificato CA.");
 
         var enhancedKeyUsage = certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().FirstOrDefault();
@@ -71,9 +73,17 @@ public static class HostCertificate
         if (subjectAlternativeName is null || !subjectAlternativeName.EnumerateIPAddresses().Any(ip => ip.Equals(listenAddress)))
             throw new InvalidDataException("Il certificato server non contiene il SAN con l'indirizzo IPv4 di ascolto.");
 
+        var keyUsage = certificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
+        if (keyUsage is null)
+            throw new InvalidDataException("Il certificato server non dichiara keyUsage.");
+        if (!keyUsage.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature))
+            throw new InvalidDataException("Il certificato server non dichiara keyUsage digitalSignature.");
+
         using var rsa = certificate.GetRSAPublicKey();
         if (rsa is not null)
         {
+            if (!keyUsage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyEncipherment))
+                throw new InvalidDataException("Il certificato server non dichiara keyUsage keyEncipherment.");
             if (rsa.KeySize < 2048)
                 throw new InvalidDataException("La chiave RSA del certificato server deve essere di almeno 2048 bit.");
             return;

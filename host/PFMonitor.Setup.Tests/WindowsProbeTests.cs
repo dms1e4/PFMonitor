@@ -182,6 +182,16 @@ public class WindowsProbeTests
                     Assert.True(measured.Width <= hint.Width + 2,
                         $"{fieldName}: testo token tagliato in larghezza (measured={measured.Width}x{measured.Height}, label={hint.Width}x{hint.Height})");
                 }
+                var fingerprintBox = (TextBox)typeof(WizardForm)
+                    .GetField("_fingerprintBox", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .GetValue(form)!;
+                Assert.True(fingerprintBox.ReadOnly);
+                Assert.Equal(string.Empty, fingerprintBox.Text);
+                var copyFingerprintButton = (Button)typeof(WizardForm)
+                    .GetField("_copyFingerprintButton", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .GetValue(form)!;
+                Assert.Equal("Copia impronta", copyFingerprintButton.Text);
+                Assert.False(copyFingerprintButton.Enabled);
                 foreach (var page in contentHost.Controls.OfType<Panel>())
                 {
                     foreach (var control in page.Controls.OfType<Control>())

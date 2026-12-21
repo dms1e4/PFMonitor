@@ -18,15 +18,12 @@ internal sealed record PackageInspection(
     string? HostVersion,
     string? HostSha256,
     string? HostVersionError,
-    string? SshPath,
-    string? ScpPath,
     bool PawnIoDevicePresent,
     bool HostInstalled,
     string? ServiceState,
     string? InstalledMetadataError)
 {
     public bool PackageOk => MissingRequiredFiles.Count == 0;
-    public bool OpenSshOk => !string.IsNullOrWhiteSpace(SshPath) && !string.IsNullOrWhiteSpace(ScpPath);
 }
 
 internal sealed class WindowsSystemProbe
@@ -93,8 +90,6 @@ internal sealed class WindowsSystemProbe
             hostVersion,
             hostSha,
             hostVersionError,
-            FindExecutableOnPath("ssh.exe"),
-            FindExecutableOnPath("scp.exe"),
             IsPawnIoDevicePresent(),
             hostInstalled,
             serviceState,
@@ -413,32 +408,5 @@ internal sealed class WindowsSystemProbe
         if (start < 0 || end <= start)
             return null;
         return trimmed.Substring(start, end - start + 1);
-    }
-
-    private static string? FindExecutableOnPath(string fileName)
-    {
-        var paths = new List<string>();
-        var envPath = Environment.GetEnvironmentVariable("PATH");
-        if (!string.IsNullOrWhiteSpace(envPath))
-            paths.AddRange(envPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
-        var systemDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
-        if (!string.IsNullOrWhiteSpace(systemDir))
-            paths.Add(Path.Combine(systemDir, "OpenSSH"));
-        paths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "OpenSSH"));
-
-        foreach (var dir in paths)
-        {
-            try
-            {
-                var candidate = Path.Combine(dir.Trim(), fileName);
-                if (File.Exists(candidate))
-                    return candidate;
-            }
-            catch
-            {
-                // Voce PATH non valida: ignorata.
-            }
-        }
-        return null;
     }
 }

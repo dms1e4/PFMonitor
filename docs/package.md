@@ -1,6 +1,6 @@
 # PFMonitor package 0.1.0
 
-This document describes the 0.1.0 package prepared in Phase 6 (issue #27) while the repository was private. The `dms1e4/PFMonitor` repository is now **public** under the [MIT License](../LICENSE) (published in #29); no GitHub release has been published yet (tracked in #42), so the archive name `PFMonitor-0.1.0-private.zip` is kept for the package prepared in #27. A release package built from the updated public repository (including `LICENSE` and the current widget `0.5.0` with British English l10n, certificate fingerprint pinning and Windows provenance) will be prepared in #42 only after explicit user approval.
+This document describes the 0.1.0 package prepared in Phase 6 (issue #27) while the repository was private. The `dms1e4/PFMonitor` repository is now **public** under the [MIT License](../LICENSE) (published in #29); no GitHub release has been published yet (tracked in #42), so the archive name `PFMonitor-0.1.0-private.zip` is kept for the package prepared in #27. A release package built from the updated public repository (including `LICENSE`, the current widget `0.5.0` with British English l10n, certificate fingerprint pinning and Windows provenance, and the self-signed certificate host change #58) will be prepared in #42 only after explicit user approval.
 
 The package contains the monorepo sources, the Windows host self-contained for `win-x64`, the guided Windows wizard (#39), the host self-contained ZIP, the single-file Custom widget, the documentation, version, checksum, third-party notices/licenses and references to PawnIO. **It does not contain PawnIO** nor tokens, private keys or certificates generated during installation.
 
@@ -39,7 +39,6 @@ PFMonitor-0.1.0/
       publish/wizard-win-x64/PFMonitor.Setup.exe
       packages/HomeCanvasPcStats-0.1.0-win-x64.zip   # self-contained host ZIP
   tools/
-    install-panel-ca.sh           # public CA installation on the Pi (LF line endings)
     build_package.py              # package creation/verification
     verify-package.ps1            # extracted package verification (version, SHA-256, files)
     export_custom_widget.py, catalogue.py, fake_host.py, test ...
@@ -48,7 +47,7 @@ PFMonitor-0.1.0/
   templates/, .github/, app-ref, .flutter-version, ...
 ```
 
-**Mandatory exclusions:** no `PawnIO_setup.exe` or other PawnIO binary; no `ca.key`, `server.key`, `server.crt`, `ca.crt`, `config.json`, `install.json`, `token.json`, `bundle/`, `*.pfx`, `*.p12`, `*.pdb`, `bin/`, `obj/`, `.app/`, `.git/`, credentials, tokens, passwords or screenshots with secrets. The check is automatic in `tools/build_package.py` and in `tools/verify-package.ps1`.
+**Mandatory exclusions:** no `PawnIO_setup.exe` or other PawnIO binary; no `ca.key`, `server.key`, `server.crt`, `ca.crt`, `config.json`, `install.json`, `token.json`, `bundle/`, `*.pfx`, `*.p12`, `*.pdb`, `bin/`, `obj/`, `.app/`, `.git/`, legacy CA scripts (`tools/install-panel-ca.sh`, `tools/test_install_panel_ca.sh`), credentials, tokens, passwords or screenshots with secrets. The check is automatic in `tools/build_package.py` and in `tools/verify-package.ps1`.
 
 ## 2. How it is built (reproducible)
 
@@ -65,7 +64,7 @@ python3 tools\build_package.py --out dist
 1. reads `VERSION` and checks that the host and wizard project versions match;
 2. copies only **git-tracked** files (no untracked or dirty local files);
 3. adds `HomeCanvasPcStats.exe`, `PFMonitor.Setup.exe` and creates the self-contained ZIP `HomeCanvasPcStats-0.1.0-win-x64.zip` containing `HomeCanvasPcStats.exe`;
-4. rejects forbidden files, embedded PEM keys/certificates, CR in `install-panel-ca.sh`, PawnIO and build files;
+4. rejects forbidden files, legacy CA scripts, embedded PEM keys/certificates, CRLF shell scripts, PawnIO and build files;
 5. generates `SHA256SUMS.txt` for all package files;
 6. creates the deterministic archive `dist\PFMonitor-0.1.0-private.zip` and the file `dist\PFMonitor-0.1.0-private.zip.sha256`, then extracts it into a temporary folder and verifies it using the same procedure as `--verify`.
 
@@ -106,7 +105,7 @@ cd C:\PFMonitor\PFMonitor-0.1.0
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-package.ps1
 ```
 
-The `tools/verify-package.ps1` script (no administrator privileges, changes nothing) checks `VERSION`, `SHA256SUMS.txt` (all files and absence of added/missing files), presence of host, wizard, host ZIP, scripts, widget and licenses, absence of PawnIO/secrets/forbidden files, LF line endings of `tools\install-panel-ca.sh`, `HomeCanvasPcStats.exe --version` (`HomeCanvasPcStats 0.1.0`), wizard file version (`0.1.0.0`) and match between `HomeCanvasPcStats.exe` and the executable in the self-contained ZIP. It prints version and SHA-256 of host, wizard and host ZIP; expected output:
+The `tools/verify-package.ps1` script (no administrator privileges, changes nothing) checks `VERSION`, `SHA256SUMS.txt` (all files and absence of added/missing files), presence of host, wizard, host ZIP, scripts, widget and licenses, absence of PawnIO/secrets/forbidden files and legacy CA scripts, `HomeCanvasPcStats.exe --version` (`HomeCanvasPcStats 0.1.0`), wizard file version (`0.1.0.0`) and match between `HomeCanvasPcStats.exe` and the executable in the self-contained ZIP. It prints version and SHA-256 of host, wizard and host ZIP; expected output:
 
 ```text
 Versione: 0.1.0
@@ -140,15 +139,15 @@ The checksum **detects corruption and modifications** with respect to the expect
 
 Full procedure, checks and troubleshooting: [`docs/install.md`](install.md).
 
-- **Recommended path (PC side):** wizard `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` with UAC (section 2 of `docs/install.md`). The wizard must be started from the extracted package folder: it checks prerequisites, host version/SHA-256, `Private` network, port, explicit PawnIO choice (separate installation with hash/version/signature verification or `cpu.temp` `n/d`), runs `host\install.ps1`, guides the public CA onto the Pi via OpenSSH and offers maintenance, uninstallation and `-RemoveData`.
-- **Manual fallback:** sections 3–6 of `docs/install.md` (`host\install.ps1 -PanelIp ... -ListenAddress ... -PanelUser ... -GenerateToken`, `scp`/`ssh` commands of `tools\install-panel-ca.sh`, `-Verify`).
+- **Recommended path (PC side):** wizard `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` with UAC (section 2 of `docs/install.md`). The wizard must be started from the extracted package folder: it checks prerequisites, host version/SHA-256, `Private` network, port, explicit PawnIO choice (separate installation with hash/version/signature verification or `cpu.temp` `n/d`), runs `host\install.ps1`, shows the self-signed server certificate's SHA-256 fingerprint with a copy button for the tile, and offers maintenance, uninstallation and `-RemoveData`. No CA is installed on the Pi.
+- **Manual fallback:** sections 3–6 of `docs/install.md` (`host\install.ps1 -PanelIp ... -ListenAddress ... -PanelUser ... -GenerateToken`, `Certificate fingerprint (SHA-256)` output, `-Verify`).
 - **HomeCanvas widget:** section 7 of `docs/install.md` — third-party library `dms1e4/PFMonitor` from the public repository (recommended, verified in #29) or single-file Custom widget `exports\dms1e4_pc_stats_custom.dart` as local/fallback path. To adjust the tile size, besides resizing, it is recommended to use **Text size** from the web dashboard (tile editor → Widget panel → `Save to panel`).
 - **Recovery/reset to a clean state:**
   1. extract the package into a new folder and verify it (section 3);
-  2. if the host is still installed and working without data changes, a reinstall/update from the package without `-GenerateToken` preserves existing CA, certificates and token; verify with `install.ps1 -Verify`;
-  3. if starting from scratch or the PC was lost: uninstall any existing host with `uninstall.ps1` (to also remove data, **irreversible**, `-RemoveData`), run the wizard (or the manual commands) from the extracted package, copy the new public `ca.crt` to the Pi if needed for manual `curl` checks, and update `Address`, `Certificate fingerprint (SHA-256)` and `Token` in the widget (the widget pins the PC certificate fingerprint and does not require the CA in the Pi trust store);
+  2. if the host is still installed and working without data changes, a reinstall/update from the package without `-GenerateToken` preserves existing self-signed server certificate, key and token; legacy CA files are removed from `C:\ProgramData\HomeCanvasPcStats`; verify with `install.ps1 -Verify`;
+  3. if starting from scratch or the PC was lost: uninstall any existing host with `uninstall.ps1` (to also remove data, **irreversible**, `-RemoveData`), run the wizard (or the manual commands) from the extracted package, copy the new `Certificate fingerprint (SHA-256)` shown by the installer/wizard, and update `Address`, `Certificate fingerprint (SHA-256)` and `Token` in the widget. No CA needs to be installed on the Pi; if an older version installed `pfmonitor-host-ca.crt`, remove it with the cleanup procedure in section 6/11.3 of `docs/install.md`;
   4. if the PC has been rebooted/formatted, verify that the firewall rule and service are present with `install.ps1 -Verify -PanelIp <IP_PI>` and `Get-Service HomeCanvasPcStats`;
-  5. full details, including removing the widget, the CA from the Pi and uninstalling PawnIO separately, in section 11 of `docs/install.md`.
+  5. full details, including removing the widget, any legacy CA from the Pi and uninstalling PawnIO separately, in section 11 of `docs/install.md`.
 
 ## 5. Licenses, notices and PawnIO
 

@@ -1,14 +1,11 @@
-# Gestione idempotente di CA locale, certificato server ed export pubblico (issue #23).
+# Gestione idempotente del certificato server self-signed e dell'impronta SHA-256 (issue #58).
 # Funzioni PowerShell 5.1 compatibili; il supporto crittografico PEM/ASN.1 e' in C#.
 # Solo ASCII per compatibilita' con Windows PowerShell 5.1.
 
-$script:CaCertificateFileName = 'ca.crt'
-$script:CaPrivateKeyFileName = 'ca.key'
+$script:LegacyCaCertificateFileName = 'ca.crt'
+$script:LegacyCaPrivateKeyFileName = 'ca.key'
 $script:InstallMetadataFileName = 'install.json'
-$script:DefaultCaValidityDays = 3650
 $script:DefaultServerValidityDays = 397
-$script:DefaultServerRenewBeforeDays = 30
-$script:DefaultCaRenewBeforeDays = 90
 
 $script:InstallerCertificateHelperSource = @'
 using System;
@@ -87,66 +84,14 @@ namespace HomeCanvasPcStats.Installer
             {
                 byte[] hash = sha.ComputeHash(cert.RawData);
                 StringBuilder builder = new StringBuilder(hash.Length * 2);
-                for (int i = 0; i < hash.Length; i++) builder.Append(hash[i].ToString("X2"));
+                for (int i = 0; i < hash.Length; i++) builder.Append(hash[i].ToString("x2"));
                 return builder.ToString();
             }
         }
 
-        public static string ValidateCertificateAuthority(string certPem, string keyPem, DateTimeOffset now)
+        public static string ValidateServerCertificate(string certPem, string keyPem, string ipv4, DateTimeOffset now)
         {
             X509Certificate2 cert = null;
-            try
-            {
-                cert = LoadCertificateFromPem(certPem);
-                string validity = CheckValidity(cert, now);
-                if (validity != null) return validity;
-
-                bool isCa;
-                if (!TryGetBasicConstraints(cert, out isCa) || !isCa)
-                    return "Il certificato CA non dichiara basicConstraints CA:TRUE.";
-                bool keyCertSign;
-                if (!TryGetKeyUsage(cert, out keyCertSign) || !keyCertSign)
-                    return "Il certificato CA non dichiara keyCertSign.";
-
-                using (RSA caKey = RSACertificateExtensions.GetRSAPublicKey(cert))
-                {
-                    if (caKey == null) return "La CA deve usare una chiave RSA.";
-                    if (caKey.KeySize < 2048) return "La chiave della CA deve essere di almeno 2048 bit.";
-                    string signatureError = VerifyCertificateSignature(cert, caKey);
-                    if (signatureError != null) return signatureError;
-                }
-
-                if (string.IsNullOrWhiteSpace(keyPem))
-                    return "Chiave privata della CA assente.";
-                try
-                {
-                    RSAParameters privateParams = ParseRsaPrivateKeyPem(keyPem);
-                    if (!PrivateKeyMatchesCertificate(cert, privateParams))
-                        return "La chiave privata non corrisponde al certificato CA.";
-                    if (privateParams.Modulus == null || privateParams.Modulus.Length * 8 < 2048)
-                        return "La chiave privata della CA deve essere di almeno 2048 bit.";
-                }
-                catch (Exception ex)
-                {
-                    return "Chiave privata della CA non valida: " + ex.Message;
-                }
-
-                return null;
-            }
-            catch (Exception ex)
-            {
-                return "Certificato CA non valido: " + ex.Message;
-            }
-            finally
-            {
-                if (cert != null) cert.Dispose();
-            }
-        }
-
-        public static string ValidateServerCertificate(string certPem, string keyPem, string caCertPem, string ipv4, DateTimeOffset now)
-        {
-            X509Certificate2 cert = null;
-            X509Certificate2 caCert = null;
             try
             {
                 if (string.IsNullOrWhiteSpace(ipv4)) return "Indirizzo IP di ascolto mancante.";
@@ -154,17 +99,13 @@ namespace HomeCanvasPcStats.Installer
                 if (!IPAddress.TryParse(ipv4, out expectedIp) || expectedIp.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
                     return "Indirizzo IP di ascolto non valido.";
                 cert = LoadCertificateFromPem(certPem);
-                caCert = LoadCertificateFromPem(caCertPem);
                 string validity = CheckValidity(cert, now);
                 if (validity != null) return validity;
-                string caValidity = CheckValidity(caCert, now);
-                if (caValidity != null) return "CA non valida: " + caValidity;
-                bool caIsCa;
-                if (!TryGetBasicConstraints(caCert, out caIsCa) || !caIsCa)
-                    return "Il certificato CA non dichiara basicConstraints CA:TRUE.";
 
                 bool isCa;
-                if (TryGetBasicConstraints(cert, out isCa) && isCa)
+                if (!TryGetBasicConstraints(cert, out isCa))
+                    return "Il certificato server non dichiara basicConstraints CA:FALSE.";
+                if (isCa)
                     return "Il certificato server non puo' essere una CA.";
                 if (!HasExtendedKeyUsage(cert, "1.3.6.1.5.5.7.3.1"))
                     return "Il certificato server non dichiara l'uso serverAuth.";
@@ -190,6 +131,14 @@ namespace HomeCanvasPcStats.Installer
                     }
                 }
 
+                byte keyUsageBits;
+                if (!TryGetKeyUsageBits(cert, out keyUsageBits))
+                    return "Il certificato server non dichiara keyUsage.";
+                if ((keyUsageBits & 0x80) == 0)
+                    return "Il certificato server non dichiara keyUsage digitalSignature.";
+                if (isRsa && (keyUsageBits & 0x20) == 0)
+                    return "La chiave RSA del certificato server non dichiara keyUsage keyEncipherment.";
+
                 if (!string.IsNullOrWhiteSpace(keyPem))
                 {
                     if (!isRsa)
@@ -212,13 +161,6 @@ namespace HomeCanvasPcStats.Installer
                     }
                 }
 
-                using (RSA caKey = RSACertificateExtensions.GetRSAPublicKey(caCert))
-                {
-                    if (caKey == null) return "La CA deve usare una chiave RSA.";
-                    string signatureError = VerifyCertificateSignature(cert, caKey);
-                    if (signatureError != null)
-                        return "Il certificato server non e' firmato dalla CA indicata: " + signatureError;
-                }
                 return null;
             }
             catch (Exception ex)
@@ -228,7 +170,34 @@ namespace HomeCanvasPcStats.Installer
             finally
             {
                 if (cert != null) cert.Dispose();
-                if (caCert != null) caCert.Dispose();
+            }
+        }
+
+        public static string ValidateSelfSignedServerCertificate(string certPem, string keyPem, string ipv4, DateTimeOffset now)
+        {
+            string validation = ValidateServerCertificate(certPem, keyPem, ipv4, now);
+            if (validation != null) return validation;
+            X509Certificate2 cert = null;
+            try
+            {
+                cert = LoadCertificateFromPem(certPem);
+                if (!string.Equals(cert.Subject, cert.Issuer, StringComparison.Ordinal))
+                    return "Il certificato server non e' self-signed (subject e issuer diversi).";
+                using (RSA rsa = RSACertificateExtensions.GetRSAPublicKey(cert))
+                {
+                    if (rsa == null) return "Il certificato server self-signed deve usare una chiave RSA.";
+                    string signatureError = VerifyCertificateSignature(cert, rsa);
+                    if (signatureError != null) return "Firma self-signed non valida: " + signatureError;
+                }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return "Certificato server self-signed non valido: " + ex.Message;
+            }
+            finally
+            {
+                if (cert != null) cert.Dispose();
             }
         }
 
@@ -302,9 +271,9 @@ namespace HomeCanvasPcStats.Installer
             }
         }
 
-        private static bool TryGetKeyUsage(X509Certificate2 cert, out bool keyCertSign)
+        private static bool TryGetKeyUsageBits(X509Certificate2 cert, out byte bitsValue)
         {
-            keyCertSign = false;
+            bitsValue = 0;
             byte[] raw;
             if (!TryFindExtension(cert, "2.5.29.15", out raw)) return false;
             try
@@ -313,7 +282,7 @@ namespace HomeCanvasPcStats.Installer
                 byte tag;
                 byte[] bits = ReadTlv(raw, ref offset, out tag);
                 if (tag != 0x03 || bits.Length < 2) return false;
-                keyCertSign = (bits[1] & 0x04) != 0;
+                bitsValue = bits[1];
                 return true;
             }
             catch (Exception)
@@ -705,60 +674,10 @@ function Format-UtcTimestamp {
     return $Value.ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) + ' UTC'
 }
 
-function New-LocalCertificateAuthority {
-    [CmdletBinding()]
-    param(
-        [ValidateRange(1, 36500)][int]$ValidityDays = $script:DefaultCaValidityDays,
-        [ValidateRange(2048, 8192)][int]$KeySize = 3072,
-        [DateTimeOffset]$Now = ([DateTimeOffset]::UtcNow)
-    )
-
-    Initialize-InstallerCertificateHelper
-    $utcNow = $Now.ToUniversalTime()
-    $notBefore = $utcNow.AddMinutes(-5)
-    $notAfter = $utcNow.AddDays($ValidityDays)
-    $rsa = [Security.Cryptography.RSA]::Create($KeySize)
-    $cert = $null
-    try {
-        $request = New-Object Security.Cryptography.X509Certificates.CertificateRequest(
-            'CN=PFMonitor Local CA',
-            $rsa,
-            [Security.Cryptography.HashAlgorithmName]::SHA256,
-            [Security.Cryptography.RSASignaturePadding]::Pkcs1)
-        $request.CertificateExtensions.Add((New-Object Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($true, $false, 0, $true)))
-        $request.CertificateExtensions.Add((New-Object Security.Cryptography.X509Certificates.X509KeyUsageExtension(
-            ([Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyCertSign -bor [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::CrlSign),
-            $true)))
-        $request.CertificateExtensions.Add((New-Object Security.Cryptography.X509Certificates.X509SubjectKeyIdentifierExtension($request.PublicKey, $false)))
-        $cert = $request.CreateSelfSigned($notBefore, $notAfter)
-        $certificatePem = [HomeCanvasPcStats.Installer.CertificateHelper]::ExportCertificatePem($cert.RawData)
-        $privateKeyPem = [HomeCanvasPcStats.Installer.CertificateHelper]::ExportRsaPrivateKeyPem($rsa.ExportParameters($true), $true)
-    }
-    finally {
-        if ($null -ne $cert) { $cert.Dispose() }
-        $rsa.Dispose()
-    }
-
-    $validationError = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateCertificateAuthority($certificatePem, $privateKeyPem, $utcNow)
-    if (-not [string]::IsNullOrEmpty($validationError)) {
-        throw "Generazione CA locale non valida: $validationError"
-    }
-
-    return [pscustomobject]@{
-        CertificatePem = $certificatePem
-        PrivateKeyPem = $privateKeyPem
-        NotBefore = $notBefore
-        NotAfter = $notAfter
-        Sha256 = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($certificatePem)
-    }
-}
-
 function New-ServerCertificate {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$ListenAddress,
-        [Parameter(Mandatory = $true)][string]$CaCertificatePem,
-        [Parameter(Mandatory = $true)][string]$CaPrivateKeyPem,
         [ValidateRange(1, 3650)][int]$ValidityDays = $script:DefaultServerValidityDays,
         [DateTimeOffset]$Now = ([DateTimeOffset]::UtcNow)
     )
@@ -771,27 +690,9 @@ function New-ServerCertificate {
     $utcNow = $Now.ToUniversalTime()
     $notBefore = $utcNow.AddMinutes(-5)
     $notAfter = $utcNow.AddDays($ValidityDays)
-    $caNotAfter = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateNotAfter($CaCertificatePem)
-    if ($caNotAfter -lt $notAfter) {
-        $notAfter = $caNotAfter.AddMinutes(-1)
-    }
-    if ($notAfter -le $notBefore.AddMinutes(1)) {
-        throw 'La CA locale e'' scaduta o in scadenza: eseguire install.ps1 -RotateCa.'
-    }
-
-    $caRsa = $null
-    $caCert = $null
-    $caIssuer = $null
     $serverRsa = $null
     $cert = $null
-    $rng = $null
     try {
-        $caParameters = [HomeCanvasPcStats.Installer.CertificateHelper]::ParseRsaPrivateKeyPem($CaPrivateKeyPem)
-        $caRsa = [Security.Cryptography.RSA]::Create()
-        $caRsa.ImportParameters($caParameters)
-        $caCert = [HomeCanvasPcStats.Installer.CertificateHelper]::LoadCertificateFromPem($CaCertificatePem)
-        $caIssuer = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::CopyWithPrivateKey($caCert, $caRsa)
-
         $serverRsa = [Security.Cryptography.RSA]::Create(2048)
         $request = New-Object Security.Cryptography.X509Certificates.CertificateRequest(
             ("CN=PFMonitor Host {0}" -f $listenIp),
@@ -810,30 +711,19 @@ function New-ServerCertificate {
         $request.CertificateExtensions.Add($san.Build())
         $request.CertificateExtensions.Add((New-Object Security.Cryptography.X509Certificates.X509SubjectKeyIdentifierExtension($request.PublicKey, $false)))
 
-        $serial = New-Object byte[] 16
-        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-        do {
-            $rng.GetBytes($serial)
-            $serial[0] = $serial[0] -band 0x7F
-        } while (@($serial | Where-Object { $_ -ne 0 }).Count -eq 0)
-
-        $cert = $request.Create($caIssuer, $notBefore, $notAfter, $serial)
+        $cert = $request.CreateSelfSigned($notBefore, $notAfter)
         $certificatePem = [HomeCanvasPcStats.Installer.CertificateHelper]::ExportCertificatePem($cert.RawData)
         $privateKeyPem = [HomeCanvasPcStats.Installer.CertificateHelper]::ExportRsaPrivateKeyPem($serverRsa.ExportParameters($true), $true)
     }
     finally {
-        if ($null -ne $rng) { $rng.Dispose() }
         if ($null -ne $cert) { $cert.Dispose() }
-        if ($null -ne $caIssuer) { $caIssuer.Dispose() }
-        if ($null -ne $caCert) { $caCert.Dispose() }
         if ($null -ne $serverRsa) { $serverRsa.Dispose() }
-        if ($null -ne $caRsa) { $caRsa.Dispose() }
     }
 
-    $validationError = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate(
-        $certificatePem, $privateKeyPem, $CaCertificatePem, $listenIp, $utcNow)
+    $validationError = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateSelfSignedServerCertificate(
+        $certificatePem, $privateKeyPem, $listenIp, $utcNow)
     if (-not [string]::IsNullOrEmpty($validationError)) {
-        throw "Generazione certificato server non valida: $validationError"
+        throw "Generazione certificato server self-signed non valida: $validationError"
     }
 
     $actualNotAfter = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateNotAfter($certificatePem)
@@ -852,18 +742,30 @@ function Get-OptionalTextFile {
     try { return [IO.File]::ReadAllText($Path) } catch { return $null }
 }
 
+function Remove-ObsoleteCaFiles {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string]$DataDirectory)
+
+    $removed = New-Object System.Collections.Generic.List[string]
+    if (-not [IO.Directory]::Exists($DataDirectory)) { return @() }
+    foreach ($name in @($script:LegacyCaCertificateFileName, $script:LegacyCaPrivateKeyFileName)) {
+        $path = Join-Path $DataDirectory $name
+        if ([IO.File]::Exists($path)) {
+            [IO.File]::Delete($path)
+            $removed.Add($name)
+        }
+    }
+    return $removed.ToArray()
+}
+
 function Resolve-CertificatePlan {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$DataDirectory,
         [Parameter(Mandatory = $true)][string]$ListenAddress,
         [switch]$RenewCertificate,
-        [switch]$RotateCa,
         [DateTimeOffset]$Now = ([DateTimeOffset]::UtcNow),
-        [ValidateRange(1, 36500)][int]$CaValidityDays = $script:DefaultCaValidityDays,
-        [ValidateRange(1, 3650)][int]$ServerValidityDays = $script:DefaultServerValidityDays,
-        [ValidateRange(0, 3650)][int]$ServerRenewBeforeDays = $script:DefaultServerRenewBeforeDays,
-        [ValidateRange(0, 3650)][int]$CaRenewBeforeDays = $script:DefaultCaRenewBeforeDays
+        [ValidateRange(1, 3650)][int]$ServerValidityDays = $script:DefaultServerValidityDays
     )
 
     Initialize-InstallerCertificateHelper
@@ -873,129 +775,62 @@ function Resolve-CertificatePlan {
     $listenIp = $ListenAddress.Trim()
     $utcNow = $Now.ToUniversalTime()
 
-    $caCertPath = Join-Path $DataDirectory $script:CaCertificateFileName
-    $caKeyPath = Join-Path $DataDirectory $script:CaPrivateKeyFileName
     $serverCertPath = Join-Path $DataDirectory 'server.crt'
     $serverKeyPath = Join-Path $DataDirectory 'server.key'
-
-    $caCertPem = Get-OptionalTextFile -Path $caCertPath
-    $caKeyPem = Get-OptionalTextFile -Path $caKeyPath
     $serverCertPem = Get-OptionalTextFile -Path $serverCertPath
     $serverKeyPem = Get-OptionalTextFile -Path $serverKeyPath
-
-    $caExisted = ($null -ne $caCertPem) -or ($null -ne $caKeyPem)
     $serverExisted = ($null -ne $serverCertPem) -or ($null -ne $serverKeyPem)
-
-    $caValidationError = $null
-    $caNotAfter = $null
-    $caUsable = $false
-    if ($null -ne $caCertPem -and $null -ne $caKeyPem) {
-        $caValidationError = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateCertificateAuthority($caCertPem, $caKeyPem, $utcNow)
-        if ([string]::IsNullOrEmpty($caValidationError)) {
-            $caNotAfter = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateNotAfter($caCertPem)
-            $caUsable = $caNotAfter -gt $utcNow.AddDays($CaRenewBeforeDays)
-        }
-    }
 
     $serverValidationError = $null
     $serverNotAfter = $null
     $serverUsable = $false
-    if ($null -ne $caCertPem -and $null -ne $serverCertPem -and $null -ne $serverKeyPem) {
+    if ($null -ne $serverCertPem -and $null -ne $serverKeyPem) {
         $serverValidationError = [HomeCanvasPcStats.Installer.CertificateHelper]::ValidateServerCertificate(
-            $serverCertPem, $serverKeyPem, $caCertPem, $listenIp, $utcNow)
+            $serverCertPem, $serverKeyPem, $listenIp, $utcNow)
         if ([string]::IsNullOrEmpty($serverValidationError)) {
             $serverNotAfter = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateNotAfter($serverCertPem)
-            $serverUsable = $serverNotAfter -gt $utcNow.AddDays($ServerRenewBeforeDays)
+            $serverUsable = $true
         }
     }
 
-    $rotateCaRequested = [bool]$RotateCa
-    $rotateCaNeeded = $rotateCaRequested -or (-not $caUsable)
-    if ($rotateCaNeeded) {
-        $reason = if ($rotateCaRequested) {
-            'rotazione CA richiesta (-RotateCa)'
-        }
-        elseif ($null -eq $caCertPem -or $null -eq $caKeyPem) {
-            'CA locale assente'
-        }
-        elseif (-not [string]::IsNullOrEmpty($caValidationError)) {
-            "CA locale non valida: $caValidationError"
-        }
-        else {
-            ('CA locale in scadenza il {0}' -f (Format-UtcTimestamp -Value $caNotAfter))
-        }
-
-        $ca = New-LocalCertificateAuthority -ValidityDays $CaValidityDays -Now $utcNow
-        $server = New-ServerCertificate -ListenAddress $listenIp -CaCertificatePem $ca.CertificatePem -CaPrivateKeyPem $ca.PrivateKeyPem -ValidityDays $ServerValidityDays -Now $utcNow
-        $action = if ($caExisted) { 'rotated-ca' } else { 'created' }
-        return [pscustomobject]@{
-            Action = $action
-            Reason = $reason
-            WriteCaCertificate = $true
-            WriteCaPrivateKey = $true
-            WriteServerCertificate = $true
-            WriteServerPrivateKey = $true
-            CaCertificatePem = $ca.CertificatePem
-            CaPrivateKeyPem = $ca.PrivateKeyPem
-            ServerCertificatePem = $server.CertificatePem
-            ServerPrivateKeyPem = $server.PrivateKeyPem
-            CaNotAfter = $ca.NotAfter
-            ServerNotAfter = $server.NotAfter
-            CaSha256 = $ca.Sha256
-            ServerSha256 = $server.Sha256
-        }
-    }
-
-    $renewServerRequested = [bool]$RenewCertificate
-    $renewServerNeeded = $renewServerRequested -or (-not $serverUsable)
-    if ($renewServerNeeded) {
-        $reason = if ($renewServerRequested) {
+    $renewRequested = [bool]$RenewCertificate
+    $renewNeeded = $renewRequested -or (-not $serverUsable)
+    if ($renewNeeded) {
+        $reason = if ($renewRequested) {
             'rinnovo certificato server richiesto (-RenewCertificate)'
         }
         elseif ($null -eq $serverCertPem -or $null -eq $serverKeyPem) {
-            'certificato server assente'
+            'certificato server o chiave privata assenti'
         }
         elseif (-not [string]::IsNullOrEmpty($serverValidationError)) {
             "certificato server non valido: $serverValidationError"
         }
         else {
-            ('certificato server in scadenza il {0}' -f (Format-UtcTimestamp -Value $serverNotAfter))
+            'certificato server da rigenerare'
         }
 
-        $server = New-ServerCertificate -ListenAddress $listenIp -CaCertificatePem $caCertPem -CaPrivateKeyPem $caKeyPem -ValidityDays $ServerValidityDays -Now $utcNow
+        $server = New-ServerCertificate -ListenAddress $listenIp -ValidityDays $ServerValidityDays -Now $utcNow
         $action = if ($serverExisted) { 'renewed-server' } else { 'created' }
         return [pscustomobject]@{
             Action = $action
             Reason = $reason
-            WriteCaCertificate = $false
-            WriteCaPrivateKey = $false
             WriteServerCertificate = $true
             WriteServerPrivateKey = $true
-            CaCertificatePem = $caCertPem
-            CaPrivateKeyPem = $null
             ServerCertificatePem = $server.CertificatePem
             ServerPrivateKeyPem = $server.PrivateKeyPem
-            CaNotAfter = $caNotAfter
             ServerNotAfter = $server.NotAfter
-            CaSha256 = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($caCertPem)
             ServerSha256 = $server.Sha256
         }
     }
 
     return [pscustomobject]@{
         Action = 'kept'
-        Reason = 'CA locale e certificato server esistenti validi'
-        WriteCaCertificate = $false
-        WriteCaPrivateKey = $false
+        Reason = 'certificato server esistente valido'
         WriteServerCertificate = $false
         WriteServerPrivateKey = $false
-        CaCertificatePem = $caCertPem
-        CaPrivateKeyPem = $null
         ServerCertificatePem = $serverCertPem
         ServerPrivateKeyPem = $null
-        CaNotAfter = $caNotAfter
         ServerNotAfter = $serverNotAfter
-        CaSha256 = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($caCertPem)
         ServerSha256 = [HomeCanvasPcStats.Installer.CertificateHelper]::GetCertificateSha256($serverCertPem)
     }
 }
@@ -1007,8 +842,9 @@ function New-InstallMetadataJson {
         [Parameter(Mandatory = $true)][ValidateRange(1, 65535)][int]$Port,
         [Parameter(Mandatory = $true)][string]$PanelIp,
         [Parameter(Mandatory = $true)][string]$PanelUser,
-        [Parameter(Mandatory = $true)][bool]$ManagedCa,
-        [AllowEmptyString()][string]$CaExportPath = '',
+        [switch]$ExternalCertificate,
+        [AllowEmptyString()][string]$CertificateFingerprint = '',
+        [AllowEmptyString()][string]$ServerExpiresUtc = '',
         $CertificatePlan = $null
     )
 
@@ -1017,10 +853,10 @@ function New-InstallMetadataJson {
         if ($null -eq $Value) { return '' }
         return ([DateTimeOffset]$Value).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
     }
-    $caExpires = ''
-    $serverExpires = ''
+    $fingerprint = $CertificateFingerprint.Trim().ToLowerInvariant()
+    $serverExpires = $ServerExpiresUtc.Trim()
     if ($null -ne $CertificatePlan) {
-        $caExpires = & $formatExpiry $CertificatePlan.CaNotAfter
+        $fingerprint = ([string]$CertificatePlan.ServerSha256).Trim().ToLowerInvariant()
         $serverExpires = & $formatExpiry $CertificatePlan.ServerNotAfter
     }
     $metadata = [ordered]@{
@@ -1028,50 +864,11 @@ function New-InstallMetadataJson {
         port = $Port
         panelIp = $PanelIp
         panelUser = $PanelUser
-        managedCa = $ManagedCa
-        caExportPath = $CaExportPath
-        caExpiresUtc = $caExpires
+        certificateFingerprint = $fingerprint
         serverExpiresUtc = $serverExpires
+        externalCertificate = [bool]$ExternalCertificate
     }
     return ($metadata | ConvertTo-Json -Compress)
-}
-
-function Export-CaCertificate {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory = $true)][string]$DataDirectory,
-        [Parameter(Mandatory = $true)][string]$CaCertificatePem,
-        [string]$ExportCaTo
-    )
-
-    $dataCaPath = [IO.Path]::GetFullPath((Join-Path $DataDirectory $script:CaCertificateFileName))
-    $exportPath = $dataCaPath
-    if (-not [string]::IsNullOrWhiteSpace($ExportCaTo)) {
-        $exportPath = [IO.Path]::GetFullPath($ExportCaTo)
-    }
-    if ($exportPath -ieq $dataCaPath) {
-        return $dataCaPath
-    }
-
-    foreach ($blockedName in @($script:CaPrivateKeyFileName, 'server.key', 'server.crt', 'config.json', 'token.json')) {
-        $blockedPath = [IO.Path]::GetFullPath((Join-Path $DataDirectory $blockedName))
-        if ($exportPath -ieq $blockedPath) {
-            throw "ExportCaTo non puo' sovrascrivere un file di dati dell'host: $exportPath"
-        }
-    }
-    if ([IO.Directory]::Exists($exportPath)) {
-        throw "ExportCaTo indica una cartella, non un file: $exportPath"
-    }
-
-    $exportDirectory = [IO.Path]::GetDirectoryName($exportPath)
-    if (-not [IO.Directory]::Exists($exportDirectory)) {
-        [IO.Directory]::CreateDirectory($exportDirectory) | Out-Null
-    }
-    $existing = Get-OptionalTextFile -Path $exportPath
-    if ($existing -ne $CaCertificatePem) {
-        Write-Utf8FileAtomic -Path $exportPath -Content $CaCertificatePem
-    }
-    return $exportPath
 }
 
 function Save-ManagedCertificatePlan {
@@ -1079,52 +876,37 @@ function Save-ManagedCertificatePlan {
     param(
         [Parameter(Mandatory = $true)]$Plan,
         [Parameter(Mandatory = $true)][string]$DataDirectory,
-        [AllowNull()][string]$ServiceSid,
-        [string]$ExportCaTo
+        [AllowNull()][string]$ServiceSid
     )
 
-    $caCertPath = Join-Path $DataDirectory $script:CaCertificateFileName
-    $caKeyPath = Join-Path $DataDirectory $script:CaPrivateKeyFileName
     $serverCertPath = Join-Path $DataDirectory 'server.crt'
     $serverKeyPath = Join-Path $DataDirectory 'server.key'
 
     $writeFile = {
-        param([string]$Path, [string]$Content, [bool]$ExcludeService)
+        param([string]$Path, [string]$Content)
         if ([string]::IsNullOrWhiteSpace($ServiceSid)) {
             Write-Utf8FileAtomic -Path $Path -Content $Content
         }
         else {
-            Write-RestrictedUtf8FileAtomic -Path $Path -Content $Content -ServiceSid $ServiceSid -ExcludeService:$ExcludeService
+            Write-RestrictedUtf8FileAtomic -Path $Path -Content $Content -ServiceSid $ServiceSid
         }
     }
 
-    if ($Plan.WriteCaCertificate) {
-        & $writeFile $caCertPath ([string]$Plan.CaCertificatePem) $false
-    }
-    elseif ([IO.File]::Exists($caCertPath) -and -not [string]::IsNullOrWhiteSpace($ServiceSid)) {
-        Set-RestrictedAcl -Path $caCertPath -ServiceSid $ServiceSid
-    }
-    if ($Plan.WriteCaPrivateKey) {
-        & $writeFile $caKeyPath ([string]$Plan.CaPrivateKeyPem) $true
-    }
-    elseif ([IO.File]::Exists($caKeyPath) -and -not [string]::IsNullOrWhiteSpace($ServiceSid)) {
-        Set-RestrictedAcl -Path $caKeyPath -ServiceSid $ServiceSid -ExcludeService
-    }
     if ($Plan.WriteServerCertificate) {
-        & $writeFile $serverCertPath ([string]$Plan.ServerCertificatePem) $false
+        & $writeFile $serverCertPath ([string]$Plan.ServerCertificatePem)
     }
     elseif ([IO.File]::Exists($serverCertPath) -and -not [string]::IsNullOrWhiteSpace($ServiceSid)) {
         Set-RestrictedAcl -Path $serverCertPath -ServiceSid $ServiceSid
     }
     if ($Plan.WriteServerPrivateKey) {
-        & $writeFile $serverKeyPath ([string]$Plan.ServerPrivateKeyPem) $false
+        & $writeFile $serverKeyPath ([string]$Plan.ServerPrivateKeyPem)
     }
     elseif ([IO.File]::Exists($serverKeyPath) -and -not [string]::IsNullOrWhiteSpace($ServiceSid)) {
         Set-RestrictedAcl -Path $serverKeyPath -ServiceSid $ServiceSid
     }
 
-    $exportPath = Export-CaCertificate -DataDirectory $DataDirectory -CaCertificatePem ([string]$Plan.CaCertificatePem) -ExportCaTo $ExportCaTo
-    return $exportPath
+    $removed = @(Remove-ObsoleteCaFiles -DataDirectory $DataDirectory)
+    return $removed
 }
 
 function Get-InstallSummaryLines {
@@ -1133,61 +915,48 @@ function Get-InstallSummaryLines {
         [Parameter(Mandatory = $true)][string]$ListenAddress,
         [Parameter(Mandatory = $true)][ValidateRange(1, 65535)][int]$Port,
         [Parameter(Mandatory = $true)][string]$PanelIp,
-        [Parameter(Mandatory = $true)][string]$PanelUser,
-        [Parameter(Mandatory = $true)][string]$CaCertificatePath,
+        [string]$PanelUser = 'pi',
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$CertificateFingerprint,
         [Parameter(Mandatory = $true)][string]$InstallScriptPath,
-        [Parameter(Mandatory = $true)][string]$PanelCaScriptPath,
-        [string]$CaExpires = '',
         [string]$ServerExpires = '',
         [switch]$ExternalCertificate,
         [switch]$TokenGenerated,
-        [switch]$CaRotated,
-        [switch]$ServerRenewed
+        [switch]$CertificateChanged
     )
 
     $scriptFull = [IO.Path]::GetFullPath($InstallScriptPath)
-    $panelScriptFull = [IO.Path]::GetFullPath($PanelCaScriptPath)
-    $caFull = [IO.Path]::GetFullPath($CaCertificatePath)
     $url = 'https://{0}:{1}/v1/stats' -f $ListenAddress, $Port
     $healthUrl = 'https://{0}:{1}/v1/health' -f $ListenAddress, $Port
     $renewCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" -PanelIp {1} -ListenAddress {2} -Port {3} -PanelUser {4} -RenewCertificate' -f $scriptFull, $PanelIp, $ListenAddress, $Port, $PanelUser
-    $rotateCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" -PanelIp {1} -ListenAddress {2} -Port {3} -PanelUser {4} -RotateCa' -f $scriptFull, $PanelIp, $ListenAddress, $Port, $PanelUser
     $verifyCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" -Verify -PanelIp {1}' -f $scriptFull, $PanelIp
     $updateRuleCommand = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" -PanelIp <NUOVO_IP_PANNELLO> -ListenAddress {1} -Port {2}' -f $scriptFull, $ListenAddress, $Port
+    $fingerprintText = if ([string]::IsNullOrWhiteSpace($CertificateFingerprint)) { 'n/d' } else { $CertificateFingerprint.Trim().ToLowerInvariant() }
 
-    $remoteCa = '/tmp/pfmonitor-ca.crt'
-    $remoteScript = '/tmp/install-panel-ca.sh'
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add('Riepilogo installazione HomeCanvasPcStats:')
     $lines.Add(("  URL widget (HTTPS): {0}" -f $url))
     $lines.Add(("  Verifica salute: {0}" -f $healthUrl))
     $lines.Add(("  Pannello autorizzato dal firewall: {0} (profilo Private, solo TCP/{1})" -f $PanelIp, $Port))
+    $lines.Add(("  Certificate fingerprint (SHA-256): {0}" -f $fingerprintText))
+    $lines.Add(("  Copiare l'impronta nell'opzione Certificate fingerprint (SHA-256) del tile HomeCanvas (Address {0})." -f $url))
+    $lines.Add(("  Scadenza certificato server: {0}" -f $(if ($ServerExpires) { $ServerExpires } else { 'n/d' })))
     if ($ExternalCertificate) {
-        $lines.Add('  Certificato server: esterno fornito all''installer; CA locale non generata/esportata.')
-        $lines.Add('  CA pubblica: installare sul Pi la CA che ha firmato il certificato esterno.')
+        $lines.Add('  Certificato server: esterno fornito all''installer; nessuna CA locale generata o esportata.')
     }
     else {
-        $lines.Add(("  Certificato pubblico CA da copiare sul Pi: {0}" -f $caFull))
-        $lines.Add(("  Scadenza CA: {0}; scadenza certificato server: {1}" -f $(if ($CaExpires) { $CaExpires } else { 'n/d' }), $(if ($ServerExpires) { $ServerExpires } else { 'n/d' })))
-        $lines.Add('  Comandi per installare la CA sul Pi (eseguire da un altro computer con OpenSSH):')
-        $lines.Add(("    scp `"{0}`" {1}@{2}:{3}" -f $caFull, $PanelUser, $PanelIp, $remoteCa))
-        $lines.Add(("    scp `"{0}`" {1}@{2}:{3}" -f $panelScriptFull, $PanelUser, $PanelIp, $remoteScript))
-        $lines.Add(("    ssh {0}@{1} `"chmod +x {2} && {2} {3}`"" -f $PanelUser, $PanelIp, $remoteScript, $remoteCa))
-        if ($CaRotated) {
-            $lines.Add('  CA locale nuova o ruotata: i comandi scp/ssh sopra sostituiscono la CA sul Pi; riavviare HomeCanvas (lo script lo fa se presente).')
-        }
-        if ($ServerRenewed) {
-            $lines.Add('  Certificato server rinnovato con la stessa CA: nessuna modifica necessaria sul Pi.')
-        }
+        $lines.Add(('  Certificato server: self-signed per {0}; conservato fino a -RenewCertificate o cambio IP del PC.' -f $ListenAddress))
     }
+    if ($CertificateChanged) {
+        $lines.Add('  Certificato server nuovo o rigenerato: l''impronta SHA-256 e'' cambiata; aggiornare l''opzione Certificate fingerprint (SHA-256) nel tile e salvare.')
+    }
+    $lines.Add('  Se in passato era stata installata la CA pubblica sul Raspberry Pi, rimuoverla secondo la guida (pulizia della CA sul Pi).')
     $lines.Add(("  IP del pannello: mantenere {0} stabile con una prenotazione DHCP, perche' la regola firewall e' limitata a questo IP." -f $PanelIp))
-    $lines.Add(("  Se l'IP del pannello cambia, aggiornare la regola firewall senza ruotare i certificati con: {0}" -f $updateRuleCommand))
+    $lines.Add(("  Se l'IP del pannello cambia, aggiornare la regola firewall senza rigenerare il certificato con: {0}" -f $updateRuleCommand))
     if ($ExternalCertificate) {
-        $lines.Add('  Certificato esterno: rinnovo e rotazione sono gestiti manualmente; per la gestione automatica di CA e certificato server omettere -CertificatePath/-PrivateKeyPath.')
+        $lines.Add('  Certificato esterno: rinnovo e sostituzione sono gestiti manualmente; per la gestione automatica del certificato self-signed omettere -CertificatePath/-PrivateKeyPath.')
     }
     else {
-        $lines.Add(("  Rinnovo certificato server (stessa CA, nessuna azione sul Pi): {0}" -f $renewCommand))
-        $lines.Add(("  Rotazione CA + certificato server (richiede di nuovo i comandi scp/ssh sul Pi): {0}" -f $rotateCommand))
+        $lines.Add(("  Rinnovo esplicito certificato server (nuova impronta SHA-256 da aggiornare nel tile): {0}" -f $renewCommand))
     }
     $lines.Add(("  Verifica post-installazione: {0}" -f $verifyCommand))
     if ($TokenGenerated) {

@@ -37,7 +37,7 @@ internal static class Program
         {
             MessageBox.Show(
                 "Pacchetto PFMonitor non trovato.\n\n" +
-                "Posizionare PFMonitor.Setup.exe nella cartella del pacchetto che contiene host\\install.ps1, host\\artifacts\\publish\\win-x64\\HomeCanvasPcStats.exe e tools\\install-panel-ca.sh, " +
+                "Posizionare PFMonitor.Setup.exe nella cartella del pacchetto che contiene host\\install.ps1, host\\Installer*.ps1 e host\\artifacts\\publish\\win-x64\\HomeCanvasPcStats.exe, " +
                 "oppure avviarlo con --root <cartella del pacchetto>.\n\n" +
                 "Il repository privato non contiene download automatici: usare il pacchetto privato fornito dal proprietario.",
                 "PFMonitor Setup — pacchetto non trovato",

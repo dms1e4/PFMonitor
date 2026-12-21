@@ -50,7 +50,7 @@ def make_fixture(base_dir, version="0.1.0", overrides=None, add_tracked=None):
                 f"<Version>{version}</Version>"
                 "</PropertyGroup></Project>\n"
             )
-        elif relative == "tools/install-panel-ca.sh":
+        elif relative.endswith(".sh"):
             content = "#!/usr/bin/env bash\necho ok\n"
         else:
             content = f"contenuto di prova per {relative}\n"
@@ -244,11 +244,19 @@ class BuildPackageTests(unittest.TestCase):
     def test_crlf_shell_script_missing_binaries_and_version_mismatch_are_rejected(self):
         crlf_root, crlf_host, crlf_wizard = make_fixture(
             self.base / "crlf",
-            overrides={"tools/install-panel-ca.sh": "#!/usr/bin/env bash\r\necho ok\r\n"},
+            add_tracked={"tools/example.sh": "#!/usr/bin/env bash\r\necho ok\r\n"},
         )
         with self.assertRaises(pkg.PackageError) as ctx:
             self.build(crlf_root, crlf_host, crlf_wizard, out_name="crlf-out")
         self.assertIn("CR", str(ctx.exception))
+
+        legacy_root, legacy_host, legacy_wizard = make_fixture(
+            self.base / "legacy-ca",
+            add_tracked={"tools/install-panel-ca.sh": "#!/usr/bin/env bash\necho old\n"},
+        )
+        with self.assertRaises(pkg.PackageError) as ctx:
+            self.build(legacy_root, legacy_host, legacy_wizard, out_name="legacy-out")
+        self.assertIn("vietato", str(ctx.exception))
 
         root, host, wizard = make_fixture(self.base / "missing-bin")
         with self.assertRaises(pkg.PackageError) as ctx:
@@ -322,20 +330,21 @@ class RepositoryMetadataTests(unittest.TestCase):
             self.assertTrue(path.is_file(), license_file)
             self.assertGreater(path.stat().st_size, 100, license_file)
 
-    def test_shell_script_is_lf_and_verify_script_is_documented(self):
-        script = (REPO_ROOT / "tools/install-panel-ca.sh").read_bytes()
-        self.assertNotIn(b"\r", script)
-        self.assertTrue(script.endswith(b"\n"))
+    def test_package_excludes_legacy_ca_script_and_verify_script_is_documented(self):
         verify_script = (REPO_ROOT / "tools/verify-package.ps1").read_text(encoding="utf-8")
         for needle in (
             "SHA256SUMS.txt",
             "HomeCanvasPcStats.exe",
             "PFMonitor.Setup.exe",
             "OK: pacchetto PFMonitor",
-            "install-panel-ca.sh",
             "PawnIO",
         ):
             self.assertIn(needle, verify_script)
+        self.assertIn("tools/install-panel-ca.sh", verify_script)
+        self.assertIn("Script CA obsoleto", verify_script)
+        self.assertNotIn("tools/install-panel-ca.sh", pkg.VERSIONED_FILES)
+        self.assertFalse((REPO_ROOT / "tools/install-panel-ca.sh").exists())
+        self.assertFalse((REPO_ROOT / "tools/test_install_panel_ca.sh").exists())
         package_doc = (REPO_ROOT / "docs/package.md").read_text(encoding="utf-8")
         for needle in (
             "checksum",

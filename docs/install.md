@@ -3,7 +3,7 @@
 This guide walks you step by step from installation to use of the PFMonitor **PC stats** widget (`dms1e4_pc_stats`): the widget shows, on a HomeCanvas panel (Raspberry Pi), the CPU and GPU usage and temperature of a Windows PC on the same local network.
 
 - **Reference versions:** HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14), host `0.1.0`, wizard `PFMonitor.Setup.exe` `0.1.0` (file version `0.1.0.0`), widget `dms1e4_pc_stats` `0.5.0`, JSON schema `1`, 0.1.0 package `PFMonitor-0.1.0-private.zip` (see [`docs/package.md`](package.md)).
-- **Status:** multi-device user guide finalized in Phase 6 (#27), updated with the guided Windows wizard (#39), the end-to-end validation results (#26), the public repository / HomeCanvas third-party library verification (#29) and the British English widget strings, certificate pinning and Windows provenance (#56, #57, #59). For the end user, the main path on the PC side is the `PFMonitor.Setup.exe` wizard (section 2), distributed from <https://github.com/dms1e4/PFMonitor>, and the main path for the widget is the HomeCanvas third-party library `dms1e4/PFMonitor` (section 7.8); the manual commands in sections 3–6 and the Custom widget in section 7.4 remain the underlying reference, local test and troubleshooting fallback. The widget trusts only the PC's leaf certificate, pinned by the **Certificate fingerprint (SHA-256)** option during the TLS handshake; it does not use the Pi's system trust store. The PC side installer sets up a **Windows service** (`HomeCanvasPcStats`), a **firewall rule limited to the panel IP**, and optionally uses the third-party **PawnIO kernel driver** for CPU temperature (separate installation, explicit consent, hash/version/signature verified; without it CPU temperature shows `n/a` with `cpu_temp_unavailable`). The wizard path and the guide were verified on the real target PC and Pi on 20–21/12/2026 (evidence in [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md), [`docs/fase-5-e2e-report.md`](fase-5-e2e-report.md) and [`docs/fase-6-publication-report.md`](fase-6-publication-report.md); package in [`docs/package.md`](package.md) and [`docs/fase-6-package-report.md`](fase-6-package-report.md)). This English version of the guide was produced in #28.
+- **Status:** multi-device user guide finalized in Phase 6 (#27), updated with the guided Windows wizard (#39), the end-to-end validation results (#26), the public repository / HomeCanvas third-party library verification (#29), the British English widget strings, certificate pinning and Windows provenance (#56, #57, #59) and the self-signed host certificate model (#58). For the end user, the main path on the PC side is the `PFMonitor.Setup.exe` wizard (section 2), distributed from <https://github.com/dms1e4/PFMonitor>, and the main path for the widget is the HomeCanvas third-party library `dms1e4/PFMonitor` (section 7.8); the manual commands in sections 3–6 and the Custom widget in section 7.4 remain the underlying reference, local test and troubleshooting fallback. The host generates a self-signed server certificate for the PC IP, shows its SHA-256 fingerprint with `install.ps1`/`-Verify`/the wizard and keeps it byte-for-byte until an explicit renewal or IP change; the widget trusts only the PC's leaf certificate, pinned by the **Certificate fingerprint (SHA-256)** option during the TLS handshake, and **no CA is installed on the Pi**. The PC side installer sets up a **Windows service** (`HomeCanvasPcStats`), a **firewall rule limited to the panel IP**, and optionally uses the third-party **PawnIO kernel driver** for CPU temperature (separate installation, explicit consent, hash/version/signature verified; without it CPU temperature shows `n/a` with `cpu_temp_unavailable`). The wizard path and the guide were verified on the real target PC and Pi on 20–21/12/2026 (evidence in [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md), [`docs/fase-5-e2e-report.md`](fase-5-e2e-report.md) and [`docs/fase-6-publication-report.md`](fase-6-publication-report.md); package in [`docs/package.md`](package.md) and [`docs/fase-6-package-report.md`](fase-6-package-report.md); host certificate pinning model in [`docs/fase-6-host-cert-pinning-report.md`](fase-6-host-cert-pinning-report.md)). This English version of the guide was produced in #28.
 - **Scope:** private local network. The service uses no cloud, keeps no history and exposes no control commands; it only offers `GET /v1/health` and `GET /v1/stats` over HTTPS.
 
 > **Note on secrets:** tokens, private keys, private certificates and SSH passwords must never be written into screenshots, logs, chats, issues or repositories. In the commands below, the placeholders `<...>` must be replaced with your own values; `<TOKEN_GENERATO>` is not a real token.
@@ -13,7 +13,7 @@ This guide walks you step by step from installation to use of the PFMonitor **PC
 | Device | Role | What it must have |
 |---|---|---|
 | **Windows PC** | Host: `HomeCanvasPcStats` service that reads CPU/GPU and responds over HTTPS on port `8765`. | Windows 10/11 x64, PowerShell, administrator privileges (UAC) for the wizard/`install.ps1`/`-Verify`/`uninstall.ps1`, stable connection to the private LAN. The main path is the `PFMonitor.Setup.exe` wizard; .NET SDK 10 is needed only if you build the host or wizard from source. |
-| **Raspberry Pi** | HomeCanvas panel and editor server; it stores the widget configuration (including the pinned PC certificate fingerprint). | HomeCanvas 2.1.1+14 running, SSH access from the PC (username and password or key); `sudo` on the Pi only if you also install the public `ca.crt` for manual `curl` checks (not needed by the widget). |
+| **Raspberry Pi** | HomeCanvas panel and editor server; it stores the widget configuration (including the pinned PC certificate fingerprint). | HomeCanvas 2.1.1+14 running, SSH access only for optional manual checks or legacy CA cleanup (not needed for the widget); `sudo` on the Pi only for the optional legacy CA cleanup. No CA needs to be installed for the current host. |
 | **Panel screen/touch** | Physically needed to enable “Widgets written in Dart”, read the editor sign-in code and see the tile. No keyboard is needed on the Pi. | Working screen and touch; access to **Settings**. |
 | **Browser on a PC or phone** | Opens the HomeCanvas editor, adds the third-party library `dms1e4/PFMonitor` (or uploads the Custom widget fallback) and configures the tile. | Modern browser connected to the same private network; for the fallback, access to the widget file (on the PC or transferred to the phone). |
 | **Router / private network** | DHCP reservations for PC and Pi; no port forwarding. | Private IPv4 network (`10/8`, `172.16/12` or `192.168/16`), PC and Pi on the same LAN with no client isolation. |
@@ -23,10 +23,10 @@ Path diagram:
 ```text
 Browser (PC or phone) --http://<IP_PI>:8090--> Raspberry Pi running HomeCanvas
 Raspberry Pi (HomeCanvas) --pinned HTTPS /v1/stats /v1/health--> Windows PC (port 8765)
-Windows PC --scp/ssh (optional: public CA for manual curl checks)--> Raspberry Pi
+Windows PC --SSH (optional: legacy CA cleanup only)--> Raspberry Pi
 ```
 
-Widget traffic goes from the panel to the PC. The widget checks the PC certificate's SHA-256 fingerprint during the TLS handshake and rejects any other certificate before sending a request or token. The PC firewall rule accepts **only** the exact IP of the Pi, on the **Private** profile, TCP/`8765`, for the service program only. There is no HTTP fallback, no opening to the subnet and no port forwarding.
+Widget traffic goes from the panel to the PC. The PC presents a self-signed server certificate for the PC IP; the widget checks its SHA-256 fingerprint during the TLS handshake and rejects any other certificate before sending a request or token. No CA is installed on the Pi. The PC firewall rule accepts **only** the exact IP of the Pi, on the **Private** profile, TCP/`8765`, for the service program only. There is no HTTP fallback, no opening to the subnet and no port forwarding.
 
 ### 1.1 Placeholders used in the guide
 
@@ -45,7 +45,7 @@ Replace the values with those of your own network. The examples in parentheses a
 
 ## 2. Recommended path: guided Windows wizard (`PFMonitor.Setup.exe`)
 
-For the end user, the main path on the **PC side** is the Windows wizard `PFMonitor.Setup.exe` (issue #39). It is a small program with UAC elevation that reuses the same already-verified scripts from the package (`host\install.ps1`, `host\Installer*.ps1`, `host\InstallerVerify.ps1`, `host\uninstall.ps1`, `tools\install-panel-ca.sh`) without duplicating or relaxing the security rules. The wizard downloads nothing, does not include PawnIO in the package and does not install PawnIO without explicit consent and artifact verification. The HomeCanvas dashboard remains the tool for installing and configuring the widget.
+For the end user, the main path on the **PC side** is the Windows wizard `PFMonitor.Setup.exe` (issue #39, updated in #58). It is a small program with UAC elevation that reuses the same already-verified scripts from the package (`host\install.ps1`, `host\Installer*.ps1`, `host\InstallerVerify.ps1`, `host\uninstall.ps1`) without duplicating or relaxing the security rules. The wizard downloads nothing, does not include PawnIO in the package and does not install PawnIO without explicit consent and artifact verification. It shows the self-signed server certificate's SHA-256 fingerprint with a copy button for the tile and explains how to remove a CA installed on the Pi by older versions. The HomeCanvas dashboard remains the tool for installing and configuring the widget.
 
 The manual commands in sections 3–6 remain the underlying reference, automation and troubleshooting fallback. The wizard does not change the repository visibility, does not open ports other than the one restricted to the exact IP of the Pi, does not use HTTP, does not disable TLS verification, does not elevate the service to `LocalSystem`/administrator and does not touch HVCI or the driver blocklist.
 
@@ -53,11 +53,11 @@ The manual commands in sections 3–6 remain the underlying reference, automatio
 
 1. Obtain the 0.1.0 package `PFMonitor-0.1.0-private.zip` (built from the public repository as described in sections 3–4 or provided by the owner until the GitHub release tracked in #42 is published; see [`docs/package.md`](package.md)), verify its SHA-256 and the extracted folder (section 3.3) and copy/extract it into a folder such as `C:\PFMonitor\PFMonitor-0.1.0` (the paths in this guide use `C:\PFMonitor` as the root of the extracted package: adjust them if you choose another folder). Alternatively build host and wizard from a checkout of the public repository with `host\build.ps1` and `host\build-wizard.ps1` (section 4). Double-click `C:\PFMonitor\host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` (or run `PFMonitor.Setup.exe --root C:\PFMonitor`): Windows asks for UAC elevation; the wizard verifies that it has administrator privileges.
 2. On the **Benvenuto e prerequisiti** ("Welcome and prerequisites") page, the wizard checks:
-   - the presence of `host\install.ps1`, `host\uninstall.ps1`, `host\InstallerCommon.ps1`, `host\InstallerCertificates.ps1`, `host\InstallerPawnio.ps1`, `host\InstallerVerify.ps1`, `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe` and `tools\install-panel-ca.sh`;
+   - the presence of `host\install.ps1`, `host\uninstall.ps1`, `host\InstallerCommon.ps1`, `host\InstallerCertificates.ps1`, `host\InstallerPawnio.ps1`, `host\InstallerVerify.ps1` and `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe`;
    - the version (`HomeCanvasPcStats --version`, expected `HomeCanvasPcStats 0.1.0`) and SHA-256 of the host executable, to be compared with `SHA256SUMS.txt`/`verify-package.ps1` in the package (the host is not Authenticode-signed by the project; trust remains in the provenance of the package/source and in the verified checksum);
-   - the presence of OpenSSH Client (`ssh.exe`/`scp.exe`) for the guided installation of the CA on the Pi;
    - the presence of the PawnIO device `ROOT\PAWNIO\0000` (informational only: it installs nothing);
-   - the status of `install.json` and of the service if the host is already configured.
+   - the status of `install.json` and of the service if the host is already configured (including the saved `Certificate fingerprint (SHA-256)`, if any).
+   OpenSSH is **not** required: the wizard has no CA/OpenSSH installation flow and the widget needs no CA on the Pi.
    If a mandatory file is missing, the **Avanti** ("Next") button stays disabled and the message indicates the action (use the complete package or run `host\build.ps1`). **Rileggi prerequisiti, rete e stato host** ("Re-read prerequisites, network and host status") refreshes the page.
 3. The **Configurazione** ("Configuration") page (section 2.2) detects the active private IPv4 addresses and the network profile. The PC profile must be **Private**: if it is `Public`, the wizard shows an actionable message with the command to run (`Set-NetConnectionProfile -InterfaceIndex <INDICE> -NetworkCategory Private`, see section 3.1) and does not allow you to proceed until the network is private. The wizard does not change the network profile or the router and does not configure port forwarding.
 
@@ -69,7 +69,7 @@ Fill in the fields on the **Configurazione** ("Configuration") page (the same ru
 |---|---|---|
 | **IP del pannello (Raspberry Pi)** ("Panel IP (Raspberry Pi)") | Exact private IPv4 address of the Pi (e.g. `192.168.1.221`). It is the only IP authorized by the PC firewall: keep it stable with a DHCP reservation. | Mandatory, only `10/8`, `172.16/12` or `192.168/16`, with no port/path; it must be different from the PC IP. |
 | **IP del PC (ascolto)** ("PC IP (listen)") | One of the detected active private IPs, chosen from the list (or typed). If the PC has multiple active private IPs, the wizard asks you to choose the one on the Pi's network. | If it is not an active private IP: actionable message; if the adapter is not up or the profile is not `Private`: error with guidance to fix it. |
-| **Utente SSH del Pi** ("Pi SSH user") | User for `scp`/`ssh` (default `pi`, or `semos` if used on your Pi). | Only letters, digits, dot, hyphen or underscore. |
+| **Utente SSH del Pi** ("Pi SSH user") | Stored in `install.json` for the optional manual cleanup command of a legacy CA on the Pi (default `pi`, or `semos` if used on your Pi). Not needed by the widget. | Only letters, digits, dot, hyphen or underscore. |
 | **Porta HTTPS** ("HTTPS port") | Default `8765` (1–65535). Use it in the widget's `Address` option too. | If the port is already in use by another program, the wizard reports it: close that program or choose another port. |
 | **Genera un nuovo token** ("Generate a new token") | Default when `token.json` does not exist: generates a random token shown only once, masked, with a copy button. Deselect to keep an existing token on reinstallations/upgrades. | If the token already exists it is kept and not printed again; to rotate it use Manutenzione → Ruota token ("Maintenance → Rotate token") (section 2.7). |
 
@@ -94,28 +94,33 @@ If the PawnIO device is already present, the wizard reports it: choosing **Conti
 
 On the **Installa o aggiorna host Windows** ("Install or update Windows host") page:
 
-1. Check the summary (`install.ps1` parameters, PawnIO choice, token) and press **Installa / aggiorna host** ("Install / update host"); confirm the dialog. The wizard runs `host\install.ps1` with the wizard's already-elevated administrator privileges: Windows service `HomeCanvasPcStats` with the non-administrator virtual account `NT SERVICE\HomeCanvasPcStats`, firewall rule `HomeCanvasPcStats HTTPS` (TCP/port/program/Private profile/exact IP of the Pi), local CA and server certificate with SAN `IP:<IP_PC>` and export of only the public `ca.crt`, token if requested, PawnIO ACL if the device is present, automatic post-installation verification (`GET /v1/health` over HTTPS with TLS verification anchored to the local CA and certificate).
+1. Check the summary (`install.ps1` parameters, PawnIO choice, token) and press **Installa / aggiorna host** ("Install / update host"); confirm the dialog. The wizard runs `host\install.ps1` with the wizard's already-elevated administrator privileges: Windows service `HomeCanvasPcStats` with the non-administrator virtual account `NT SERVICE\HomeCanvasPcStats`, firewall rule `HomeCanvasPcStats HTTPS` (TCP/port/program/Private profile/exact IP of the Pi), a **self-signed server certificate** with SAN `IP:<IP_PC>` (RSA 2048, EKU `serverAuth`, `CA:FALSE`, `digitalSignature`/`keyEncipherment`; no local CA), removal of any legacy CA files, token if requested, PawnIO ACL if the device is present, and automatic post-installation verification (`GET /v1/health` over HTTPS with a TLS callback pinned to the certificate SHA-256 and SAN).
 2. The output is shown in the **Output sanitizzato** ("Sanitized output") box; the **Verifica post-installazione (leggibile)** ("Post-installation verification (human-readable)") box reports the `[OK]`, `[WARN]`, `[FAIL]`/`ERRORE:` lines and the outcome. A `[WARN]` for the missing PawnIO device is normal if you chose not to install it and does not fail the verification. If there is an error (non-private network, multiple IPs, port in use, service not started, invalid certificates, rejected token, unreachable host, etc.) the wizard shows the actionable messages produced by the scripts: fix the problem and try again. **Esegui verifica (-Verify)** ("Run verification (-Verify)") repeats only the verification without changing the configuration.
 3. **Address widget** ("Widget Address"): the wizard shows `https://<IP_PC>:<PORTA>` with **Copia Address** ("Copy Address") (without `/v1/stats`: the widget adds the path).
 4. **Certificate fingerprint (SHA-256)**: the PC certificate's SHA-256 fingerprint shown by the installer/wizard (PFMonitor repository <https://github.com/dms1e4/PFMonitor>) is also pasted into the tile's **Certificate fingerprint (SHA-256)** option (section 7.6). The tile trusts only the PC certificate matching this fingerprint, checked during the TLS handshake; it does not rely on the Pi's system trust store.
 5. **Token**: if a new token was generated, the wizard extracts it from the output in memory and shows it **only** in the masked field with **Copia token** ("Copy token"). The value does not appear in the sanitized log, in the summary, in files or in messages; once the wizard is closed it can no longer be retrieved (use Manutenzione → Ruota token ("Maintenance → Rotate token")). If no token was generated (existing token kept or no-token choice), the field stays empty: use the existing token or rotate it. Do not put the token in screenshots, chats, files or repositories; HomeCanvas stores it in plaintext in its own configuration.
-6. If the host was already installed, `install.json` pre-fills the configuration; a reinstallation/upgrade without a token keeps the existing CA, certificates and token (idempotent). If you change a configuration field after a successful installation, you must run **Installa / aggiorna host** ("Install / update host") (or the verification) again before proceeding.
+6. If the host was already installed, `install.json` pre-fills the configuration; a reinstallation/upgrade without a token keeps the existing self-signed certificate byte-for-byte (while valid and with the same IP/SAN) and the existing token (idempotent), and removes legacy CA files. If you change a configuration field after a successful installation, you must run **Installa / aggiorna host** ("Install / update host") (or the verification) again before proceeding.
 
-### 2.5 Public CA on the Pi and opening HomeCanvas
+### 2.5 Certificate fingerprint, legacy CA cleanup and opening HomeCanvas
 
-> The widget itself now trusts only the PC certificate pinned by its **Certificate fingerprint (SHA-256)** (checked during the TLS handshake, #57) and does not need the public CA in the Pi trust store. The CA installation below remains available in the wizard for manual `curl` checks from the Pi and for older widget versions; it never weakens the widget's pinning.
+The **Impronta SHA-256 del certificato server del PC** ("PC server certificate SHA-256 fingerprint") page replaces the old public CA page. It is only informational and **no CA installation on the Pi is involved**:
 
-The **Installa la CA pubblica sul Raspberry Pi** ("Install the public CA on the Raspberry Pi") page shows:
+- it shows **Certificate fingerprint (SHA-256)** in lowercase hexadecimal (64 characters), read from `install.json` or from the latest `install.ps1`/`-Verify` output, with **Copia impronta** ("Copy fingerprint") and **Aggiorna** ("Refresh"); the same fingerprint is also shown on the final HomeCanvas page;
+- it explains to paste the fingerprint into the tile option **Certificate fingerprint (SHA-256)** with `Address = https://<IP_PC>:<PORTA>` and to click **Save to panel**; the widget accepts only the PC certificate with this SHA-256 during the TLS handshake, so no CA is needed on the Raspberry Pi;
+- when the certificate is regenerated (explicit **Rinnova certificato server** or changed PC IP/SAN), the page shows the **new fingerprint** and warns to update the tile; the certificate is otherwise kept byte-for-byte, with no automatic renewal near expiry;
+- it shows the server certificate expiry (default 397 days) and the editor address `http://<IP_PI>:8090` (**Apri HomeCanvas** ("Open HomeCanvas"));
+- it includes the **legacy CA cleanup** instructions for installs created before #58 (the public CA installed on the Pi is no longer needed):
 
-- the path of the public certificate only, `ca.crt` (from `install.json` or `C:\ProgramData\HomeCanvasPcStats\ca.crt`), the expiry dates and the editor address `http://<IP_PI>:8090`;
-- the exact `scp`/`ssh` commands, copyable with **Copia comandi** ("Copy commands") (including the `ssh -t ...` variant when `sudo` requires a terminal) as a fallback;
-- the **Installa CA sul Pi (OpenSSH)...** ("Install CA on the Pi (OpenSSH)...") button which, after verifying that the file is a single public certificate (no private key, no `server.crt`/`ca.key`/`server.key`) and after confirmation, opens an interactive PowerShell window and runs the same commands: copies **only** the public `ca.crt` and `tools\install-panel-ca.sh`, then runs the script on the Pi with `ssh -t` to allow for a possible `sudo` password. SSH and `sudo` passwords are typed in the window and are **not saved** by the wizard. `ca.key`, `server.key` and `server.crt` are never transferred.
+  ```powershell
+  ssh <UTENTE_PI>@<IP_PI> "sudo rm -f /usr/local/share/ca-certificates/pfmonitor-host-ca.crt && sudo update-ca-certificates --fresh && rm -f /tmp/pfmonitor-ca.crt /tmp/install-panel-ca.sh"
+  ```
 
-Expected output in the window (and shown by the wizard at exit code 0): `OK: certificato pubblico CA installato in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt, trust store aggiornato e catena verificata con openssl verify.` ("OK: public CA certificate installed in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt, trust store updated and chain verified with openssl verify.") and `HomeCanvas riavviato: homecanvas.service attivo.` ("HomeCanvas restarted: homecanvas.service active."). **At the end the script asks `Premere INVIO per chiudere questa finestra` ("Press ENTER to close this window"): press ENTER in the OpenSSH window to close it and return to the wizard**, which waits until the window is closed. If the user systemd service does not exist, the script prints `riavvio di HomeCanvas saltato` ("HomeCanvas restart skipped"): in that case restart HomeCanvas from **Settings → System → Restart** on the panel or with the SSH command in section 6. On error (password, SSH, `sudo`, network) try again or use the copyable commands. **Aggiorna** ("Refresh") re-reads `ca.crt`/`install.json`; **Apri HomeCanvas** ("Open HomeCanvas") opens `http://<IP_PI>:8090` in the browser. With an external server certificate (`managedCa=false` in `install.json`) the wizard shows a dedicated message and does not generate automatic commands: the CA that signed the external certificate must be installed on the Pi.
+  Then restart HomeCanvas (**Settings → System → Restart** on the panel or `systemctl --user restart homecanvas.service` from SSH). On the PC the installer also removes obsolete `ca.crt` and `ca.key` files from `C:\ProgramData\HomeCanvasPcStats`; an existing CA-signed `server.crt`/`server.key` that is still valid can be kept and pinned, or replaced with a self-signed certificate with **Rinnova certificato server** (which changes the fingerprint to copy into the tile). See also section 6 and section 11.3.
+- With an external server certificate (`externalCertificate=true` in `install.json`) the fingerprint and renewal instructions are still shown; the certificate is provided and renewed manually. `tools\install-panel-ca.sh`, `scp`/`ssh` transfer and OpenSSH utilities are no longer part of the wizard.
 
 ### 2.6 Final verification and widget configuration
 
-The **Verifica finale e configurazione HomeCanvas** ("Final verification and HomeCanvas configuration") page shows **Address** and **Token** (masked, with **Copia token** ("Copy token")), the last verification outcome with **Esegui verifica (-Verify)** ("Run verification (-Verify)"), the copyable summary **without token** (**Copia riepilogo** ("Copy summary")) and the steps for HomeCanvas (the exact label in `app-ref` is **Widgets written in Dart**; if the panel uses another language it may appear translated):
+The **Verifica finale e configurazione HomeCanvas** ("Final verification and HomeCanvas configuration") page shows **Address**, **Token** (masked, with **Copia token** ("Copy token")) and **Certificate fingerprint (SHA-256)** (with **Copia impronta**), the last verification outcome with **Esegui verifica (-Verify)** ("Run verification (-Verify)"), the copyable summary **without token** (**Copia riepilogo** ("Copy summary")) and the steps for HomeCanvas (the exact label in `app-ref` is **Widgets written in Dart**; if the panel uses another language it may appear translated):
 
 1. On the **physical panel**, tap Settings (gear) → Display → Dashboard and enable **Widgets written in Dart** (section 7.1). The editor cannot enable it.
 2. Open `http://<IP_PI>:8090` from the browser of a PC or phone on the same network (button **Apri HomeCanvas** ("Open HomeCanvas")) and sign in with the temporary code shown on the panel (section 7.2).
@@ -129,12 +134,11 @@ The **Manutenzione** ("Maintenance") page is available after installation (it re
 
 | Action | What it runs / effect |
 |---|---|
-| **Verifica (-Verify)** ("Verify (-Verify)") | `host\install.ps1 -Verify -PanelIp ... -ListenAddress ... -Port ...`; checks service, firewall, PawnIO ACL (`[OK]`/`[WARN]`/`[FAIL]`), certificates/CA and `/v1/health` over HTTPS with TLS verification; no token is printed. |
+| **Verifica (-Verify)** ("Verify (-Verify)") | `host\install.ps1 -Verify -PanelIp ... -ListenAddress ... -Port ...`; checks service, firewall, PawnIO ACL (`[OK]`/`[WARN]`/`[FAIL]`), self-signed server certificate validity, absence of legacy CA files, prints `Certificate fingerprint (SHA-256): ...` and checks `/v1/health` over HTTPS with TLS pinning to the certificate SHA-256/SAN; no token is printed. |
 | **Ruota token (--rotate-token)** ("Rotate token (--rotate-token)") | `HomeCanvasPcStats.exe --rotate-token` (confirmation): generates a new random token, immediately invalidates the previous one without restart and shows it only masked with a copy button; update the tile's **Token** option right away. If the token is not configured, the message says to use `install.ps1 -GenerateToken` or to reinstall with **Genera un nuovo token** ("Generate a new token"). |
-| **Rinnova certificato server** ("Renew server certificate") | `install.ps1 ... -RenewCertificate`: renews only the server certificate with the same CA, with no action on the Pi and without changing the token; final verification included. |
-| **Ruota CA e certificato (-RotateCa)** ("Rotate CA and certificate (-RotateCa)") | `install.ps1 ... -RotateCa` (confirmation): regenerates the CA and the server certificate. After rotation you must **repeat the installation of the public CA on the Pi** from the CA page (or with the `scp`/`ssh` commands): the wizard offers to open it. Until the Pi's trust store is updated and HomeCanvas restarted, the panel rejects TLS. |
+| **Rinnova certificato server** ("Renew server certificate") | `install.ps1 ... -RenewCertificate` (confirmation): regenerates the self-signed certificate and key; shows the **new SHA-256 fingerprint** and warns that it must be updated in the tile's **Certificate fingerprint (SHA-256)** option. Token unchanged; final verification included. No action on the Pi and no CA. |
 | **Riavvia device PawnIO e servizio** ("Restart PawnIO device and service") | `pnputil /restart-device "ROOT\PAWNIO\0000"` and `Restart-Service HomeCanvasPcStats`; needed if after the ACL the tile still shows CPU temperature `n/a` (`cpu_temp_unavailable`); alternatively restart the PC. If `pnputil` reports that the device is waiting for a system restart from a previous operation, the wizard does not restart the service and instructs you to restart the PC. If the device is not detected, the wizard reports it. |
-| **Disinstalla host (uninstall.ps1)** ("Uninstall host (uninstall.ps1)") | `host\uninstall.ps1` (confirmation): removes the service and only the `HomeCanvasPcStats HTTPS` firewall rule, restores the default security descriptor of the PawnIO device (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`) and **does not uninstall PawnIO**. The `-RemoveData` checkbox requires a second explicit, irreversible confirmation: it also deletes `C:\ProgramData\HomeCanvasPcStats` (CA, keys, certificates, configuration and token hash). After removal, follow section 11.3 to remove the public CA from the Pi and section 11.1 for the widget. |
+| **Disinstalla host (uninstall.ps1)** ("Uninstall host (uninstall.ps1)") | `host\uninstall.ps1` (confirmation): removes the service and only the `HomeCanvasPcStats HTTPS` firewall rule, restores the default security descriptor of the PawnIO device (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`) and **does not uninstall PawnIO**. The `-RemoveData` checkbox requires a second explicit, irreversible confirmation: it also deletes `C:\ProgramData\HomeCanvasPcStats` (server certificate, private key, configuration and token hash). After removal, follow section 11.3 to remove any legacy CA previously installed on the Pi and section 11.1 for the widget. |
 
 ### 2.8 If something goes wrong in the wizard
 
@@ -145,13 +149,13 @@ The **Manutenzione** ("Maintenance") page is available after installation (it re
 | Multiple private IPs / IP not detected | Select in the list the PC IP on the same network as the Pi; if the IP does not appear, check adapter/network or enter the correct IP. |
 | Port in use | Close the program using the port or choose another port (and use it in the widget's **Address**). |
 | Installation or verification failed | Read `[FAIL]`/`ERRORE:` ("ERROR:") in the verification box and in the sanitized log: the `install.ps1`/`-Verify` messages indicate the command or action (service, firewall, certificates, PawnIO ACL, token/401, port, network). |
-| TLS/pin error on the panel (`The PC's certificate doesn't match the fingerprint in this tile's settings...`) | The **Certificate fingerprint (SHA-256)** option is missing/invalid or does not match the PC certificate presented by the host (certificate renewed/rotated, different PC, wrong address/port). | Copy the current PC certificate SHA-256 fingerprint from the installer/wizard (<https://github.com/dms1e4/PFMonitor>), enter it in the tile settings (64 hex characters; colons and spaces are allowed) and **Save to panel**. Check that **Address** is `https://<IP_PC>:<PORTA>`. No CA installation is needed for the widget. |
-| OpenSSH not found | Enable OpenSSH Client from Windows Optional Features or run the copyable commands from another PC with OpenSSH. |
+| TLS/pin error on the panel (`The PC's certificate doesn't match the fingerprint in this tile's settings...`) | The **Certificate fingerprint (SHA-256)** option is missing/invalid or does not match the PC certificate presented by the host (certificate regenerated/renewed, changed PC IP/SAN, different PC, wrong address/port, or an impostor). | Copy the current PC certificate SHA-256 fingerprint from the installer/wizard (<https://github.com/dms1e4/PFMonitor>), enter it in the tile settings (64 hex characters; colons and spaces are allowed) and **Save to panel**. Check that **Address** is `https://<IP_PC>:<PORTA>`. No CA installation is needed for the widget. |
 | PawnIO verification failed (hash/version/signature/signer) | Do not execute the file: download the official PawnIO 2.2.0 installer from the official source and repeat the verification; other versions require new verification/approval. |
 | `cpu.temp` remains unavailable (`n/a` on the tile) after PawnIO | Use Manutenzione → **Riavvia device PawnIO e servizio** ("Maintenance → Restart PawnIO device and service") or restart the PC; check that `-Verify` shows `[OK] ACL device PawnIO...` ("OK: PawnIO device ACL...") (not `[FAIL]`). If `pnputil` reports the device is waiting for a system restart, restart the PC. Without PawnIO, `n/a` is the expected behavior. |
 | Need to know whether the service is running in the background | The service shows no icon in the notification area: see section 2.9; a tray indicator is tracked in follow-up #44. |
 | Token lost or configuration changed | Use Manutenzione → **Ruota token** ("Maintenance → Rotate token") and update the tile right away; after changing configuration fields, run **Installa / aggiorna host** ("Install / update host") again. |
-| Certificates expiring | **Rinnova certificato server** ("Renew server certificate") (no action on the Pi) or **Ruota CA** ("Rotate CA") and then repeat the public CA installation on the Pi. |
+| Certificate expiring or replaced | The certificate is kept until it expires or is explicitly renewed; there is no automatic renewal near expiry. Use **Rinnova certificato server** ("Renew server certificate") (`-RenewCertificate`), then copy the new SHA-256 fingerprint into the tile and **Save to panel**. No CA or Pi action is needed. |
+| Old public CA still installed on the Pi | Older PFMonitor versions installed `pfmonitor-host-ca.crt` in the Pi trust store; the current widget and host do not need it. | Remove it with the cleanup procedure in section 2.5/6/11.3 (`sudo rm -f /usr/local/share/ca-certificates/pfmonitor-host-ca.crt && sudo update-ca-certificates --fresh`, remove `/tmp/pfmonitor-ca.crt` and `/tmp/install-panel-ca.sh`, restart HomeCanvas). |
 
 For details of the underlying commands, extended troubleshooting and manual uninstallation, refer to sections 3–13.
 
@@ -161,7 +165,7 @@ The `HomeCanvasPcStats` service runs in the background as a Windows service and 
 
 - **Windows Services:** `Win+R` → `services.msc` → entry `HomeCanvasPcStats` with status **In esecuzione** ("Running") (account `NT SERVICE\HomeCanvasPcStats`);
 - **PowerShell:** `Get-Service HomeCanvasPcStats` (or `sc.exe query HomeCanvasPcStats` from an administrator PowerShell);
-- **Wizard:** **Manutenzione → Verifica (-Verify)** ("Maintenance → Verify (-Verify)") page or the final verification, which check service, firewall, ACL, certificates and `/v1/health`.
+- **Wizard:** **Manutenzione → Verifica (-Verify)** ("Maintenance → Verify (-Verify)") page or the final verification, which check service, firewall, ACL, self-signed certificate, fingerprint and `/v1/health` with TLS pinning.
 
 The widget on the panel shows a timeout/unreachable-host error if the service is stopped or the PC is off. A status indicator/tray icon in the Windows notification area is tracked as follow-up #44 (not included in #39).
 
@@ -192,19 +196,19 @@ The widget on the panel shows a timeout/unreachable-host error if the service is
    ssh <UTENTE_PI>@<IP_PI>
    ```
 
-   On the PC, `ssh` and `scp` must be available (OpenSSH Client, included in Windows 10/11 or enabled among the Windows optional features).
+   On the PC, `ssh` and `scp` are needed only if you perform the optional legacy CA cleanup or manual checks (OpenSSH Client, included in Windows 10/11 or enabled among the Windows optional features). They are not needed for the standard widget/host installation.
 
 ### 3.2 Software prerequisites
 
 - **Windows PC:** PowerShell 5.1 or later; administrator privileges for the wizard, `install.ps1`, `-Verify` and `uninstall.ps1`. Building the host or wizard from source requires **.NET SDK 10** (`dotnet --version` must report `10.x`); if the package already contains `HomeCanvasPcStats.exe` and `PFMonitor.Setup.exe`, it is not needed.
-- **Raspberry Pi:** working HomeCanvas 2.1.1+14; SSH user with `sudo`; `openssl` and `curl` present (the CA script checks for `openssl` and exits with a clear message if missing).
+- **Raspberry Pi:** working HomeCanvas 2.1.1+14; SSH user with `sudo` only if you remove a legacy CA installed by older versions or perform optional manual checks; `openssl` can be used to inspect the presented certificate fingerprint.
 - **Browser:** PC or phone on the same private network, able to open `http://<IP_PI>:8090` (and, for the Custom widget fallback, select the file `dms1e4_pc_stats_custom.dart`).
 - **Package/repository files:** if you use the 0.1.0 package `PFMonitor-0.1.0-private.zip`, it must be verified (section 3.3) and extracted into `C:\PFMonitor` (same structure as the repository: root `PFMonitor-0.1.0\`); alternatively use a checkout of the public repository and build host/wizard with sections 4. At least the following must exist:
   - `VERSION`, `SHA256SUMS.txt`, `THIRD-PARTY-NOTICES.md` and `licenses\`;
   - `host\install.ps1`, `host\build.ps1`, `host\build-wizard.ps1`, `host\uninstall.ps1` and the other files in `host\`;
   - `host\artifacts\publish\win-x64\HomeCanvasPcStats.exe` and `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe`;
   - `host\artifacts\packages\HomeCanvasPcStats-0.1.0-win-x64.zip` (self-contained host ZIP, contains `HomeCanvasPcStats.exe`);
-  - `tools\install-panel-ca.sh` and `tools\verify-package.ps1`;
+  - `tools\verify-package.ps1` (no CA installation script is included);
   - `exports\dms1e4_pc_stats_custom.dart`.
   The package **does not contain** PawnIO (`PawnIO_setup.exe` or other PawnIO binaries), tokens, private keys or certificates: if these files are present, the package is altered or wrong and must be rejected.
 
@@ -228,7 +232,7 @@ The `dms1e4/PFMonitor` repository is **public** under the [MIT License](../LICEN
    powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-package.ps1
    ```
 
-   The script checks `VERSION` (`0.1.0`), all fingerprints in `SHA256SUMS.txt` (including the absence of missing or added files), the presence of host, wizard, host ZIP, scripts, widget, guides and licenses, the absence of PawnIO/secrets/forbidden files, the LF line endings of `tools\install-panel-ca.sh`, `HomeCanvasPcStats.exe --version` (`HomeCanvasPcStats 0.1.0`), the wizard file version (`0.1.0.0`) and the match between `HomeCanvasPcStats.exe` and the executable inside the self-contained ZIP. It prints the version and SHA-256 of host, wizard and host ZIP and ends with `OK: pacchetto PFMonitor 0.1.0 verificato.` ("OK: PFMonitor 0.1.0 package verified."). Alternatively `python3 tools\build_package.py --verify .` verifies the folder or the archive with the same criteria. If there is an error, do not proceed.
+   The script checks `VERSION` (`0.1.0`), all fingerprints in `SHA256SUMS.txt` (including the absence of missing or added files), the presence of host, wizard, host ZIP, scripts, widget, guides and licenses, the absence of PawnIO/secrets/forbidden files and legacy CA scripts, `HomeCanvasPcStats.exe --version` (`HomeCanvasPcStats 0.1.0`), the wizard file version (`0.1.0.0`) and the match between `HomeCanvasPcStats.exe` and the executable inside the self-contained ZIP. It prints the version and SHA-256 of host, wizard and host ZIP and ends with `OK: pacchetto PFMonitor 0.1.0 verificato.` ("OK: PFMonitor 0.1.0 package verified."). Alternatively `python3 tools\build_package.py --verify .` verifies the folder or the archive with the same criteria. If there is an error, do not proceed.
 
 3. To check version and hashes of the executables by hand (comparing them with the output of `verify-package.ps1` and with `SHA256SUMS.txt`):
 
@@ -342,47 +346,53 @@ Parameters:
 
 - `-PanelIp <IP_PI>`: exact IP of the panel authorized by the firewall (mandatory).
 - `-ListenAddress <IP_PC>`: private IP of the PC on which the service listens and which is included in the server certificate (SAN `IP:<IP_PC>`). If the PC has only one active private IP it can be omitted, but it is recommended to specify it.
-- `-PanelUser <UTENTE_PI>`: SSH user of the Pi used in the `scp`/`ssh` commands printed in the summary (default `pi`).
+- `-PanelUser <UTENTE_PI>`: SSH user of the Pi stored in `install.json` and used only in the optional manual legacy CA cleanup command printed/explained by the guide (default `pi`); not needed by the widget.
 - `-GenerateToken`: generates a random token shown **only once** and required on `/v1/health` and `/v1/stats`. It is a recommended additional defense; without this parameter the API does not require a token and the widget's `Token` option stays empty. If the token already exists, omit `-GenerateToken` to keep it.
 
 Expected output (values and dates depend on the network; the token must not be copied here):
 
 ```text
-Generati CA locale e certificato server con SAN IP:<IP_PC>.
-Scadenze certificati: CA <data futura> UTC; server <data futura> UTC.
+Generato certificato server self-signed con SAN IP:<IP_PC>.
+Certificate fingerprint (SHA-256): <IMPRONTA_SHA256_64_HEX>
+Scadenza certificato server: <data futura> UTC.
+La nuova impronta SHA-256 e' cambiata: aggiornare l'opzione Certificate fingerprint (SHA-256) del tile HomeCanvas e salvare.
 Nuovo token generato: viene mostrato una sola volta, conservarlo ora.
 Token: <TOKEN_GENERATO>
 ACL device PawnIO aggiornata: accesso completo solo a SYSTEM, Administrators e NT SERVICE\HomeCanvasPcStats; riavviare il PC se cpu.temp resta n/d.
 [OK] Servizio Windows 'HomeCanvasPcStats' in esecuzione con account NT SERVICE\HomeCanvasPcStats.
 [OK] Regola firewall 'HomeCanvasPcStats HTTPS' ristretta a TCP/8765, profilo Private, <IP_PC>, IP pannello <IP_PI>.
 [OK] ACL device PawnIO ristretta a SYSTEM, Administrators e account del servizio S-1-5-80-....
-[OK] Certificati locali validi per <IP_PC>; CA pubblica in C:\ProgramData\HomeCanvasPcStats\ca.crt.
-[OK] GET /v1/health su https://<IP_PC>:8765 con verifica TLS e CA: HTTP 200, token accettato, versione 0.1.0.
+[OK] Certificato server valido per <IP_PC>; impronta SHA-256 <IMPRONTA_SHA256_64_HEX>.
+Certificate fingerprint (SHA-256): <IMPRONTA_SHA256_64_HEX>
+[OK] GET /v1/health su https://<IP_PC>:8765 con verifica TLS e pinning del certificato: HTTP 200, token accettato, versione 0.1.0.
 Verifica post-installazione completata: OK.
 Riepilogo installazione HomeCanvasPcStats:
   URL widget (HTTPS): https://<IP_PC>:8765/v1/stats
   Verifica salute: https://<IP_PC>:8765/v1/health
   Pannello autorizzato dal firewall: <IP_PI> (profilo Private, solo TCP/8765)
-  Certificato pubblico CA da copiare sul Pi: C:\ProgramData\HomeCanvasPcStats\ca.crt
-  Scadenza CA: <data>; scadenza certificato server: <data>
-  Comandi per installare la CA sul Pi (eseguire da un altro computer con OpenSSH):
-    scp "C:\ProgramData\HomeCanvasPcStats\ca.crt" <UTENTE_PI>@<IP_PI>:/tmp/pfmonitor-ca.crt
-    scp "C:\PFMonitor\tools\install-panel-ca.sh" <UTENTE_PI>@<IP_PI>:/tmp/install-panel-ca.sh
-    ssh <UTENTE_PI>@<IP_PI> "chmod +x /tmp/install-panel-ca.sh && /tmp/install-panel-ca.sh /tmp/pfmonitor-ca.crt"
+  Certificate fingerprint (SHA-256): <IMPRONTA_SHA256_64_HEX>
+  Copiare l'impronta nell'opzione Certificate fingerprint (SHA-256) del tile HomeCanvas (Address https://<IP_PC>:8765).
+  Scadenza certificato server: <data futura> UTC
+  Certificato server: self-signed per <IP_PC>; conservato fino a -RenewCertificate o cambio IP del PC.
+  Certificato server nuovo o rigenerato: l'impronta SHA-256 e' cambiata; aggiornare l'opzione Certificate fingerprint (SHA-256) nel tile e salvare.
+  ...
   IP del pannello: mantenere <IP_PI> stabile con una prenotazione DHCP, perche' la regola firewall e' limitata a questo IP.
   ...
+  Rinnovo esplicito certificato server (nuova impronta SHA-256 da aggiornare nel tile): powershell -NoProfile -ExecutionPolicy Bypass -File "...\host\install.ps1" -PanelIp <IP_PI> -ListenAddress <IP_PC> -Port 8765 -PanelUser <UTENTE_PI> -RenewCertificate
+  Verifica post-installazione: powershell -NoProfile -ExecutionPolicy Bypass -File "...\host\install.ps1" -Verify -PanelIp <IP_PI>
 Installazione completata.
 ```
 
-> English translation of the output above: "Local CA and server certificate with SAN IP:<IP_PC> generated. / Certificate expiry: CA <data futura> UTC; server <data futura> UTC. / New token generated: it is shown only once, save it now. / Token: <TOKEN_GENERATO> / PawnIO device ACL updated: full access only to SYSTEM, Administrators and NT SERVICE\HomeCanvasPcStats; restart the PC if cpu.temp remains n/d. / [OK] Windows service 'HomeCanvasPcStats' running under account NT SERVICE\HomeCanvasPcStats. / [OK] Firewall rule 'HomeCanvasPcStats HTTPS' restricted to TCP/8765, Private profile, <IP_PC>, panel IP <IP_PI>. / [OK] PawnIO device ACL restricted to SYSTEM, Administrators and service account S-1-5-80-.... / [OK] Local certificates valid for <IP_PC>; public CA in C:\ProgramData\HomeCanvasPcStats\ca.crt. / [OK] GET /v1/health at https://<IP_PC>:8765 with TLS and CA verification: HTTP 200, token accepted, version 0.1.0. / Post-installation verification completed: OK. / HomeCanvasPcStats installation summary: ... / Installation completed."
+> English translation of the output above: "Self-signed server certificate with SAN IP:<IP_PC> generated. / Certificate fingerprint (SHA-256): <IMPRONTA_SHA256_64_HEX> / Server certificate expiry: <data futura> UTC. / The new SHA-256 fingerprint changed: update the Certificate fingerprint (SHA-256) option in the HomeCanvas tile and save. / New token generated: it is shown only once, save it now. / Token: <TOKEN_GENERATO> / PawnIO device ACL updated: full access only to SYSTEM, Administrators and NT SERVICE\HomeCanvasPcStats; restart the PC if cpu.temp remains n/d. / [OK] Windows service 'HomeCanvasPcStats' running under account NT SERVICE\HomeCanvasPcStats. / [OK] Firewall rule 'HomeCanvasPcStats HTTPS' restricted to TCP/8765, Private profile, <IP_PC>, panel IP <IP_PI>. / [OK] PawnIO device ACL restricted to SYSTEM, Administrators and service account S-1-5-80-.... / [OK] Server certificate valid for <IP_PC>; SHA-256 fingerprint <IMPRONTA_SHA256_64_HEX>. / Certificate fingerprint (SHA-256): <IMPRONTA_SHA256_64_HEX> / [OK] GET /v1/health at https://<IP_PC>:8765 with TLS and certificate pinning verification: HTTP 200, token accepted, version 0.1.0. / Post-installation verification completed: OK. / HomeCanvasPcStats installation summary: ... / Installation completed."
 
 Special cases to recognize in the output:
 
 - **PawnIO absent or ACL not yet applied:** instead of the `ACL device PawnIO aggiornata` ("PawnIO device ACL updated") line, the output shows `ATTENZIONE: device PawnIO non rilevato (ROOT\PAWNIO\0000): cpu.temp restera' n/d finche' PawnIO non viene installato separatamente con consenso esplicito e install.ps1 non viene rieseguito per applicare l'ACL.` ("WARNING: PawnIO device not detected (ROOT\PAWNIO\0000): cpu.temp will remain n/d until PawnIO is installed separately with explicit consent and install.ps1 is run again to apply the ACL.") and in verification `[WARN] Device PawnIO non rilevato...` ("WARN: PawnIO device not detected..."). This is normal if you do not install PawnIO; `cpu.temp` remains `n/d`. If PawnIO has just been installed, follow section 3.4.
+- **Certificate fingerprint:** copy `<IMPRONTA_SHA256_64_HEX>` (64 lowercase hexadecimal characters; uppercase, colons and spaces are accepted by the widget) into the tile option **Certificate fingerprint (SHA-256)** and **Save to panel** (section 7.6). It is printed by `install.ps1`, `-Verify` and the wizard (fingerprint page with **Copia impronta**, final page and summary). The certificate is kept byte-for-byte while valid; there is no automatic renewal near expiry, so the fingerprint stays stable across reinstallations/updates. If you regenerate it with `-RenewCertificate` or change the PC IP, the fingerprint changes and **must be updated in the tile**; the installer prints an explicit warning and the new fingerprint.
 - **Token:** save `<TOKEN_GENERATO>` in a password manager until it is pasted into the widget (section 7.6). It does not appear in the summary or in log files; on the PC only the salted hash remains in `C:\ProgramData\HomeCanvasPcStats\token.json`.
-- **Files and paths:** the public CA certificate is `C:\ProgramData\HomeCanvasPcStats\ca.crt`. In the same folder are `ca.key`, `server.key` and `server.crt`: they are private material with ACLs restricted to SYSTEM/Administrators (the CA key is not readable by the service) and must never be copied to the Pi, into screenshots or into the repository. Transfer only `ca.crt`.
+- **Files and paths:** `C:\ProgramData\HomeCanvasPcStats\` contains `server.crt` (public self-signed certificate), `server.key` (private key with restricted ACL readable by the service/Administrators/SYSTEM), `config.json`, `install.json` (including `certificateFingerprint` and `serverExpiresUtc`), optional `token.json` and `bundle/`. **No CA is generated:** legacy `ca.crt`/`ca.key` files are removed by `install.ps1` (the output reports `Rimossi file CA obsoleti dalla cartella dati: ...` if found). `server.key` must never be copied to the Pi, into screenshots or into the repository; only the public fingerprint is pasted into the tile, no file transfer to the Pi is needed.
 - **Non-private network or multiple IPs:** if the script reports that the network is not `Private`, fix section 3.1; if it cannot determine the PC IP, specify `-ListenAddress <IP_PC>`.
-- **Error:** the script terminates with an error and a non-zero exit code; read the `[FAIL]`/`ERRORE` ("FAIL"/"ERROR") message and fix it before proceeding.
+- **Error:** the script terminates with an error and a non-zero exit code; read the `[FAIL]`/`ERRORE` ("FAIL"/"ERROR") message and fix it before proceeding. `-RotateCa` and `-ExportCaTo` have been removed and return a clear error explaining that the local CA no longer exists.
 
 ### 5.2 Reinstallation, upgrade or ACL application after PawnIO
 
@@ -392,58 +402,25 @@ Run the same command **without** `-GenerateToken`:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp <IP_PI> -ListenAddress <IP_PC> -PanelUser <UTENTE_PI>
 ```
 
-Expected output: `CA locale e certificato server esistenti conservati...` ("Existing local CA and server certificate kept...") (or `Certificato server rinnovato...` ("Server certificate renewed...") if the IP changes or the certificate is expiring), no `Token:` line, `ACL device PawnIO aggiornata...` ("PawnIO device ACL updated...") or `gia' configurata` ("already configured"), verification `HTTP 401 atteso senza token, autenticazione Bearer attiva (token non disponibile in questa verifica).` ("Expected HTTP 401 without token, Bearer authentication active (token not available in this verification).") if the token is required, or `HTTP 200` if it is not, and `Verifica post-installazione completata: OK.` ("Post-installation verification completed: OK.").
+Expected output: `Certificato server esistente conservato byte per byte (motivo: certificato server esistente valido).` ("Existing server certificate kept byte for byte (reason: existing server certificate valid)."), the same `Certificate fingerprint (SHA-256): ...` as the first installation, no `Token:` line, `ACL device PawnIO aggiornata...` ("PawnIO device ACL updated...") or `gia' configurata` ("already configured"), verification `HTTP 401 atteso senza token, autenticazione Bearer attiva (token non disponibile in questa verifica).` ("Expected HTTP 401 without token, Bearer authentication active (token not available in this verification).") if the token is required, or `HTTP 200` if it is not, and `Verifica post-installazione completata: OK.` ("Post-installation verification completed: OK."). If legacy CA files were present, the output also shows `Rimossi file CA obsoleti dalla cartella dati: ...` ("Obsolete CA files removed from the data folder: ...").
 
-Do not use `-GenerateToken` on a routine reinstallation: it replaces the existing token, immediately invalidates the previous one and forces you to update the widget (section 9.3).
+Do not use `-GenerateToken` on a routine reinstallation: it replaces the existing token, immediately invalidates the previous one and forces you to update the widget (section 9.3). The server certificate is not automatically renewed near expiry; it is regenerated only if missing/invalid, if the PC IP/SAN changes or with `-RenewCertificate` (which changes the fingerprint to update in the tile).
 
-### 5.3 Export only the public CA certificate to a convenient path (optional)
+### 5.3 Replacing the server certificate explicitly (optional)
 
-The default path `C:\ProgramData\HomeCanvasPcStats\ca.crt` can already be used with `scp`. If you prefer a visible path, for example on the Desktop:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp <IP_PI> -ListenAddress <IP_PC> -PanelUser <UTENTE_PI> -ExportCaTo C:\Users\<UTENTE_WINDOWS>\Desktop\pfmonitor-ca.crt
-```
-
-The summary and `-Verify` use that path. Even in this case **only** the public certificate `ca.crt` is exported.
-
-## 6. Install the public CA on the Raspberry Pi via SSH
-
-**Manual path (fallback, automation and troubleshooting).** The wizard (section 2.5) runs the same commands in a guided OpenSSH window and shows the path of `ca.crt`; the commands below remain the reference and the copyable fallback. The widget itself does not need the CA in the Pi trust store: it pins the PC certificate's SHA-256 fingerprint. Installing the public `ca.crt` below is useful for manual `curl` checks from the Pi (section 6, success check 2) and for older widget versions.
-
-The commands must be run from another computer (typically the Windows PC) with OpenSSH Client. They are the same ones printed in the summary of `install.ps1`; if you used `-ExportCaTo`, replace the path in the first `scp` with the one you chose. Transfer **only** `ca.crt`: the script rejects files containing private keys or non-CA certificates.
+To regenerate the self-signed certificate and key (for example before expiry or if you suspect the key was exposed), run:
 
 ```powershell
-scp "C:\ProgramData\HomeCanvasPcStats\ca.crt" <UTENTE_PI>@<IP_PI>:/tmp/pfmonitor-ca.crt
-scp "C:\PFMonitor\tools\install-panel-ca.sh" <UTENTE_PI>@<IP_PI>:/tmp/install-panel-ca.sh
-ssh <UTENTE_PI>@<IP_PI> "chmod +x /tmp/install-panel-ca.sh && /tmp/install-panel-ca.sh /tmp/pfmonitor-ca.crt"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp <IP_PI> -ListenAddress <IP_PC> -PanelUser <UTENTE_PI> -RenewCertificate
 ```
 
-- On the first SSH connection, confirm the server fingerprint and type the Pi user's password.
-- If `sudo` on the Pi asks for a password and the remote command has no interactive terminal, use `ssh -t` with the same remote command to be able to type the password:
+The command prints the **new** `Certificate fingerprint (SHA-256)` and warns to update the tile's **Certificate fingerprint (SHA-256)** option and **Save to panel**; until then the widget rejects the new certificate. No action is needed on the Pi and no CA is generated. The legacy options `-RotateCa` and `-ExportCaTo` are no longer supported: the script stops with a clear error explaining that the local CA was removed.
 
-  ```powershell
-  ssh -t <UTENTE_PI>@<IP_PI> "chmod +x /tmp/install-panel-ca.sh && /tmp/install-panel-ca.sh /tmp/pfmonitor-ca.crt"
-  ```
+## 6. Verify from the PC/Pi and clean up a legacy CA
 
-- The script is idempotent: a second run replaces the same file without duplicates.
+**No CA installation is needed for the current host and widget.** The PC presents a self-signed server certificate for its IP and the widget pins its SHA-256 fingerprint during the TLS handshake. `install.ps1 -Verify` validates the certificate without a CA and checks `/v1/health` with a TLS callback pinned to the certificate SHA-256 and SAN. The following steps verify the host and, only if an older version had installed one, remove the legacy public CA from the Pi.
 
-Expected output (the second run shows `0 added, 0 removed`):
-
-```text
-CA pubblica da installare: /tmp/pfmonitor-ca.crt
-Impronta SHA-256 CA: <impronta>
-Certificato pubblico installato in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt (root:root 0644).
-...
-Verifica catena openssl: /usr/local/share/ca-certificates/pfmonitor-host-ca.crt: OK
-HomeCanvas riavviato: homecanvas.service attivo.
-OK: certificato pubblico CA installato in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt, trust store aggiornato e catena verificata con openssl verify.
-```
-
-> English translation: "Public CA to install: /tmp/pfmonitor-ca.crt / CA SHA-256 fingerprint: <impronta> / Public certificate installed in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt (root:root 0644). / ... / openssl chain verification: /usr/local/share/ca-certificates/pfmonitor-host-ca.crt: OK / HomeCanvas restarted: homecanvas.service active. / OK: public CA certificate installed in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt, trust store updated and chain verified with openssl verify."
-
-The script installs only the public certificate in `/usr/local/share/ca-certificates/pfmonitor-host-ca.crt`, runs `update-ca-certificates`, verifies the chain with `openssl verify` and restarts the user `homecanvas.service` if present and active. If `systemctl` is not available or the user service does not exist, the script reports it: in that case check how HomeCanvas is started on your Pi and restart it (for example **Impostazioni → System → Restart** ("Settings → System → Restart") on the panel or the SSH command with `systemctl --user restart homecanvas.service` in section 10).
-
-Success checks:
+### 6.1 Verification
 
 1. From the PC, in an administrator PowerShell:
 
@@ -451,7 +428,7 @@ Success checks:
    powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -Verify -PanelIp <IP_PI>
    ```
 
-   Expected output with `[OK]` for service, firewall, PawnIO ACL (or `[WARN]` if the device is not installed), certificates/CA and `/v1/health`, followed by:
+   Expected output with `[OK]` for service, firewall, PawnIO ACL (or `[WARN]` if the device is not installed), `[OK] Certificato server valido per <IP_PC>; impronta SHA-256 <impronta>.`, the line `Certificate fingerprint (SHA-256): <impronta>` ready to copy, and `/v1/health` with TLS pinning, followed by:
 
    ```text
    Verifica post-installazione completata: OK.
@@ -459,15 +436,30 @@ Success checks:
 
    > English translation: "Post-installation verification completed: OK."
 
-   With an active token the expected health line is `HTTP 401 atteso senza token, autenticazione Bearer attiva (token non disponibile in questa verifica).` ("Expected HTTP 401 without token, Bearer authentication active (token not available in this verification)."); without token it is `HTTP 200, versione 0.1.0.` ("HTTP 200, version 0.1.0."). On error, `-Verify` exits with code 1 and prints `[FAIL]` lines with the command to run.
+   With an active token the expected health line is `HTTP 401 atteso senza token, autenticazione Bearer attiva (token non disponibile in questa verifica).` ("Expected HTTP 401 without token, Bearer authentication active (token not available in this verification)."); without token it is `HTTP 200, versione 0.1.0.` ("HTTP 200, version 0.1.0."). On error, `-Verify` exits with code 1 and prints `[FAIL]` lines with the command to run (for example if obsolete `ca.crt`/`ca.key` files are still present, rerun `install.ps1` to remove them).
 
-2. From the Pi via SSH, verify that the system trust store accepts the host's TLS (without sending the token):
+2. From the Pi via SSH, verify that the certificate presented by the host has the expected SHA-256 fingerprint (no HTTP request and no token are sent):
 
    ```powershell
-   ssh <UTENTE_PI>@<IP_PI> "curl -sS -o /dev/null -w 'HTTP=%{http_code}\n' https://<IP_PC>:8765/v1/health"
+   ssh <UTENTE_PI>@<IP_PI> "echo | openssl s_client -connect <IP_PC>:8765 2>/dev/null | openssl x509 -noout -fingerprint -sha256"
    ```
 
-   Expected output: `HTTP=401` if the token is required (TLS accepted; only authentication is missing) or `HTTP=200` if the token is not configured. A TLS error (`unable to get local issuer certificate`) indicates that the CA was not installed correctly or that the address does not match the certificate SAN; `HTTP=000` or a timeout indicates a network/firewall/unreachable host issue instead.
+   The output is `sha256 Fingerprint=<AA:BB:...>`; ignore uppercase and separators and compare it with the `Certificate fingerprint (SHA-256)` printed by `install.ps1`/the wizard. A different value means a different certificate (for example after `-RenewCertificate` or a changed PC IP: copy the new fingerprint into the tile) or an unexpected host. A timeout or connection error indicates service/network/firewall issues. Do not use TLS verification bypasses.
+
+### 6.2 Removing a legacy public CA from the Raspberry Pi (only if installed by older versions)
+
+Older PFMonitor versions (before #58) could install a public CA certificate in `/usr/local/share/ca-certificates/pfmonitor-host-ca.crt` through `tools/install-panel-ca.sh`. The current host and widget do **not** need it: the widget pins the PC certificate fingerprint and the host verification uses pinning. If you previously installed that CA, remove it and clean up temporary files from a PC with OpenSSH (the commands are also shown on the wizard fingerprint page and in section 11.3):
+
+```powershell
+ssh <UTENTE_PI>@<IP_PI> "sudo rm -f /usr/local/share/ca-certificates/pfmonitor-host-ca.crt && sudo update-ca-certificates --fresh"
+ssh <UTENTE_PI>@<IP_PI> "rm -f /tmp/pfmonitor-ca.crt /tmp/install-panel-ca.sh"
+ssh <UTENTE_PI>@<IP_PI> "XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user restart homecanvas.service"
+```
+
+- If `sudo` asks for a password and there is no interactive terminal, use `ssh -t` for the first command.
+- Alternatively restart HomeCanvas from **Settings → System → Restart** on the panel; the SSH command restarts the user `homecanvas.service` where available.
+- On the PC, `install.ps1` removes obsolete `ca.crt`/`ca.key` files from `C:\ProgramData\HomeCanvasPcStats`; if an older installation exported a public CA file elsewhere (for example the Desktop), delete that copy too.
+- An existing CA-signed `server.crt`/`server.key` that is still valid can be kept and pinned by the widget without any trust store. To replace it with a self-signed certificate, run `install.ps1 ... -RenewCertificate` (or wizard **Manutenzione → Rinnova certificato server**), copy the new `Certificate fingerprint (SHA-256)` into the tile and **Save to panel**.
 
 ## 7. Install and configure the widget in HomeCanvas
 
@@ -591,16 +583,15 @@ This path is verified on the real Raspberry Pi and PC (repository public since #
 
 - [ ] Private network, Windows `Private` profile, DHCP reservations for PC and Pi; no port forwarding.
 - [ ] **Package (#27) or source build:** archive `PFMonitor-0.1.0-private.zip` (when used) with SHA-256 compared with the `.sha256` file/provided value and `tools\verify-package.ps1` ending with `OK: pacchetto PFMonitor 0.1.0 verificato.` ("OK: PFMonitor 0.1.0 package verified."), or host/wizard built from the public repository (section 4); host version `0.1.0`, wizard file version `0.1.0.0`, absence of PawnIO/secrets in the package.
-- [ ] **Wizard path (#39):** `PFMonitor.Setup.exe` started with UAC, prerequisites `[OK]` (host/version/SHA-256, scripts, OpenSSH), valid configuration (Pi IP, PC IP, port, SSH user), explicit PawnIO choice — installer verified (hash/version/signature) and installed with confirmation or **Continua senza PawnIO** ("Continue without PawnIO") —, host installation/verification `OK`, token copied once from the masked field and never written to logs/files/summaries, public CA installed on the Pi with `OK:` outcome and HomeCanvas restart (or copyable commands), final verification `OK`, Address/Token pasted into the tile and **Save to panel**.
+- [ ] **Wizard path (#39, updated in #58):** `PFMonitor.Setup.exe` started with UAC, prerequisites `[OK]` (host/version/SHA-256, scripts), valid configuration (Pi IP, PC IP, port, SSH user for optional legacy cleanup), explicit PawnIO choice — installer verified (hash/version/signature) and installed with confirmation or **Continua senza PawnIO** ("Continue without PawnIO") —, host installation/verification `OK`, token copied once from the masked field and never written to logs/files/summaries, `Certificate fingerprint (SHA-256)` copied with **Copia impronta** into the tile, final verification `OK`, Address/fingerprint/token saved and **Save to panel**. No CA installation on the Pi.
 - [ ] **Manual path (fallback):** package/checksum verified; `HomeCanvasPcStats.exe --version` prints `HomeCanvasPcStats 0.1.0` (or the package version).
 - [ ] `install.ps1` ends with `Installazione completata.` ("Installation completed.") and `Verifica post-installazione completata: OK.` ("Post-installation verification completed: OK."); token saved once and in a safe place.
-- [ ] `ca.crt` is `C:\ProgramData\HomeCanvasPcStats\ca.crt` (or the `-ExportCaTo` path), transferred as a public-only file to the Pi.
-- [ ] `tools\install-panel-ca.sh` ends with `OK: certificato pubblico CA installato...` ("OK: public CA certificate installed...") and `HomeCanvas riavviato: homecanvas.service attivo.` ("HomeCanvas restarted: homecanvas.service active.").
-- [ ] `install.ps1 -Verify -PanelIp <IP_PI>` prints all `[OK]` (or `[WARN]` for PawnIO if not installed) and `Verifica post-installazione completata: OK.` ("Post-installation verification completed: OK.").
-- [ ] From the Pi, `curl` to `/v1/health` returns `HTTP=401` (with token) or `HTTP=200` (without token), with no TLS errors.
+- [ ] `C:\ProgramData\HomeCanvasPcStats\server.crt` is a self-signed certificate for `<IP_PC>` (SAN `IP:<IP_PC>`), `server.key` has restricted ACLs, and no legacy `ca.crt`/`ca.key` files remain in `C:\ProgramData\HomeCanvasPcStats`.
+- [ ] `install.ps1` and `install.ps1 -Verify -PanelIp <IP_PI>` print `Certificate fingerprint (SHA-256): <64 hex>` and all `[OK]` (or `[WARN]` for PawnIO if not installed) plus `Verifica post-installazione completata: OK.` ("Post-installation verification completed: OK.").
+- [ ] From the Pi, `openssl s_client` shows the same certificate SHA-256 fingerprint as the installer/wizard (no HTTPS request/token needed); if an older version had installed `pfmonitor-host-ca.crt`, the legacy cleanup procedure has been run and HomeCanvas restarted.
 - [ ] **Widgets written in Dart** is enabled on the panel; the **PC stats** add-on is installed from the third-party library `dms1e4/PFMonitor` (or the Custom widget is `built in and running` on the fallback path) and the tile configuration is **Saved**. For library updates, **Update** appears when a newer version is published; **Remove** rebuilds the panel without the add-on.
 - The **PC stats** tile on the panel shows CPU and GPU; `cpu.temp` is numeric with PawnIO/ACL or `n/a` with note `cpu_temp_unavailable` without PawnIO. At the recommended 3×3 size and in extreme wide/short (e.g. 6×2) and narrow/tall (e.g. 2×6) combinations, percentages and temperatures remain readable without overflow or clipping; wide tiles show CPU and GPU side by side. To adjust sizes, besides resizing the tile, **Text size** from the web dashboard has been used/is recommended (tile editor → Widget panel → Save to panel).
-- [ ] The tile has a valid **Certificate fingerprint (SHA-256)** matching the PC certificate; the widget shows no TLS/pin error.
+- [ ] The tile has a valid **Certificate fingerprint (SHA-256)** matching the PC certificate; the widget shows no TLS/pin error; the tile shows no CA-related setup step.
 - [ ] No token, private key, password or private certificate in screenshots, logs, issues or repositories.
 
 ## 9. Maintenance: updates, IPs, tokens and certificates
@@ -608,7 +599,7 @@ This path is verified on the real Raspberry Pi and PC (repository public since #
 ### 9.1 Updating the host or the widget
 
 - **No automatic update:** host, wizard and service do not check for or download updates. Every new version (fixes, security patches of the self-contained .NET runtime, updates to LibreHardwareMonitorLib) arrives as a new verified package or as source from a verified commit, with a new `VERSION` and new `SHA256SUMS.txt`/`.sha256` when packaged. The widget is updated by HomeCanvas from the third-party library `dms1e4/PFMonitor` when a newer `addon.json` version is published in the index.
-- **Host:** verify the new package with the SHA-256 and `tools\verify-package.ps1` (section 3.3) and replace the package folder with the new one (for example in a new folder `C:\PFMonitor\PFMonitor-<nuova versione>`); run `host\build.ps1` and/or `host\build-wizard.ps1` if you build from source; rerun `install.ps1` as administrator **without** `-GenerateToken` (section 5.2) or the wizard from the new folder (**Installa o aggiorna host** ("Install or update host") page, without ticking **Genera un nuovo token** ("Generate a new token") if the token already exists). Existing CA, server certificate and token are kept if valid. The self-contained distribution does not automatically receive .NET runtime patches.
+- **Host:** verify the new package with the SHA-256 and `tools\verify-package.ps1` (section 3.3) and replace the package folder with the new one (for example in a new folder `C:\PFMonitor\PFMonitor-<nuova versione>`); run `host\build.ps1` and/or `host\build-wizard.ps1` if you build from source; rerun `install.ps1` as administrator **without** `-GenerateToken` (section 5.2) or the wizard from the new folder (**Installa o aggiorna host** ("Install or update host") page, without ticking **Genera un nuovo token** ("Generate a new token") if the token already exists). Existing self-signed server certificate, key and token are kept byte-for-byte if valid (legacy CA files are removed; an existing valid CA-signed certificate is kept and pinned until renewal). The self-contained distribution does not automatically receive .NET runtime patches.
 - **Widget:** in the editor open **Add-ons**, refresh with **Look again** if needed, click **Update** on the **PC stats** card when a newer version is shown, and wait for the rebuild/restart. On the Custom widget fallback path, upload the new `exports\dms1e4_pc_stats_custom.dart` from the **Custom widgets** page with the same name (it replaces the installed version and recompiles the panel). Host and widget must remain compatible with schema `1`.
 
 ### 9.2 Changing the PC or Pi IP address
@@ -619,7 +610,7 @@ This path is verified on the real Raspberry Pi and PC (repository public since #
   powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp <IP_PI> -ListenAddress <NUOVO_IP_PC> -PanelUser <UTENTE_PI>
   ```
 
-  The script updates the firewall and the server certificate with the new SAN using the same CA (`Certificato server rinnovato...; nessuna azione richiesta sul Pi.`, i.e. "Server certificate renewed...; no action required on the Pi."). In the editor update the tile's **Address** to `https://<NUOVO_IP_PC>:8765` and **Save to panel**. The Pi's trust store does not need to be touched because the CA is the same.
+  The script updates the firewall and regenerates the self-signed server certificate with the new SAN; it prints the new `Certificate fingerprint (SHA-256)` and warns that the tile must be updated (`Certificato server rigenerato...` plus the new fingerprint). In the editor update the tile's **Address** to `https://<NUOVO_IP_PC>:8765` and **Certificate fingerprint (SHA-256)** to the new value, then **Save to panel**. No CA or Pi trust store is involved; verify with `-Verify -PanelIp <IP_PI>`.
 
 - **The Pi IP changes (`<IP_PI>`):** update the DHCP reservation on the router; in an administrator PowerShell run
 
@@ -627,7 +618,7 @@ This path is verified on the real Raspberry Pi and PC (repository public since #
   powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp <NUOVO_IP_PI> -ListenAddress <IP_PC> -PanelUser <UTENTE_PI>
   ```
 
-  The firewall rule is updated; CA and server certificate stay unchanged and the widget address does not change (it keeps contacting the PC). Verify with `-Verify -PanelIp <NUOVO_IP_PI>`. Subsequent `scp`/`ssh` commands will use the new Pi IP.
+  The firewall rule is updated; the server certificate and its fingerprint stay unchanged (when the PC IP is unchanged) and the widget address does not change (it keeps contacting the PC). Verify with `-Verify -PanelIp <NUOVO_IP_PI>`. The optional manual legacy CA cleanup command (if still needed) will use the new Pi IP.
 
 ### 9.3 Token: rotation or lost token
 
@@ -642,32 +633,26 @@ This path is verified on the real Raspberry Pi and PC (repository public since #
 - If the token was never configured, `--rotate-token` replies `Token non configurato: usare install.ps1 -GenerateToken.` ("Token not configured: use install.ps1 -GenerateToken."): in that case run `install.ps1` with `-GenerateToken` to enable it and update the widget.
 - Reinstalling without `-GenerateToken` keeps the existing token but does not print it again; to recover a lost token you need `--rotate-token`.
 
-### 9.4 Certificate renewal and rotation
+### 9.4 Server certificate: retention and explicit renewal
 
-- Default expirations: **local CA 3650 days**, **server certificate 397 days**. Expirations appear in the `install.ps1` summary and in `-Verify`.
-- **Renewal of the server certificate only** (same CA, no action on the Pi; from the wizard: **Manutenzione → Rinnova certificato server** ("Maintenance → Renew server certificate")): automatic if the certificate expires within 30 days or if the PC IP/SAN changes; it can be forced with:
+- **Model:** the host generates a **self-signed server certificate** with SAN `IP:<IP_PC>`, EKU `serverAuth`, `basicConstraints CA:FALSE`, keyUsage `digitalSignature`/`keyEncipherment` and an RSA 2048-bit key. **Default validity: 397 days.** No local CA exists: legacy `ca.crt`/`ca.key` files in `C:\ProgramData\HomeCanvasPcStats` are removed by `install.ps1`. The `install.json` metadata contains `certificateFingerprint` and `serverExpiresUtc` (non-secret).
+- **Retention / no automatic renewal:** if `server.crt`/`server.key` exist, are valid for the current IP/SAN and are not expired, the installer keeps them **byte for byte**, even when close to expiry. The certificate is regenerated only if missing/invalid/expired, if the PC IP/SAN changes, or on explicit `-RenewCertificate`. The fingerprint therefore stays stable across reinstallations and updates.
+- **Explicit renewal** (from the wizard: **Manutenzione → Rinnova certificato server** ("Maintenance → Renew server certificate"), or from an administrator PowerShell):
 
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp <IP_PI> -ListenAddress <IP_PC> -PanelUser <UTENTE_PI> -RenewCertificate
   ```
 
-  Expected output: `Certificato server rinnovato con la CA locale esistente...; nessuna azione richiesta sul Pi.` ("Server certificate renewed with the existing local CA...; no action required on the Pi.") and `OK` verification. There is no need to copy `ca.crt` to the Pi again. **The renewed leaf certificate has a new SHA-256 fingerprint**: updating the tile's **Certificate fingerprint (SHA-256)** from the installer/wizard is required for the widget to keep connecting.
-
-- **Rotation of CA + server certificate** (automatic if the CA expires within 90 days or is invalid; or forced; from the wizard: **Manutenzione → Ruota CA e certificato** ("Maintenance → Rotate CA and certificate"), then repeat the CA on the Pi from the dedicated page):
-
-  ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\host\install.ps1 -PanelIp <IP_PI> -ListenAddress <IP_PC> -PanelUser <UTENTE_PI> -RotateCa
-  ```
-
-  After rotation, **rerun the `scp`/`ssh` commands from section 6** with the new `ca.crt` printed in the summary (needed for manual `curl` checks; not by the widget): the Pi script replaces the public certificate, updates the trust store and restarts HomeCanvas. Then verify from the Pi with `curl` and from the PC with `-Verify`, and **update the tile's Certificate fingerprint (SHA-256)** to the new PC certificate fingerprint shown by the installer/wizard so the pinned widget keeps connecting.
-
-- Always transfer only `ca.crt`: `ca.key`, `server.key` and `server.crt` stay on the PC and must not be copied or shared.
+  Expected output: `Certificato server rigenerato (rinnovo certificato server richiesto (-RenewCertificate)).` ("Server certificate regenerated (server certificate renewal requested (-RenewCertificate))."), a **new** `Certificate fingerprint (SHA-256): <nuova impronta>` and the warning `La nuova impronta SHA-256 e' cambiata: aggiornare l'opzione Certificate fingerprint (SHA-256) del tile HomeCanvas e salvare.` ("The new SHA-256 fingerprint changed: update the Certificate fingerprint (SHA-256) option in the HomeCanvas tile and save."). Copy the new fingerprint into the tile and **Save to panel**; the token and the host configuration are unchanged and no action on the Pi is needed. Until the tile is updated, the widget rejects the new certificate with the TLS/pin message.
+- **Maximum lifetime and future years:** at any time you can run `-RenewCertificate` to obtain a new certificate and update the tile fingerprint. There is no automatic rotation; after expiry the service will not start with an invalid certificate, so renew before the displayed expiry date and replace the tile fingerprint.
+- **Legacy options removed:** `-RotateCa` and `-ExportCaTo` are no longer available and stop with a clear error. `ca.crt` is not generated/exported and no CA is installed on the Pi. If an older installation installed the public CA on the Pi, remove it with the cleanup procedure in section 2.5/6.2/11.3.
+- **Key handling:** `server.key` stays on the PC with restricted ACLs and must not be copied or shared. No CA private key is created; obsolete `ca.key` files are removed from `C:\ProgramData\HomeCanvasPcStats`.
 
 ## 10. Troubleshooting
 
 | Symptom | Probable cause | Verified solution |
 |---|---|---|
-| The tile shows `The PC's certificate doesn't match the fingerprint in this tile's settings. Copy the SHA-256 fingerprint shown by install.ps1 or the PFMonitor wizard at https://github.com/dms1e4/PFMonitor.` | The **Certificate fingerprint (SHA-256)** option is missing/invalid, or it does not match the leaf certificate presented by the host (certificate renewed/rotated, wrong PC address/port, or an impostor on the network). | Check **Address** = `https://<IP_PC>:8765` and paste the current PC certificate SHA-256 fingerprint from the installer/wizard (PFMonitor repository <https://github.com/dms1e4/PFMonitor>); uppercase/lowercase, colons and spaces are accepted. If the certificate was renewed or rotated, read its new fingerprint and update the tile. The widget rejects the handshake before sending any request or token; no CA installation is needed on the Pi. |
+| The tile shows `The PC's certificate doesn't match the fingerprint in this tile's settings. Copy the SHA-256 fingerprint shown by install.ps1 or the PFMonitor wizard at https://github.com/dms1e4/PFMonitor.` | The **Certificate fingerprint (SHA-256)** option is missing/invalid, or it does not match the self-signed certificate presented by the host (certificate explicitly renewed, changed PC IP/SAN, wrong PC address/port, or an impostor on the network). | Check **Address** = `https://<IP_PC>:8765` and paste the current PC certificate SHA-256 fingerprint from the installer/wizard (PFMonitor repository <https://github.com/dms1e4/PFMonitor>); uppercase/lowercase, colons and spaces are accepted. If the certificate was renewed or the PC IP changed, read its new fingerprint and update the tile. The widget rejects the handshake before sending any request or token; no CA installation is needed on the Pi. |
 | Missing/invalid certificate fingerprint message (`Certificate fingerprint missing...` / `Invalid certificate fingerprint...`) | The **Certificate fingerprint (SHA-256)** option is empty or not 64 hexadecimal characters (after ignoring colons and spaces). | Copy the 64-character SHA-256 fingerprint shown by the installer/wizard into the tile settings and **Save to panel**. No network request is made until it is valid. |
 | The tile shows `Wrong or missing token (401): enter it in the tile's settings or generate a new one with --rotate-token from the PFMonitor repository.` | Token missing or wrong in the tile, token rotated, token generated twice. | Open the tile settings in the editor, paste the current token in the **Token** option (or leave it empty if the host does not require a token) and **Save to panel**. If the token is lost, run `--rotate-token` (section 9.3) and update the tile. |
 | `--rotate-token` replies `Token non configurato: usare install.ps1 -GenerateToken.` ("Token not configured: use install.ps1 -GenerateToken.") | The host was installed without a token. | Run `install.ps1 ... -GenerateToken` as administrator, save the token shown only once and enter it in the tile. Do not edit `token.json` by hand. |
@@ -679,14 +664,15 @@ This path is verified on the real Raspberry Pi and PC (repository public since #
 | GPU or CPU % show `n/a` | Sensor/driver unavailable; CPU usage may be `null` on the first reading after start/wake (baseline); GPU usage may use the PDH fallback. On systems with more than 64 processors the host returns `cpu_usage_unavailable`. | Wait for the next sample; check drivers/hardware and `HomeCanvasPcStats.exe --once` on the PC. Values depend on hardware and drivers; a `null` metric does not invalidate the others. Do not elevate the service or change the ACL for this. |
 | The widget shows **Address** missing/invalid (`Open the tile's settings and enter the PC's HTTPS address...` / `Invalid address...`) | **Address** option empty or non-compliant (HTTP, non-private IP, missing port, path/query). | Set `https://<IP_PC>:8765` (HTTPS, private IPv4, explicit port, no `/v1/stats`) and **Save to panel**. |
 | `install.ps1` stops with `La rete di ... non e' impostata come Privata` ("The network of ... is not set to Private") | Windows network profile `Public`. | Set the profile to `Private` (section 3.1) and rerun `install.ps1`. |
-| `install.ps1` cannot determine the PC IP or the certificate does not match | Multiple active private IPv4 addresses or changed IP. | Specify `-ListenAddress <IP_PC>` and/or rerun `install.ps1` with the new IP (9.2). |
-| `tools/install-panel-ca.sh` rejects the file (`contiene una chiave privata`, `non e' una CA`, `scaduta`, i.e. "contains a private key", "is not a CA", "expired") | `ca.key`/`server.key` or a non-CA certificate was copied; CA expired. | Copy only `C:\ProgramData\HomeCanvasPcStats\ca.crt` (section 6). If the CA has expired, run `-RotateCa` on the PC and copy the new `ca.crt` again. Do not try to force the trust store by hand. |
+| `install.ps1` cannot determine the PC IP or the certificate does not match | Multiple active private IPv4 addresses or changed IP. | Specify `-ListenAddress <IP_PC>` and/or rerun `install.ps1` with the new IP (9.2); the self-signed certificate is regenerated with the new SAN and the new fingerprint must be copied into the tile. |
+| `install.ps1` reports `File CA obsoleti presenti` in `-Verify` or obsolete CA files in the data folder | An older installation left `ca.crt`/`ca.key` in `C:\ProgramData\HomeCanvasPcStats`. | Rerun `install.ps1` (without `-GenerateToken`) as administrator: it removes the legacy CA files and keeps the valid server certificate/token. No CA is generated or needed. |
+| Old public CA still installed on the Pi or exported `ca.crt` left on the PC | Older PFMonitor versions used a local CA and `tools/install-panel-ca.sh`; the current widget/host use self-signed certificate pinning and need no CA. | Remove `/usr/local/share/ca-certificates/pfmonitor-host-ca.crt`, run `sudo update-ca-certificates --fresh`, delete `/tmp/pfmonitor-ca.crt` and `/tmp/install-panel-ca.sh`, restart HomeCanvas (section 6.2/11.3); delete any old exported `ca.crt` copy. |
 | Custom widget upload: red message `Widgets written in Dart are switched off...` or add-on not installed | Dart toggle off on the panel. | Enable it physically on the panel (section 7.1) and reload/try again. The editor cannot enable it. |
 | Upload fails with a parse/compile error or file rejected | Modified/truncated file, invalid name or build already running (`A build is already running.`). | Use the intact file from the package, name `dms1e4_pc_stats_custom.dart`, size < 256 KB; wait for the running build to finish and upload again. The panel keeps the previous build on error. |
 | Add-ons → Third-party libraries: `dms1e4/PFMonitor` shows `could not be read` | Typo in the repository name, Pi without access to `raw.githubusercontent.com`/GitHub (DNS, firewall, offline), or GitHub temporarily unavailable. HomeCanvas reads the public index without authentication. | Check the exact spelling `dms1e4/PFMonitor`, the Pi's Internet access to `https://raw.githubusercontent.com/dms1e4/PFMonitor/catalogue/index.json`, and click **Look again**. Do not proxy or bypass TLS. As a fallback, use the Custom widget (section 7.4). |
 | Add-on downloaded from the library but not present in the app (`leftOut`) | `Widgets written in Dart` off (`code`), type `dms1e4_pc_stats` already provided by the installed Custom widget (`taken`), or waiting for the next build (`waiting`). | Enable the toggle on the panel (section 7.1); remove the Custom widget from **Custom widgets** and wait for the rebuild, or download/compile the add-on again; if it is waiting, wait for the running build to finish. |
 | **PC stats** card shows no **Update** button after a new version was announced | The panel still has the cached library index (five minutes) or the installed version already equals the index version. | Click **Look again** on the Add-ons page or reload; verify the version on the card. Updates are installed only when the index offers a higher `version`. |
-| Certificate or CA expiring | Expiry warning in runs/verification (server < 30 days, CA < 90 days). | Run `-RenewCertificate` for the server only (no action on the Pi) or `-RotateCa` for CA+server (then copy `ca.crt` to the Pi again with section 6). Verify with `-Verify`. |
+| Certificate expiring or replaced | The certificate is kept until expiry or explicit renewal; there is no automatic renewal near expiry. | Run `-RenewCertificate` (wizard **Rinnova certificato server**), copy the new fingerprint into the tile and **Save to panel**; verify with `-Verify`. No CA or Pi action is needed. |
 | Is the token visible in the editor? | HomeCanvas masks the field like a password but stores the value in plaintext in its configuration; it is not encryption. | Do not take screenshots of the tile settings with the token; do not share the HomeCanvas configuration file; if in doubt run `--rotate-token` and update the tile (section 9.3). |
 | `verify-package.ps1` reports a SHA-256 mismatch or an added/missing file | Corrupted or modified archive, incomplete extraction, or foreign files copied into the package folder. | Do not install: extract the verified archive again into a clean folder and rerun `tools\verify-package.ps1`; if the archive does not match the value provided by the owner, request it again (section 3.3). |
 | The wizard cannot find the package or reports missing mandatory files | Only the executable or an incomplete folder was extracted; the wizard must be started from the complete package (or with `--root`). | Extract the whole `PFMonitor-0.1.0-private.zip`, verify it with `tools\verify-package.ps1` and start `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` from the extracted folder. |
@@ -707,9 +693,9 @@ Alternatively from the wizard: **Manutenzione → Disinstalla host (uninstall.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File .\host\uninstall.ps1
 ```
 
-It removes only the `HomeCanvasPcStats` service, the `HomeCanvasPcStats HTTPS` firewall rule and the installed executable, and **restores the default security descriptor of the PawnIO device** (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`, full access for SYSTEM and Administrators) by removing the service account ACE. **It does not uninstall PawnIO** and does not touch other rules or services. Without `-RemoveData` the data in `C:\ProgramData\HomeCanvasPcStats\` (configuration, certificates/CA, token hash) remain on the PC.
+It removes only the `HomeCanvasPcStats` service, the `HomeCanvasPcStats HTTPS` firewall rule and the installed executable, and **restores the default security descriptor of the PawnIO device** (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`, full access for SYSTEM and Administrators) by removing the service account ACE. **It does not uninstall PawnIO** and does not touch other rules or services. Without `-RemoveData` the data in `C:\ProgramData\HomeCanvasPcStats\` (configuration, self-signed server certificate, private key, token hash) remain on the PC.
 
-To also remove all data (irreversible operation: the token cannot be recovered and the CA/private key are deleted):
+To also remove all data (irreversible operation: the token cannot be recovered and the server certificate/private key are deleted):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\host\uninstall.ps1 -RemoveData
@@ -717,9 +703,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\host\uninstall.ps1 -Remove
 
 Expected output: a line about the PawnIO ACL (`ripristinata`, `gia' ...`, or `Device PawnIO non rilevato`, i.e. "restored", "already ...", or "PawnIO device not detected") and `Servizio e regola firewall rimossi; ACL del device PawnIO ripristinata. Dati lasciati in C:\ProgramData\HomeCanvasPcStats (usare -RemoveData per rimuoverli). PawnIO non e' stato disinstallato.` ("Service and firewall rule removed; PawnIO device ACL restored. Data left in C:\ProgramData\HomeCanvasPcStats (use -RemoveData to remove them). PawnIO was not uninstalled.") (or the variant with `Servizio, regola firewall e dati rimossi...`, i.e. "Service, firewall rule and data removed..."). If PawnIO is no longer needed, uninstall it separately from the Windows Apps settings; it is not required by this procedure.
 
-### 11.3 Remove the public CA from the Raspberry Pi
+### 11.3 Remove a legacy public CA from the Raspberry Pi (optional cleanup)
 
-Only if you will no longer use the host (the CA is public, but it is good practice not to leave trust certificates that are no longer needed). From a PC with OpenSSH, via SSH:
+The current host and widget do not use a CA on the Pi. Only if an **older version** installed `/usr/local/share/ca-certificates/pfmonitor-host-ca.crt` (or left temporary files) and you want to remove it, from a PC with OpenSSH, via SSH:
 
 ```powershell
 ssh <UTENTE_PI>@<IP_PI> "sudo rm -f /usr/local/share/ca-certificates/pfmonitor-host-ca.crt && sudo update-ca-certificates --fresh"
@@ -727,23 +713,23 @@ ssh <UTENTE_PI>@<IP_PI> "rm -f /tmp/pfmonitor-ca.crt /tmp/install-panel-ca.sh"
 ssh <UTENTE_PI>@<IP_PI> 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user restart homecanvas.service'
 ```
 
-(If `sudo` asks for a password and there is no interactive terminal, use `ssh -t` on the first command.) After removal, a `curl` from the Pi to the host without the CA would fail with `unable to get local issuer certificate`, as expected. Alternatively restart the panel from **Settings → System → Restart**.
+(If `sudo` asks for a password and there is no interactive terminal, use `ssh -t` on the first command.) Alternatively restart the panel from **Settings → System → Restart**. After cleanup the system trust store no longer contains the old PFMonitor CA; the widget keeps working because it pins the PC certificate SHA-256 fingerprint, and the host `-Verify` uses the same pinning. On the PC, obsolete `ca.crt`/`ca.key` in `C:\ProgramData\HomeCanvasPcStats` are removed by `install.ps1`; delete any old exported `ca.crt` copy separately. The same cleanup procedure is shown in the wizard fingerprint page and in section 6.2.
 
 ### 11.4 Restore or reinstall
 
-- If you reinstall without `-RemoveData`, the existing files in `C:\ProgramData\HomeCanvasPcStats\` are kept: valid CA/certificate stay unchanged, the existing token is still required but is not printed again (if you do not remember it, use `--rotate-token`; to start over without a token, run `uninstall.ps1 -RemoveData` and reinstall without `-GenerateToken`). If the CA on the Pi was removed, copy `ca.crt` again with section 6.
-- If you reinstall after `-RemoveData`, a new CA/certificate is generated and, with `-GenerateToken`, a new token: if you use the manual CA checks, rerun `tools/install-panel-ca.sh` on the Pi with the new `ca.crt`; the widget needs the new **Certificate fingerprint (SHA-256)**, **Address** and **Token** in the tile.
-- The installation is idempotent: two consecutive runs of `install.ps1` without `-GenerateToken` keep valid files byte-for-byte (including `install.json`) and the PawnIO ACL is reapplied only if non-compliant.
+- If you reinstall without `-RemoveData`, the existing files in `C:\ProgramData\HomeCanvasPcStats\` are kept: a valid self-signed (or legacy CA-signed) server certificate and key stay byte-for-byte, the existing token is still required but is not printed again (if you do not remember it, use `--rotate-token`; to start over without a token, run `uninstall.ps1 -RemoveData` and reinstall without `-GenerateToken`). Legacy CA files are removed by `install.ps1`. No CA is needed on the Pi; if one was installed by an older version, clean it up with section 6.2/11.3.
+- If you reinstall after `-RemoveData`, a new self-signed certificate (new fingerprint) and, with `-GenerateToken`, a new token are generated: update **Address**, **Certificate fingerprint (SHA-256)** and **Token** in the tile. No CA is generated or copied to the Pi. If an existing CA-signed certificate from an old installation is still valid and kept, the tile continues to work with its pinned fingerprint; use `-RenewCertificate` to switch to a self-signed certificate and update the fingerprint.
+- The installation is idempotent: two consecutive runs of `install.ps1` without `-GenerateToken` keep valid files byte-for-byte (including `server.crt`/`server.key` and `install.json`) and the PawnIO ACL is reapplied only if non-compliant.
 
 ### 11.5 Restore from a clean package
 
 If the PC was formatted, the host was removed accidentally or you want to start from a clean state:
 
 1. Obtain `PFMonitor-0.1.0-private.zip` (or build host and wizard from a verified commit of the public repository, section 4), verify the archive checksum and `tools\verify-package.ps1` after extracting into a new folder (section 3.3).
-2. If the host is still installed on this PC, uninstall it with the wizard (**Manutenzione → Disinstalla host**, i.e. "Maintenance → Uninstall host") or with `host\uninstall.ps1` (with `-RemoveData` only if you also want to delete CA, keys, configuration and token hash; the operation is irreversible, section 11.2).
-3. Run the wizard from the new package folder (section 2) or `host\install.ps1` as administrator (section 5.1). If you start from scratch or after `-RemoveData`, a new CA is generated and, with `-GenerateToken`, a new token: if you use the manual CA checks, install the new public `ca.crt` on the Pi (section 6); update **Address**, **Certificate fingerprint (SHA-256)** and **Token** of the tile (section 7.6).
-4. If you reinstall without `-RemoveData` and the existing data is valid, CA/certificates/token are kept; the summary shows the path of the current `ca.crt`. If the Pi no longer has the public CA (for example after reinstalling the Pi system), copy `ca.crt` again with section 6 for manual `curl` checks; the existing token is not printed again (if lost use `--rotate-token`, section 9.3). The widget keeps working with its pinned certificate fingerprint as long as the certificate is unchanged.
-5. Verify with `host\install.ps1 -Verify -PanelIp <IP_PI>` (section 6), with `curl` from the Pi, with the wizard (**Manutenzione → Verifica**, i.e. "Maintenance → Verify") and from the panel. References: [`docs/package.md`](package.md) and [`docs/fase-5-e2e-report.md`](fase-5-e2e-report.md).
+2. If the host is still installed on this PC, uninstall it with the wizard (**Manutenzione → Disinstalla host**, i.e. "Maintenance → Uninstall host") or with `host\uninstall.ps1` (with `-RemoveData` only if you also want to delete the server certificate, private key, configuration and token hash; the operation is irreversible, section 11.2).
+3. Run the wizard from the new package folder (section 2) or `host\install.ps1` as administrator (section 5.1). If you start from scratch or after `-RemoveData`, a new self-signed certificate is generated and, with `-GenerateToken`, a new token: update **Address**, **Certificate fingerprint (SHA-256)** and **Token** of the tile (section 7.6). No CA is generated or installed on the Pi.
+4. If you reinstall without `-RemoveData` and the existing data is valid, the server certificate/key and token are kept byte-for-byte; the summary shows the current `Certificate fingerprint (SHA-256)`. The existing token is not printed again (if lost use `--rotate-token`, section 9.3). The widget keeps working with its pinned certificate fingerprint as long as the certificate is unchanged; if an older version had installed a CA on the Pi, remove it with section 6.2/11.3.
+5. Verify with `host\install.ps1 -Verify -PanelIp <IP_PI>` (section 6.1), with the wizard (**Manutenzione → Verifica**, i.e. "Maintenance → Verify") and from the panel. References: [`docs/package.md`](package.md) and [`docs/fase-5-e2e-report.md`](fase-5-e2e-report.md).
 
 ## 12. Security and limits
 
@@ -751,11 +737,11 @@ If the PC was formatted, the host was removed accidentally or you want to start 
 - **Third-party Dart:** HomeCanvas marks add-ons from third-party libraries as **Untested** and warns that installed Dart code runs on the panel with the panel user's privileges and can read the panel's settings and keys. Only add libraries you trust. The Custom widget is also Dart code and requires the **Widgets written in Dart** toggle enabled on the panel; upload only the intact file from the package and use the toggle only when needed.
 - **No shortcuts:** no HTTP fallback, no TLS verification bypass, no firewall rule open to the subnet, no port forwarding, no `LocalSystem` or administrator account for the service. The widget trusts only the PC leaf certificate whose SHA-256 fingerprint matches the tile's **Certificate fingerprint (SHA-256)**, verified during the TLS handshake before any request or bearer token is sent (`SecurityContext(withTrustedRoots: false)` + `badCertificateCallback` checking host, port and SHA-256; no system trust store fallback, no `validateCertificate`). The service runs as the non-administrator virtual account `NT SERVICE\HomeCanvasPcStats`; it can call only `GET /v1/health` and `GET /v1/stats` over TLS 1.2/1.3 on the LAN.
 - **PawnIO:** separate installation with explicit consent and hash/signature verification. The ACL of the `ROOT\PAWNIO\0000` device is a derogation limited to that device only and to the service account SID only (in addition to SYSTEM/Administrators); no ACE for interactive users/`Users`/`Everyone`/`Authenticated Users`/`INTERACTIVE`. HVCI and the driver blocklist remain active; `uninstall.ps1` restores the default security descriptor.
-- **Keys and certificates:** only the public certificate `ca.crt` goes on the Pi (for optional manual `curl` checks; the widget itself uses the pinned PC certificate fingerprint). `ca.key` (CA private key) and `server.key` stay on the PC with SYSTEM/Administrators-only ACLs and are not readable by the service; do not commit or share them. The CA private key is never used by the service. The widget never installs anything on the panel and rejects any PC certificate whose leaf SHA-256 does not match **Certificate fingerprint (SHA-256)** during the TLS handshake.
+- **Keys and certificates:** the host uses a self-signed `server.crt` and `server.key` (SAN `IP:<IP_PC>`, EKU `serverAuth`, `basicConstraints CA:FALSE`, keyUsage `digitalSignature`/`keyEncipherment`, RSA ≥2048) in `%ProgramData%\HomeCanvasPcStats` with restricted ACLs; `server.key` is never copied or shared. No local CA or `ca.key` is created; legacy `ca.crt`/`ca.key` files are removed by `install.ps1`. Only the public `Certificate fingerprint (SHA-256)` is copied into the tile; no CA certificate is installed on the Pi. If an older installation installed `pfmonitor-host-ca.crt` on the Pi, remove it with the documented cleanup procedure (section 6.2/11.3). The widget never installs anything on the panel and rejects any PC certificate whose leaf SHA-256 does not match **Certificate fingerprint (SHA-256)** during the TLS handshake.
 - **HomeCanvas editor:** port `8090` is intended for the local network and must not be exposed to the Internet. Access requires a code shown on the panel; the browser stays signed in for one year. Use **Sign out everywhere** if you use a shared device.
-- **Windows wizard (#39):** `PFMonitor.Setup.exe` requires UAC elevation but reuses `host\install.ps1`, `Installer*.ps1`, `InstallerVerify.ps1`, `host\uninstall.ps1` and `tools\install-panel-ca.sh` without duplicating or relaxing the security rules. It downloads nothing and does not include PawnIO: any `PawnIO_setup.exe` is selected by the user, verified (SHA-256 hash, file version, Authenticode signature `namazso.eu`) and explicitly confirmed before execution; the wizard does not modify HVCI or the driver blocklist. The token stays only in memory, shown masked with a copy button, never written to logs/files/summaries; SSH/sudo passwords are typed in the OpenSSH window and not saved; the temporary helper script contains only public paths/IP/user and is deleted; only the public `ca.crt` and `tools/install-panel-ca.sh` are transferred to the Pi (never `ca.key`/`server.key`/`server.crt`). The guided download of PawnIO from the official repository is tracked as follow-up #43 (only after explicit consent and with mandatory hash/version/signature verification). The wizard's graphical and UX restyling is tracked as follow-up #45.
+- **Windows wizard (#39, updated in #58):** `PFMonitor.Setup.exe` requires UAC elevation but reuses `host\install.ps1`, `Installer*.ps1`, `InstallerVerify.ps1` and `host\uninstall.ps1` without duplicating or relaxing the security rules. It downloads nothing and does not include PawnIO: any `PawnIO_setup.exe` is selected by the user, verified (SHA-256 hash, file version, Authenticode signature `namazso.eu`) and explicitly confirmed before execution; the wizard does not modify HVCI or the driver blocklist. The token stays only in memory, shown masked with a copy button, never written to logs/files/summaries; the certificate SHA-256 fingerprint is public and shown with **Copia impronta** for the tile. The wizard has no CA/OpenSSH installation flow and no temporary helper script; it documents the manual legacy CA cleanup command. The guided download of PawnIO from the official repository is tracked as follow-up #43 (only after explicit consent and with mandatory hash/version/signature verification). The wizard's graphical and UX restyling is tracked as follow-up #45.
 - **Background service:** the service shows no icon in the notification area; status is checked from Windows Services, `Get-Service HomeCanvasPcStats` or the wizard (section 2.9). A tray indicator is tracked as follow-up #44.
-- **Repository and package:** `dms1e4/PFMonitor` is a **public** repository under the [MIT License](../LICENSE); the widget is installable from the HomeCanvas third-party library `dms1e4/PFMonitor` (marked **Untested** by HomeCanvas) as verified in #29. No GitHub release has been published yet (tracked in #42) and no HomeCanvas catalogue PR is opened without separate explicit user approval. The 0.1.0 package `PFMonitor-0.1.0-private.zip` contains sources, host, wizard, self-contained host ZIP, `VERSION`, `SHA256SUMS.txt`, notices/licenses and documentation, but **does not contain PawnIO** or secrets (`ca.key`, `server.key`, `server.crt`, `ca.crt`, tokens, configurations). Checksum verification is described in [`docs/package.md`](package.md): it detects corruption/tampering compared with the reference value but does not replace trust in provenance. There is no automatic update.
+- **Repository and package:** `dms1e4/PFMonitor` is a **public** repository under the [MIT License](../LICENSE); the widget is installable from the HomeCanvas third-party library `dms1e4/PFMonitor` (marked **Untested** by HomeCanvas) as verified in #29. No GitHub release has been published yet (tracked in #42) and no HomeCanvas catalogue PR is opened without separate explicit user approval. The 0.1.0 package `PFMonitor-0.1.0-private.zip` contains sources, host, wizard, self-contained host ZIP, `VERSION`, `SHA256SUMS.txt`, notices/licenses and documentation, but **does not contain PawnIO** or secrets (`ca.key`, `server.key`, `server.crt`, `ca.crt`, tokens, configurations) and **no legacy CA scripts**. Checksum verification is described in [`docs/package.md`](package.md): it detects corruption/tampering compared with the reference value but does not replace trust in provenance. There is no automatic update.
 
 ## 13. References
 
@@ -770,7 +756,8 @@ If the PC was formatted, the host was removed accidentally or you want to start 
 - [`docs/fase-5-wizard-report.md`](fase-5-wizard-report.md) — implementation, automated tests and manual verification of the guided Windows wizard (#39).
 - [`docs/api.md`](api.md) — schema 1 API contract, errors and HTTPS fake host.
 - [`PIANO_PC_STATS.md`](../PIANO_PC_STATS.md) — project decisions, phases and acceptance criteria.
-- [`docs/fase-3-setup-report.md`](fase-3-setup-report.md) — real verification of CA, `install.ps1`, `-Verify` and `tools/install-panel-ca.sh`.
+- [`docs/fase-3-setup-report.md`](fase-3-setup-report.md) — historical evidence of the original CA-based setup (#23), superseded by #58 (self-signed certificate and fingerprint pinning) with legacy cleanup in section 6.2/11.3.
+- [`docs/fase-6-host-cert-pinning-report.md`](fase-6-host-cert-pinning-report.md) — self-signed host certificate, SHA-256 fingerprint in `install.ps1`/`-Verify`/wizard, removal of the Pi CA flow and legacy cleanup (#58).
 - [`docs/fase-3-pawnio-acl-report.md`](fase-3-pawnio-acl-report.md) — real verification of PawnIO ACL and CPU temperature.
 - [`docs/fase-4-onboarding-report.md`](fase-4-onboarding-report.md) — widget messages and single-file Custom widget export.
 - [`docs/fase-4-report.md`](fase-4-report.md) — widget, cache, states and HTTPS fake host.

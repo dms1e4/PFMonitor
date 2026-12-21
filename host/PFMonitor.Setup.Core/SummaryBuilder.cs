@@ -5,8 +5,8 @@ public sealed record SummaryModel(
     int Port,
     string PanelIp,
     string PanelUser,
-    string? CaCertificatePath,
-    bool ManagedCa,
+    string? CertificateFingerprint,
+    bool ExternalCertificate,
     bool TokenAvailable,
     bool PawnIoDevicePresent,
     bool PawnIoInstallChosen,
@@ -34,8 +34,53 @@ public static class HomeCanvasInstructions
     public static string BuildPanelEditorUrl(string panelIp)
         => $"http://{panelIp.Trim()}:8090";
 
+    public static string BuildFingerprintText(
+        string? fingerprint,
+        string? serverExpiresUtc,
+        string listenAddress,
+        int port,
+        bool externalCertificate)
+    {
+        var normalized = CertificateFingerprint.Normalize(fingerprint);
+        if (normalized is null)
+        {
+            return "Impronta del certificato non ancora disponibile: eseguire l'installazione o la verifica (-Verify) per calcolare l'impronta SHA-256 del certificato server.";
+        }
+
+        var lines = new List<string>
+        {
+            $"Certificate fingerprint (SHA-256): {normalized}",
+            $"Copiare l'impronta nell'opzione Certificate fingerprint (SHA-256) del tile HomeCanvas (Address {BuildWidgetAddress(listenAddress.Trim(), port)}).",
+            "Il widget accetta solo il certificato del PC con questa impronta SHA-256 durante l'handshake TLS: non serve installare alcuna CA sul Raspberry Pi.",
+        };
+        if (externalCertificate)
+            lines.Add("Certificato server esterno: sostituzione manuale; ogni sostituzione cambia l'impronta e richiede di aggiornare il tile.");
+        else
+            lines.Add("Certificato server self-signed: conservato fino a -RenewCertificate o cambio IP del PC; ogni rigenerazione cambia l'impronta e richiede di aggiornare il tile.");
+        if (!string.IsNullOrWhiteSpace(serverExpiresUtc))
+            lines.Add("Scadenza certificato server: " + serverExpiresUtc.Trim());
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    public static string BuildLegacyCaCleanupText(string? panelIp, string? panelUser)
+    {
+        var ip = panelIp?.Trim() ?? string.Empty;
+        var user = panelUser?.Trim() ?? string.Empty;
+        if (!SetupInputRules.IsPrivateIPv4(ip))
+            ip = "<IP_PI>";
+        if (!SetupInputRules.IsValidPanelUser(user))
+            user = "<UTENTE_PI>";
+        return string.Join(Environment.NewLine, new[]
+        {
+            "Se in passato era stata installata la CA pubblica sul Raspberry Pi (non più necessaria per il widget), rimuoverla con:",
+            $"ssh {user}@{ip} \"sudo rm -f /usr/local/share/ca-certificates/pfmonitor-host-ca.crt && sudo update-ca-certificates --fresh && rm -f /tmp/pfmonitor-ca.crt /tmp/install-panel-ca.sh\"",
+            "Poi riavviare HomeCanvas (Settings → System → Restart oppure systemctl --user restart homecanvas.service).",
+        });
+    }
+
     public static string BuildNextStepsText(SummaryModel model)
     {
+        var normalizedFingerprint = CertificateFingerprint.Normalize(model.CertificateFingerprint);
         var lines = new List<string>
         {
             "Prossimi passi in HomeCanvas (dal browser di un PC o telefono sulla stessa rete privata):",
@@ -43,21 +88,20 @@ public static class HomeCanvasInstructions
             $"2. Aprire {model.PanelEditorUrl} nel browser e accedere con il codice temporaneo mostrato sul pannello.",
             "3. Installare il widget: nella prova locale Fase 5 usare Custom widgets → Upload a widget e selezionare exports/dms1e4_pc_stats_custom.dart; dopo #29, con repository pubblico, usare Add-ons → Third-party libraries → dms1e4/PFMonitor.",
             "4. Nel Dashboard aggiungere una pagina di prova, scegliere Home lab → PC stats e selezionare il tile.",
-            "5. Nel pannello Widget impostare Address = {0}; in Token incollare il token mostrato nel campo mascherato del wizard se l'host lo richiede; fare clic su Save to panel.".Replace("{0}", model.WidgetAddress),
-            "Token: il valore non è incluso in questo riepilogo; copiarlo dal campo mascherato del wizard. Se perso o non disponibile usare Manutenzione → Ruota token (--rotate-token) e aggiornare subito l'opzione Token del tile.",
-            "6. Verificare sul pannello CPU %, GPU % e temperatura GPU. La temperatura CPU è numerica se PawnIO è installato e l'ACL del device è attiva; senza PawnIO resta n/d con nota cpu_temp_unavailable, senza falso allarme.",
+            "5. Nel pannello Widget impostare Address = {0}; in Certificate fingerprint (SHA-256) incollare l'impronta del certificato del PC mostrata qui sotto; in Token incollare il token mostrato nel campo mascherato del wizard se l'host lo richiede; fare clic su Save to panel.".Replace("{0}", model.WidgetAddress),
         };
-
-        if (model.ManagedCa)
-        {
-            if (!string.IsNullOrWhiteSpace(model.CaCertificatePath))
-                lines.Add($"CA locale: il certificato pubblico da installare sul Pi è {model.CaCertificatePath} (trasferire solo ca.crt, mai ca.key/server.key/server.crt).");
-            lines.Add("Se il pannello mostra un errore TLS/CA, ripetere l'installazione della CA pubblica sul Pi dalla pagina dedicata del wizard o con i comandi scp/ssh copiabili.");
-        }
+        if (normalizedFingerprint is not null)
+            lines.Add($"Certificate fingerprint (SHA-256): {normalizedFingerprint}");
         else
-        {
-            lines.Add("Certificato server esterno: installare sul Pi la CA che ha firmato il certificato; il wizard non genera/esporta una CA locale.");
-        }
+            lines.Add("Certificate fingerprint (SHA-256): non disponibile in questa sessione; eseguire install.ps1 o -Verify e copiarla nel tile.");
+        lines.Add("Il widget accetta solo il certificato del PC con questa impronta SHA-256 durante l'handshake TLS: nessuna CA va installata sul Raspberry Pi.");
+        if (model.ExternalCertificate)
+            lines.Add("Certificato server esterno: rinnovo e sostituzione sono gestiti manualmente; ogni sostituzione cambia l'impronta e richiede di aggiornare il tile.");
+        else
+            lines.Add("Certificato server self-signed: conservato fino a -RenewCertificate o cambio IP del PC; ogni rigenerazione cambia l'impronta e richiede di aggiornare il tile.");
+        lines.Add("Token: il valore non è incluso in questo riepilogo; copiarlo dal campo mascherato del wizard. Se perso o non disponibile usare Manutenzione → Ruota token (--rotate-token) e aggiornare subito l'opzione Token del tile.");
+        lines.Add("6. Verificare sul pannello CPU %, GPU % e temperatura GPU. La temperatura CPU è numerica se PawnIO è installato e l'ACL del device è attiva; senza PawnIO resta n/d con nota cpu_temp_unavailable, senza falso allarme.");
+        lines.Add(BuildLegacyCaCleanupText(model.PanelIp, model.PanelUser));
 
         if (!model.TokenAvailable)
             lines.Add("Token: in questa sessione non è stato generato un nuovo token; usare quello configurato in precedenza oppure Manutenzione → Ruota token e aggiornare l'opzione Token del tile.");
@@ -69,15 +113,7 @@ public static class HomeCanvasInstructions
         else
             lines.Add("PawnIO: scelta di continuare senza PawnIO; cpu.temp resterà n/d con cpu_temp_unavailable finché non lo si installa (con consenso e verifica) dalla pagina PawnIO o in seguito e si riesegue install.ps1.");
 
-        lines.Add("Sicurezza: solo HTTPS con verifica TLS, firewall ristretto all'IP esatto del Pi e profilo Private, nessun port forwarding, servizio non amministratore NT SERVICE\\HomeCanvasPcStats, nessuna modifica a HVCI o blocklist driver.");
+        lines.Add("Sicurezza: solo HTTPS con verifica TLS e pinning dell'impronta SHA-256 del certificato server, firewall ristretto all'IP esatto del Pi e profilo Private, nessun port forwarding, servizio non amministratore NT SERVICE\\HomeCanvasPcStats, nessuna modifica a HVCI o blocklist driver.");
         return string.Join(Environment.NewLine, lines);
-    }
-
-    public static string BuildPanelCaNote(bool managedCa, string? caPath)
-    {
-        if (!managedCa)
-            return "Certificato server esterno: sul Pi va installata la CA che ha firmato il certificato. I comandi automatici per la CA locale non sono disponibili; seguire la guida del proprio certificato.";
-        var path = string.IsNullOrWhiteSpace(caPath) ? "C:\\ProgramData\\HomeCanvasPcStats\\ca.crt" : caPath;
-        return $"Trasferire sul Pi SOLO il certificato pubblico {path} e lo script tools/install-panel-ca.sh. Il wizard esegue scp/ssh in una finestra interattiva: le password SSH e sudo vengono digitate lì e non vengono salvate. Usare ssh -t se sudo richiede un terminale.";
     }
 }

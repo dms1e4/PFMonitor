@@ -12,7 +12,7 @@ internal sealed class WizardForm : Form
     private const int PageConfig = 1;
     private const int PagePawnIo = 2;
     private const int PageInstall = 3;
-    private const int PagePanelCa = 4;
+    private const int PageFingerprint = 4;
     private const int PageNext = 5;
     private const int PageMaintenance = 6;
     private const int PageCount = 7;
@@ -77,21 +77,20 @@ internal sealed class WizardForm : Form
     private TextBox _verifyResultsBox = null!;
     private TextBox _installLogBox = null!;
 
-    private Label _caInfoLabel = null!;
-    private TextBox _caPathBox = null!;
-    private TextBox _caCommandsBox = null!;
-    private Button _copyCaPathButton = null!;
-    private Button _copyCommandsButton = null!;
-    private Button _installCaButton = null!;
-    private Button _openPanelButtonCa = null!;
-    private Button _refreshCaButton = null!;
-    private TextBox _caResultBox = null!;
+    private Label _fingerprintInfoLabel = null!;
+    private TextBox _fingerprintBox = null!;
+    private Button _copyFingerprintButton = null!;
+    private TextBox _fingerprintInstructionsBox = null!;
+    private Button _openPanelButtonFingerprint = null!;
+    private Button _refreshFingerprintButton = null!;
 
     private TextBox _nextAddressBox = null!;
     private Button _copyNextAddressButton = null!;
     private TextBox _nextTokenBox = null!;
     private Button _copyNextTokenButton = null!;
     private Label _nextTokenHintLabel = null!;
+    private TextBox _nextFingerprintBox = null!;
+    private Button _copyNextFingerprintButton = null!;
     private TextBox _nextStepsBox = null!;
     private Button _finalVerifyButton = null!;
     private Button _openPanelButtonNext = null!;
@@ -103,9 +102,8 @@ internal sealed class WizardForm : Form
     private Button _maintVerifyButton = null!;
     private Button _maintRotateTokenButton = null!;
     private Button _maintRenewCertButton = null!;
-    private Button _maintRotateCaButton = null!;
     private Button _maintRestartPawnIoButton = null!;
-    private Button _maintGoToCaButton = null!;
+    private Button _maintGoToFingerprintButton = null!;
     private Button _maintUninstallButton = null!;
     private CheckBox _maintRemoveDataCheck = null!;
     private TextBox _maintTokenBox = null!;
@@ -124,7 +122,7 @@ internal sealed class WizardForm : Form
     private PawnIoArtifactInfo? _pawnIoArtifact;
     private PawnIoValidationResult? _pawnIoValidation;
     private bool _pawnIoInstalledByWizard;
-    private PanelCaCommands? _activePanelCaCommands;
+    private string _lastCertificateFingerprint = string.Empty;
     private string _verificationSummaryText = "Nessuna verifica eseguita in questa sessione.";
     private bool _updatingConfig;
     private bool _busy;
@@ -148,12 +146,12 @@ internal sealed class WizardForm : Form
 
         _inspection = _probe.CollectInspection();
         _metadata = InstallMetadata.TryRead(SetupPaths.DataDirectory);
+        _lastCertificateFingerprint = _metadata?.CertificateFingerprint ?? string.Empty;
         _networkSnapshot = _probe.GetNetworkSnapshot();
 
         BuildPages();
         InitializeFieldsFromInspectionAndMetadata();
         SetVerificationSummary(_verificationSummaryText);
-        _caResultBox.Text = "Nessun comando eseguito in questa sessione.";
 
         ShowPage(PageWelcome);
     }
@@ -205,7 +203,7 @@ internal sealed class WizardForm : Form
             Size = new Size(1070, 26),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             ForeColor = Color.FromArgb(220, 230, 242),
-            Text = "Installazione guidata dell'host Windows, della CA pubblica sul Pi e scelta PawnIO. Nessun segreto viene scritto in log, file o riepiloghi.",
+            Text = "Installazione guidata dell'host Windows, certificato self-signed con impronta SHA-256 e scelta PawnIO. Nessun segreto viene scritto in log, file o riepiloghi.",
         };
         header.Controls.Add(subtitle);
 
@@ -273,7 +271,7 @@ internal sealed class WizardForm : Form
         _pages[PageConfig] = BuildConfigPage();
         _pages[PagePawnIo] = BuildPawnIoPage();
         _pages[PageInstall] = BuildInstallPage();
-        _pages[PagePanelCa] = BuildPanelCaPage();
+        _pages[PageFingerprint] = BuildFingerprintPage();
         _pages[PageNext] = BuildNextStepsPage();
         _pages[PageMaintenance] = BuildMaintenancePage();
 
@@ -332,8 +330,8 @@ internal sealed class WizardForm : Form
 
         AddTo(page, MakeLabel("Benvenuto nel wizard di installazione del lato PC di HomeCanvas \"PC stats\"", true, 20, 10, ContentWidth, 24), 20, 10, ContentWidth, 24);
         var intro = MakeLabel(
-            "Questo wizard accompagna l'installazione e la manutenzione del servizio Windows HomeCanvasPcStats, del certificato/CA locale, del firewall ristretto all'IP esatto del Raspberry Pi e del token, e guida l'installazione della CA pubblica sul Pi via OpenSSH. " +
-            "Riusa gli script già verificati del pacchetto (host\\install.ps1, Installer*.ps1, uninstall.ps1, tools\\install-panel-ca.sh) senza allentare le regole di sicurezza. La dashboard HomeCanvas resta lo strumento per installare e configurare il widget.",
+            "Questo wizard accompagna l'installazione e la manutenzione del servizio Windows HomeCanvasPcStats, del certificato server self-signed, del firewall ristretto all'IP esatto del Raspberry Pi e del token, e mostra l'impronta SHA-256 del certificato da incollare nell'opzione Certificate fingerprint (SHA-256) del tile. " +
+            "Riusa gli script già verificati del pacchetto (host\\install.ps1, Installer*.ps1, InstallerVerify.ps1, uninstall.ps1) senza allentare le regole di sicurezza; il widget non richiede alcuna CA installata sul Pi. La dashboard HomeCanvas resta lo strumento per installare e configurare il widget.",
             x: 20, y: 42, w: ContentWidth, h: 58);
         AddTo(page, intro, 20, 42, ContentWidth, 58);
 
@@ -345,9 +343,9 @@ internal sealed class WizardForm : Form
         _refreshPrereqButton.Click += (_, _) => RefreshPrerequisites();
 
         var hint = MakeLabel(
-            "Percorso consigliato: 1) prerequisiti e rete privata con IP stabile; 2) configurazione (IP del Pi, IP del PC, porta, utente SSH); 3) scelta esplicita PawnIO oppure continuare senza (cpu.temp n/d); " +
-            "4) installazione/aggiornamento host con verifica; 5) installazione della CA pubblica sul Pi; 6) verifica finale e passi HomeCanvas; 7) manutenzione (verifica, rotazione token/CA, rinnovo certificato, riavvio device PawnIO/servizio, disinstallazione).\n\n" +
-            "Sicurezza: solo HTTPS con verifica TLS, firewall ristretto all'IP esatto del Pi e profilo Private, nessuna apertura alla subnet, nessun port forwarding, servizio non amministratore NT SERVICE\\HomeCanvasPcStats, nessuna modifica a HVCI o blocklist driver. " +
+            "Percorso consigliato: 1) prerequisiti e rete privata con IP stabile; 2) configurazione (IP del Pi, IP del PC, porta, utente SSH per l'eventuale pulizia CA); 3) scelta esplicita PawnIO oppure continuare senza (cpu.temp n/d); " +
+            "4) installazione/aggiornamento host con verifica; 5) impronta SHA-256 del certificato del PC pronta da copiare nel tile; 6) verifica finale e passi HomeCanvas; 7) manutenzione (verifica, rotazione token, rinnovo esplicito certificato, riavvio device PawnIO/servizio, disinstallazione).\n\n" +
+            "Sicurezza: solo HTTPS con verifica TLS e pinning dell'impronta SHA-256 del certificato server (nessuna CA sul Pi), firewall ristretto all'IP esatto del Pi e profilo Private, nessuna apertura alla subnet, nessun port forwarding, servizio non amministratore NT SERVICE\\HomeCanvasPcStats, nessuna modifica a HVCI o blocklist driver. " +
             "Il wizard non scarica programmi e non include PawnIO: l'eventuale installer PawnIO deve essere scelto dall'utente, verificato (hash SHA-256, versione, firma Authenticode) e confermato prima dell'esecuzione.",
             x: 20, y: 512, w: ContentWidth, h: 174);
         hint.ForeColor = Color.FromArgb(65, 75, 90);
@@ -375,7 +373,7 @@ internal sealed class WizardForm : Form
         AddTo(page, MakeLabel("Utente SSH del Pi *", true, 20, 204, 220, 20), 20, 204, 220, 20);
         _panelUserBox = new TextBox { MaxLength = 64, Text = WizardInput.DefaultPanelUser };
         AddTo(page, _panelUserBox, 20, 226, 230, 26);
-        AddTo(page, MakeLabel("Solo lettere, cifre, punto, trattino o underscore (predefinito pi). Usato nei comandi scp/ssh verso il Pi.", false, 270, 228, 790, 24), 270, 228, 790, 24);
+        AddTo(page, MakeLabel("Solo lettere, cifre, punto, trattino o underscore (predefinito pi). Usato solo nel comando manuale di pulizia di una vecchia CA sul Pi (non necessario per il widget).", false, 270, 228, 790, 24), 270, 228, 790, 24);
 
         AddTo(page, MakeLabel("Porta HTTPS *", true, 20, 264, 180, 20), 20, 264, 180, 20);
         _portNumeric = new NumericUpDown { Minimum = 1, Maximum = 65535, Value = WizardInput.DefaultPort, Width = 120 };
@@ -529,7 +527,7 @@ internal sealed class WizardForm : Form
     private Panel BuildInstallPage()
     {
         var page = NewPage();
-        AddTo(page, MakeLabel("Installa o aggiorna l'host Windows (servizio, firewall, CA/certificato, token)", true, 20, 10, ContentWidth, 24), 20, 10, ContentWidth, 24);
+        AddTo(page, MakeLabel("Installa o aggiorna l'host Windows (servizio, firewall, certificato self-signed, token)", true, 20, 10, ContentWidth, 24), 20, 10, ContentWidth, 24);
 
         _installSummaryLabel = MakeLabel("", false, 20, 40, ContentWidth, 66);
         _installSummaryLabel.BorderStyle = BorderStyle.FixedSingle;
@@ -587,42 +585,39 @@ internal sealed class WizardForm : Form
         return page;
     }
 
-    private Panel BuildPanelCaPage()
+    private Panel BuildFingerprintPage()
     {
         var page = NewPage();
-        AddTo(page, MakeLabel("Installa la CA pubblica sul Raspberry Pi (via OpenSSH)", true, 20, 10, ContentWidth, 24), 20, 10, ContentWidth, 24);
+        AddTo(page, MakeLabel("Impronta SHA-256 del certificato server del PC", true, 20, 10, ContentWidth, 24), 20, 10, ContentWidth, 24);
 
-        _caInfoLabel = MakeLabel("", false, 20, 40, ContentWidth, 80);
-        _caInfoLabel.ForeColor = Color.FromArgb(55, 65, 80);
-        AddTo(page, _caInfoLabel, 20, 40, ContentWidth, 80, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
+        _fingerprintInfoLabel = MakeLabel("", false, 20, 38, ContentWidth, 148);
+        _fingerprintInfoLabel.ForeColor = Color.FromArgb(55, 65, 80);
+        AddTo(page, _fingerprintInfoLabel, 20, 38, ContentWidth, 148, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
 
-        AddTo(page, MakeLabel("Certificato pubblico ca.crt da copiare (solo pubblico, mai chiavi private):", true, 20, 126, 600, 20), 20, 126, 600, 20);
-        _caPathBox = MakeReadOnlyBox(mono: true);
-        AddTo(page, _caPathBox, 20, 146, 800, 24);
-        _copyCaPathButton = new Button { Text = "Copia percorso" };
-        AddTo(page, _copyCaPathButton, 830, 142, 140, 29);
-        _copyCaPathButton.Click += (_, _) => CopyToClipboardAndReport(_caPathBox.Text, "Percorso del certificato pubblico copiato negli appunti.");
+        AddTo(page, MakeLabel("Certificate fingerprint (SHA-256):", true, 20, 192, 300, 20), 20, 192, 300, 20);
+        _fingerprintBox = MakeReadOnlyBox(mono: true);
+        AddTo(page, _fingerprintBox, 20, 212, 760, 26);
+        _copyFingerprintButton = new Button { Text = "Copia impronta", Enabled = false };
+        AddTo(page, _copyFingerprintButton, 790, 210, 140, 29);
+        _copyFingerprintButton.Click += (_, _) => CopyToClipboardAndReport(_fingerprintBox.Text, "Impronta SHA-256 del certificato copiata negli appunti: incollarla nell'opzione Certificate fingerprint (SHA-256) del tile.");
+        _refreshFingerprintButton = new Button { Text = "Aggiorna" };
+        AddTo(page, _refreshFingerprintButton, 940, 210, 120, 29);
+        _refreshFingerprintButton.Click += (_, _) =>
+        {
+            _metadata = InstallMetadata.TryRead(SetupPaths.DataDirectory) ?? _metadata;
+            if (_metadata is not null && _metadata.HasCertificateFingerprint)
+                _lastCertificateFingerprint = _metadata.CertificateFingerprint;
+            RefreshFingerprintPage();
+            UpdateNavigation();
+        };
 
-        AddTo(page, MakeLabel("Comandi fallback scp/ssh (copiabili; usare ssh -t se sudo richiede un terminale):", true, 20, 176, 700, 20), 20, 176, 700, 20);
-        _caCommandsBox = MakeReadOnlyBox(multiline: true, mono: true);
-        AddTo(page, _caCommandsBox, 20, 196, ContentWidth, 180, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, MakeLabel("Istruzioni per il tile HomeCanvas e pulizia di una CA installata in precedenza sul Pi:", true, 20, 248, 700, 20), 20, 248, 700, 20);
+        _fingerprintInstructionsBox = MakeReadOnlyBox(multiline: true, mono: true);
+        AddTo(page, _fingerprintInstructionsBox, 20, 268, ContentWidth, 232, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
 
-        _copyCommandsButton = new Button { Text = "Copia comandi" };
-        AddTo(page, _copyCommandsButton, 20, 384, 140, 32);
-        _copyCommandsButton.Click += (_, _) => CopyToClipboardAndReport(_activePanelCaCommands?.CopyableText ?? string.Empty, "Comandi scp/ssh copiati negli appunti.");
-        _installCaButton = new Button { Text = "Installa CA sul Pi (OpenSSH)..." };
-        AddTo(page, _installCaButton, 170, 384, 320, 32);
-        _installCaButton.Click += (_, _) => _ = SafeAsync(InstallPanelCaAsync);
-        _openPanelButtonCa = new Button { Text = "Apri HomeCanvas nel browser" };
-        AddTo(page, _openPanelButtonCa, 500, 384, 300, 32);
-        _openPanelButtonCa.Click += (_, _) => OpenPanelEditorFromCa();
-        _refreshCaButton = new Button { Text = "Aggiorna" };
-        AddTo(page, _refreshCaButton, 950, 384, 110, 32);
-        _refreshCaButton.Click += (_, _) => { RefreshCaPage(); UpdateNavigation(); };
-
-        _caResultBox = MakeReadOnlyBox(multiline: true, mono: true);
-        _caResultBox.ForeColor = TextColor;
-        AddTo(page, _caResultBox, 20, 430, ContentWidth, 256, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
+        _openPanelButtonFingerprint = new Button { Text = "Apri HomeCanvas nel browser", Enabled = false };
+        AddTo(page, _openPanelButtonFingerprint, 20, 512, 300, 32);
+        _openPanelButtonFingerprint.Click += (_, _) => OpenPanelEditorFromFingerprint();
         return page;
     }
 
@@ -650,25 +645,32 @@ internal sealed class WizardForm : Form
         _nextTokenHintLabel.ForeColor = Color.FromArgb(70, 80, 95);
         AddTo(page, _nextTokenHintLabel, 172, 110, 888, 22, AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right);
 
+        AddTo(page, MakeLabel("Certificate fingerprint (SHA-256):", true, 20, 142, 280, 22), 20, 142, 280, 22);
+        _nextFingerprintBox = MakeReadOnlyBox(mono: true);
+        AddTo(page, _nextFingerprintBox, 302, 140, 320, 26);
+        _copyNextFingerprintButton = new Button { Text = "Copia impronta" };
+        AddTo(page, _copyNextFingerprintButton, 634, 138, 140, 29);
+        _copyNextFingerprintButton.Click += (_, _) => CopyToClipboardAndReport(_nextFingerprintBox.Text, "Impronta SHA-256 copiata negli appunti: incollarla nell'opzione Certificate fingerprint (SHA-256) del tile.");
+
         _nextStepsBox = MakeReadOnlyBox(multiline: true);
-        AddTo(page, _nextStepsBox, 20, 138, ContentWidth, 382, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _nextStepsBox, 20, 172, ContentWidth, 350, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
 
         _finalVerifyButton = new Button { Text = "Esegui verifica (-Verify)" };
-        AddTo(page, _finalVerifyButton, 20, 530, 220, 32);
+        AddTo(page, _finalVerifyButton, 20, 528, 220, 32);
         _finalVerifyButton.Click += (_, _) => _ = SafeAsync(RunFinalPageVerifyAsync);
         _openPanelButtonNext = new Button { Text = "Apri HomeCanvas nel browser" };
-        AddTo(page, _openPanelButtonNext, 250, 530, 260, 32);
+        AddTo(page, _openPanelButtonNext, 250, 528, 260, 32);
         _openPanelButtonNext.Click += (_, _) => OpenPanelEditorFromNext();
         _copySummaryButton = new Button { Text = "Copia riepilogo (senza token)" };
-        AddTo(page, _copySummaryButton, 520, 530, 250, 32);
+        AddTo(page, _copySummaryButton, 520, 528, 250, 32);
         _copySummaryButton.Click += (_, _) => CopyToClipboardAndReport(_nextStepsBox.Text, "Riepilogo copiato negli appunti (senza token).");
         _goMaintenanceButton = new Button { Text = "Manutenzione..." };
-        AddTo(page, _goMaintenanceButton, 780, 530, 280, 32);
+        AddTo(page, _goMaintenanceButton, 780, 528, 280, 32);
         _goMaintenanceButton.Click += (_, _) => ShowPage(PageMaintenance);
 
-        AddTo(page, MakeLabel("Esito verifica finale:", true, 20, 574, 400, 20), 20, 574, 400, 20);
+        AddTo(page, MakeLabel("Esito verifica finale:", true, 20, 566, 400, 18), 20, 566, 400, 18);
         _finalVerifyBox = MakeReadOnlyBox(multiline: true, mono: true);
-        AddTo(page, _finalVerifyBox, 20, 594, ContentWidth, 92, AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _finalVerifyBox, 20, 586, ContentWidth, 96, AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
         return page;
     }
 
@@ -689,23 +691,20 @@ internal sealed class WizardForm : Form
         _maintRenewCertButton = new Button { Text = "Rinnova certificato server" };
         AddTo(page, _maintRenewCertButton, 530, 96, 260, 34);
         _maintRenewCertButton.Click += (_, _) => _ = SafeAsync(RenewServerCertificateAsync);
-        _maintRotateCaButton = new Button { Text = "Ruota CA e certificato (-RotateCa)" };
-        AddTo(page, _maintRotateCaButton, 800, 96, 260, 34);
-        _maintRotateCaButton.Click += (_, _) => _ = SafeAsync(RotateCaAsync);
 
         _maintRestartPawnIoButton = new Button { Text = "Riavvia device PawnIO e servizio" };
         AddTo(page, _maintRestartPawnIoButton, 20, 140, 300, 34);
         _maintRestartPawnIoButton.Click += (_, _) => _ = SafeAsync(RestartPawnIoAsync);
-        _maintGoToCaButton = new Button { Text = "Vai alla pagina CA pubblica sul Pi" };
-        AddTo(page, _maintGoToCaButton, 330, 140, 280, 34);
-        _maintGoToCaButton.Click += (_, _) => ShowPage(PagePanelCa);
+        _maintGoToFingerprintButton = new Button { Text = "Vai all'impronta del certificato" };
+        AddTo(page, _maintGoToFingerprintButton, 330, 140, 280, 34);
+        _maintGoToFingerprintButton.Click += (_, _) => ShowPage(PageFingerprint);
         _maintUninstallButton = new Button { Text = "Disinstalla host (uninstall.ps1)..." };
         AddTo(page, _maintUninstallButton, 620, 140, 280, 34);
         _maintUninstallButton.Click += (_, _) => _ = SafeAsync(UninstallHostAsync);
 
         _maintRemoveDataCheck = new CheckBox
         {
-            Text = "Rimuovi anche tutti i dati con -RemoveData (irreversibile: elimina CA, certificati, configurazione e token; PawnIO non viene disinstallato)",
+            Text = "Rimuovi anche tutti i dati con -RemoveData (irreversibile: elimina certificato server, chiave privata, configurazione e token; PawnIO non viene disinstallato)",
             AutoSize = false,
             Location = new Point(20, 184),
             Size = new Size(ContentWidth, 24),
@@ -959,7 +958,7 @@ internal sealed class WizardForm : Form
     {
         var builder = new StringBuilder();
         builder.AppendLine("Percorso pacchetto: " + _paths.PackageRoot);
-        builder.AppendLine("Wizard: PFMonitor.Setup 0.1.0 (richiede privilegi di amministratore/UAC). Script riusati: host\\install.ps1, host\\Installer*.ps1, host\\InstallerVerify.ps1, host\\uninstall.ps1, tools\\install-panel-ca.sh.");
+        builder.AppendLine("Wizard: PFMonitor.Setup 0.1.0 (richiede privilegi di amministratore/UAC). Script riusati: host\\install.ps1, host\\Installer*.ps1, host\\InstallerVerify.ps1, host\\uninstall.ps1.");
         builder.AppendLine();
         if (_inspection.MissingRequiredFiles.Count > 0)
         {
@@ -968,7 +967,7 @@ internal sealed class WizardForm : Form
         }
         else
         {
-            builder.AppendLine("[OK] File obbligatori del pacchetto presenti (script PowerShell, eseguibile host e script CA).");
+            builder.AppendLine("[OK] File obbligatori del pacchetto presenti (script PowerShell ed eseguibile host).");
         }
 
         if (_inspection.MissingOptionalFiles.Count > 0)
@@ -987,18 +986,16 @@ internal sealed class WizardForm : Form
             builder.AppendLine("[FAIL] HomeCanvasPcStats.exe non trovato in host\\artifacts\\publish\\win-x64\\: eseguire host\\build.ps1 oppure usare il pacchetto completo.");
         }
 
-        if (_inspection.OpenSshOk)
-            builder.AppendLine($"[OK] OpenSSH: ssh e scp trovati ({_inspection.SshPath}; {_inspection.ScpPath}).");
-        else
-            builder.AppendLine("[WARN] OpenSSH Client incompleto (ssh/scp non trovati in PATH): l'installazione host funziona, ma l'installazione guidata della CA sul Pi richiede OpenSSH. Attivarlo da Funzionalità facoltative di Windows oppure usare i comandi copiabili da un altro PC.");
-
         if (_metadata is not null)
         {
             var port = _metadata.Port;
-            var ca = _metadata.GetEffectiveCaPath(SetupPaths.DataDirectory);
-            builder.AppendLine($"[OK] Host configurato in install.json: https://{_metadata.ListenAddress}:{port}, IP pannello {_metadata.PanelIp}, utente SSH {_metadata.PanelUser}, CA gestita: {(_metadata.ManagedCa ? "sì" : "no (certificato esterno)")}.");
-            if (_metadata.ManagedCa && !string.IsNullOrWhiteSpace(ca))
-                builder.AppendLine("     Certificato pubblico CA esportato: " + ca);
+            builder.AppendLine($"[OK] Host configurato in install.json: https://{_metadata.ListenAddress}:{port}, IP pannello {_metadata.PanelIp}, utente SSH {_metadata.PanelUser} (solo pulizia manuale CA), certificato: {(_metadata.ExternalCertificate ? "esterno" : "self-signed")}.");
+            if (_metadata.HasCertificateFingerprint)
+                builder.AppendLine("     Certificate fingerprint (SHA-256): " + _metadata.CertificateFingerprint);
+            else
+                builder.AppendLine("     Impronta SHA-256 non presente in install.json: eseguire l'installazione o -Verify per calcolarla.");
+            if (!string.IsNullOrWhiteSpace(_metadata.ServerExpiresUtc))
+                builder.AppendLine("     Scadenza certificato server: " + _metadata.ServerExpiresUtc);
         }
         else if (File.Exists(SetupPaths.InstalledHostExe) || _inspection.ServiceState is not null)
         {
@@ -1009,9 +1006,7 @@ internal sealed class WizardForm : Form
             builder.AppendLine("[INFO] Host non ancora installato: procedere con configurazione, scelta PawnIO e installazione guidata.");
         }
 
-        if (_metadata?.ManagedCa == false)
-            builder.AppendLine("[INFO] Certificato server esterno: nessuna CA locale generata/esportata dal wizard.");
-
+        builder.AppendLine("[INFO] Il widget usa l'impronta SHA-256 del certificato server (pinning TLS): non serve installare alcuna CA sul Raspberry Pi.");
         builder.AppendLine(_inspection.PawnIoDevicePresent
             ? "[INFO] Device PawnIO ROOT\\PAWNIO\\0000 rilevato: l'installer applica/verifica l'ACL ristretta a SYSTEM, Administrators e NT SERVICE\\HomeCanvasPcStats."
             : "[INFO] Device PawnIO ROOT\\PAWNIO\\0000 non rilevato: la temperatura CPU resterà n/d con cpu_temp_unavailable finché non si sceglie di installare PawnIO con consenso e verifica.");
@@ -1019,8 +1014,8 @@ internal sealed class WizardForm : Form
         builder.AppendLine("Rete: " + (_networkSnapshot.Addresses.Count(a => a.AdapterUp && SetupInputRules.IsPrivateIPv4(a.IpAddress)) is var count && count > 0
             ? $"{count} indirizzi IPv4 privati attivi rilevati (se il profilo è Public, il wizard indica il comando per impostarlo Private)."
             : "nessun indirizzo IPv4 privato attivo rilevato."));
-        builder.AppendLine("Sicurezza: solo HTTPS con verifica TLS; firewall TCP/porta/programma/profilo Private/IP esatto del Pi; nessun port forwarding; nessuna apertura alla subnet; servizio non amministratore; nessuna modifica a HVCI o blocklist driver; il wizard non scarica PawnIO né include l'artefatto.");
-        builder.AppendLine("Segreti: il token generato/ruotato resta solo in memoria, viene mostrato mascherato con pulsante di copia e non viene scritto in log, file o riepiloghi. Le password SSH/sudo vengono digitate nella finestra OpenSSH e non vengono salvate.");
+        builder.AppendLine("Sicurezza: solo HTTPS con verifica TLS e pinning dell'impronta SHA-256 del certificato server; firewall TCP/porta/programma/profilo Private/IP esatto del Pi; nessun port forwarding; nessuna apertura alla subnet; servizio non amministratore; nessuna modifica a HVCI o blocklist driver; il wizard non scarica PawnIO né include l'artefatto.");
+        builder.AppendLine("Segreti: il token generato/ruotato resta solo in memoria, viene mostrato mascherato con pulsante di copia e non viene scritto in log, file o riepiloghi. L'impronta SHA-256 del certificato pubblico è un dato non segreto da incollare nel tile.");
 
         _prereqBox.Text = builder.ToString();
         _prereqBox.SelectionStart = 0;
@@ -1241,7 +1236,7 @@ internal sealed class WizardForm : Form
             $"Operazione: host\\install.ps1 -PanelIp {input.PanelIp} -ListenAddress {input.ListenAddress} -Port {input.Port} -PanelUser {input.PanelUser}{(input.GenerateToken ? " -GenerateToken" : string.Empty)}",
             $"Token: {(input.GenerateToken ? "nuovo token generato e mostrato una sola volta nel campo mascherato" : "token esistente conservato, nessun nuovo token mostrato")}.",
             $"PawnIO: {DescribePawnIoChoice()}.",
-            "Verifica automatica di servizio, firewall ristretto all'IP esatto del Pi, ACL PawnIO, certificati/CA e GET /v1/health in HTTPS con verifica TLS.",
+            "Verifica automatica di servizio, firewall ristretto all'IP esatto del Pi, ACL PawnIO, certificato server self-signed con impronta SHA-256 e GET /v1/health in HTTPS con pinning TLS.",
         };
         _installSummaryLabel.Text = string.Join(Environment.NewLine, lines);
     }
@@ -1385,7 +1380,7 @@ internal sealed class WizardForm : Form
             $"IP pannello: {input.PanelIp}\nIP PC (ascolto): {input.ListenAddress}\nPorta: {input.Port}\nUtente SSH Pi: {input.PanelUser}\n" +
             $"Token: {(input.GenerateToken ? "nuovo token generato (mostrato una sola volta, mascherato)" : "token esistente conservato")}\n" +
             $"PawnIO: {DescribePawnIoChoice()}\n\n" +
-            "Verranno configurati servizio Windows con account NT SERVICE\\HomeCanvasPcStats, firewall ristretto all'IP esatto del Pi e profilo Private, CA/certificato con SAN IP, eventuale token e verifica HTTPS con TLS. " +
+            "Verranno configurati servizio Windows con account NT SERVICE\\HomeCanvasPcStats, firewall ristretto all'IP esatto del Pi e profilo Private, certificato server self-signed con SAN IP e impronta SHA-256, eventuale token e verifica HTTPS con pinning TLS. " +
             "PawnIO non viene installato da questo passaggio.";
         if (MessageBox.Show(this, confirm, "Conferma installazione host", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
@@ -1406,6 +1401,8 @@ internal sealed class WizardForm : Form
             var parsed = OutputParser.ParseInstallOutput(result.StdOut, result.StdErr);
             if (!string.IsNullOrWhiteSpace(parsed.Token))
                 _tokenVault.Set(parsed.Token);
+            if (!string.IsNullOrWhiteSpace(parsed.CertificateFingerprint))
+                _lastCertificateFingerprint = parsed.CertificateFingerprint;
             var extra = BuildProcessExtraErrors(result, parsed, "installazione");
             var success = result.Started && !result.TimedOut && result.ExitCode == 0 && !parsed.HasProblems && parsed.Completed && parsed.VerificationCompleted;
             logLines.AddRange(parsed.Lines);
@@ -1418,8 +1415,11 @@ internal sealed class WizardForm : Form
                 _lastInstallSucceeded = true;
                 _installAttemptFailed = false;
                 _installedInput = input;
-                _metadata = InstallMetadata.TryRead(SetupPaths.DataDirectory) ??
-                            new InstallMetadata(input.ListenAddress, input.Port, input.PanelIp, input.PanelUser, true, SetupPaths.DefaultCaCertificatePath, string.Empty, string.Empty);
+                var readMetadata = InstallMetadata.TryRead(SetupPaths.DataDirectory);
+                _metadata = readMetadata ??
+                            new InstallMetadata(input.ListenAddress, input.Port, input.PanelIp, input.PanelUser, _lastCertificateFingerprint, string.Empty);
+                if (_metadata.HasCertificateFingerprint)
+                    _lastCertificateFingerprint = _metadata.CertificateFingerprint;
                 _inspection = _probe.CollectInspection();
                 _installStatusLabel.ForeColor = OkColor;
                 _installStatusLabel.Text = "Installazione e verifica post-installazione completate: OK.";
@@ -1427,7 +1427,7 @@ internal sealed class WizardForm : Form
                 UpdateInstallSummaryLabel();
                 UpdateTokenPresentation(_tokenBox, _copyTokenButton, _tokenHintLabel);
                 UpdatePrereqText();
-                RefreshCaPage();
+                RefreshFingerprintPage();
                 RefreshMaintenancePage();
             }
             else
@@ -1469,6 +1469,8 @@ internal sealed class WizardForm : Form
         var process = CommandBuilder.ToPowerShellProcess(call);
         var result = await Task.Run(() => ProcessRunner.Run(process.FileName, process.Arguments, _paths.PackageRoot, 180000));
         var parsed = OutputParser.ParseVerifyOutput(result.StdOut, result.StdErr);
+        if (!string.IsNullOrWhiteSpace(parsed.CertificateFingerprint))
+            _lastCertificateFingerprint = parsed.CertificateFingerprint;
         var extra = BuildProcessExtraErrors(result, parsed, "verifica");
         var lines = new List<string> { header + "host\\install.ps1 " + FormatCallArgumentsForDisplay(call) };
         lines.AddRange(parsed.Lines);
@@ -1482,7 +1484,7 @@ internal sealed class WizardForm : Form
             var meta = InstallMetadata.TryRead(SetupPaths.DataDirectory);
             if (meta is not null)
             {
-                _metadata ??= meta;
+                _metadata = meta;
                 _installedInput ??= meta.ToWizardInput();
             }
             _installAttemptFailed = false;
@@ -1526,161 +1528,66 @@ internal sealed class WizardForm : Form
         }
     }
 
-    private void RefreshCaPage()
+    private void RefreshFingerprintPage()
     {
-        if (_caInfoLabel is null)
+        if (_fingerprintInfoLabel is null)
             return;
-        _activePanelCaCommands = null;
-        _caCommandsBox.Text = string.Empty;
-        _caPathBox.Text = string.Empty;
-        _copyCaPathButton.Enabled = false;
-        _copyCommandsButton.Enabled = false;
-        _installCaButton.Enabled = false;
-        _openPanelButtonCa.Enabled = false;
-        _refreshCaButton.Enabled = !_busy;
-        _openPanelButtonCa.Text = "Apri HomeCanvas nel browser";
+        _fingerprintBox.Text = string.Empty;
+        _fingerprintInstructionsBox.Text = string.Empty;
+        _copyFingerprintButton.Enabled = false;
+        _openPanelButtonFingerprint.Enabled = false;
+        _refreshFingerprintButton.Enabled = !_busy;
 
         var metadata = _metadata;
         if (metadata is null)
         {
-            _caInfoLabel.ForeColor = Color.FromArgb(70, 80, 95);
-            _caInfoLabel.Text = "Eseguire prima l'installazione dell'host (pagina 'Installa o aggiorna host Windows'): qui compariranno il percorso del certificato pubblico ca.crt e i comandi scp/ssh esatti per il Pi.";
+            _fingerprintInfoLabel.ForeColor = Color.FromArgb(70, 80, 95);
+            _fingerprintInfoLabel.Text = "Eseguire prima l'installazione dell'host (pagina 'Installa o aggiorna host Windows'): qui compariranno l'impronta SHA-256 del certificato server del PC e le istruzioni per copiarla nel tile HomeCanvas.";
+            _fingerprintInstructionsBox.Text = HomeCanvasInstructions.BuildLegacyCaCleanupText(null, null);
             return;
         }
 
-        _openPanelButtonCa.Enabled = !_busy && SetupInputRules.IsPrivateIPv4(metadata.PanelIp);
-        _openPanelButtonCa.Text = $"Apri HomeCanvas (http://{metadata.PanelIp}:8090)";
+        if (SetupInputRules.IsPrivateIPv4(metadata.PanelIp))
+            _openPanelButtonFingerprint.Enabled = !_busy;
+        _openPanelButtonFingerprint.Text = $"Apri HomeCanvas (http://{metadata.PanelIp}:8090)";
 
-        if (!metadata.ManagedCa)
+        var fingerprint = CertificateFingerprint.Normalize(metadata.CertificateFingerprint)
+            ?? CertificateFingerprint.Normalize(_lastCertificateFingerprint);
+        var expires = string.IsNullOrWhiteSpace(metadata.ServerExpiresUtc) ? string.Empty : metadata.ServerExpiresUtc;
+        if (fingerprint is null)
         {
-            _caInfoLabel.ForeColor = WarnColor;
-            _caInfoLabel.Text = HomeCanvasInstructions.BuildPanelCaNote(false, null) +
-                                "\nIl tuo certificato o la tua CA esterni vanno installati sul Pi secondo la loro procedura; il wizard non genera/esporta CA locali in questa modalità.";
-            return;
+            _fingerprintInfoLabel.ForeColor = WarnColor;
+            _fingerprintInfoLabel.Text = "Impronta SHA-256 non ancora disponibile in install.json: eseguire 'Esegui verifica (-Verify)' oppure reinstallare/aggiornare l'host per calcolarla.";
+            _fingerprintBox.Text = string.Empty;
+            _copyFingerprintButton.Enabled = false;
         }
-
-        var caPath = metadata.GetEffectiveCaPath(SetupPaths.DataDirectory) ?? SetupPaths.DefaultCaCertificatePath;
-        _caPathBox.Text = caPath;
-        _copyCaPathButton.Enabled = !_busy && !string.IsNullOrWhiteSpace(caPath);
-        var problems = CaCertificateGuard.ValidatePublicCaFile(caPath);
-        if (!File.Exists(_paths.PanelCaScript))
-            problems = problems.Concat(new[] { "Script del Pi non trovato: " + _paths.PanelCaScript }).ToList();
-
-        if (problems.Count > 0)
+        else
         {
-            _caInfoLabel.ForeColor = ErrorColor;
-            _caInfoLabel.Text = HomeCanvasInstructions.BuildPanelCaNote(true, caPath) + Environment.NewLine +
-                                "Problemi da correggere prima di trasferire la CA: - " + string.Join(Environment.NewLine + "- ", problems);
-            return;
-        }
-
-        try
-        {
-            var commands = CommandBuilder.BuildPanelCaCommands(caPath, _paths.PanelCaScript, metadata.PanelIp, metadata.PanelUser);
-            _activePanelCaCommands = commands;
-            _caCommandsBox.Text = commands.CopyableText;
-            _copyCommandsButton.Enabled = !_busy;
-            _installCaButton.Enabled = !_busy && _inspection.OpenSshOk;
-            _caInfoLabel.ForeColor = Color.FromArgb(55, 65, 80);
-            var scadenze = string.IsNullOrWhiteSpace(metadata.CaExpiresUtc) && string.IsNullOrWhiteSpace(metadata.ServerExpiresUtc)
-                ? string.Empty
-                : $"\nScadenze: CA {(string.IsNullOrWhiteSpace(metadata.CaExpiresUtc) ? "n/d" : metadata.CaExpiresUtc)}; certificato server {(string.IsNullOrWhiteSpace(metadata.ServerExpiresUtc) ? "n/d" : metadata.ServerExpiresUtc)}.";
-            _caInfoLabel.Text = HomeCanvasInstructions.BuildPanelCaNote(true, caPath) +
-                                (SetupInputRules.IsPrivateIPv4(metadata.PanelIp) ? $"\nEditor HomeCanvas: {HomeCanvasInstructions.BuildPanelEditorUrl(metadata.PanelIp)}" : string.Empty) +
-                                scadenze +
-                                (_inspection.OpenSshOk ? string.Empty : "\nOpenSSH Client non trovato: usare i comandi copiabili da un altro computer con OpenSSH oppure attivare OpenSSH Client.");
-        }
-        catch (Exception ex)
-        {
-            _caInfoLabel.ForeColor = ErrorColor;
-            _caInfoLabel.Text = "Impossibile preparare i comandi per il Pi: " + ex.Message;
-        }
-    }
-
-    private async Task InstallPanelCaAsync()
-    {
-        if (_busy)
-            return;
-        var commands = _activePanelCaCommands;
-        if (commands is null)
-        {
-            MessageBox.Show(this, "Comandi per il Pi non disponibili: verificare che l'host sia installato, che ca.crt pubblico esista e che lo script tools\\install-panel-ca.sh sia nel pacchetto.", "CA pubblica sul Pi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        var guardProblems = CaCertificateGuard.ValidatePublicCaFile(commands.CaCertificatePath);
-        if (guardProblems.Count > 0)
-        {
-            MessageBox.Show(this, "Trasferimento bloccato:\n- " + string.Join("\n- ", guardProblems), "CA pubblica sul Pi", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
-        }
-        if (!File.Exists(_paths.PanelCaScript))
-        {
-            MessageBox.Show(this, "Script del Pi non trovato: " + _paths.PanelCaScript, "CA pubblica sul Pi", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
+            _fingerprintInfoLabel.ForeColor = Color.FromArgb(55, 65, 80);
+            _fingerprintInfoLabel.Text = HomeCanvasInstructions.BuildFingerprintText(
+                fingerprint,
+                expires,
+                metadata.ListenAddress,
+                metadata.Port,
+                metadata.ExternalCertificate);
+            _fingerprintBox.Text = fingerprint;
+            _copyFingerprintButton.Enabled = !_busy;
         }
 
-        var confirm =
-            "Installare la CA pubblica sul Raspberry Pi via OpenSSH?\n\n" +
-            "Verrà aperta una finestra PowerShell interattiva che esegue:\n" + commands.CopyableText + "\n\n" +
-            "Vengono copiati SOLO il certificato pubblico ca.crt e tools/install-panel-ca.sh; ca.key, server.key e server.crt non vengono mai trasferiti. " +
-            "Le password SSH e sudo vengono digitate nella finestra e non vengono salvate dal wizard. Il comando usa ssh -t per consentire l'eventuale password di sudo.\n\n" +
-            "Procedere?";
-        if (MessageBox.Show(this, confirm, "CA pubblica sul Pi — conferma", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) != DialogResult.Yes)
-            return;
-
-        var tempScript = Path.Combine(Path.GetTempPath(), "pfmonitor-ca-" + Guid.NewGuid().ToString("N") + ".ps1");
-        SetBusy(true, "Finestra OpenSSH per la CA sul Pi in esecuzione...");
-        try
+        var instructions = new List<string>
         {
-            File.WriteAllText(tempScript, commands.ConsoleScriptContent, new UTF8Encoding(false));
-            var arguments = CommandBuilder.BuildFileInvocationArguments(tempScript);
-            var exitCode = await Task.Run(() => ProcessRunner.RunVisibleConsole("powershell.exe", arguments, _paths.PackageRoot));
-            if (exitCode == 0)
-            {
-                _caResultBox.ForeColor = OkColor;
-                _caResultBox.Text = string.Join(Environment.NewLine, new[]
-                {
-                    "Esito: comando OpenSSH completato con successo (codice 0).",
-                    "Nella finestra appena chiusa l'output atteso include:",
-                    "  OK: certificato pubblico CA installato in /usr/local/share/ca-certificates/pfmonitor-host-ca.crt, trust store aggiornato e catena verificata con openssl verify.",
-                    "  HomeCanvas riavviato: homecanvas.service attivo.",
-                    "Se il servizio systemd utente non esiste il riavvio viene saltato: in tal caso riavviare HomeCanvas da Settings → System → Restart o con il comando SSH indicato in docs/install.md.",
-                    "Poi usare 'Apri HomeCanvas' oppure 'Esegui verifica (-Verify)' per controllare l'host; se il pannello mostra ancora errore TLS/CA, eseguire 'Aggiorna' e ripetere.",
-                });
-                _footerStatusLabel.Text = "Comando OpenSSH completato: verificare le righe OK/riavvio mostrate nella finestra.";
-            }
-            else
-            {
-                _caResultBox.ForeColor = ErrorColor;
-                _caResultBox.Text = string.Join(Environment.NewLine, new[]
-                {
-                    $"Esito: operazione non completata (codice {exitCode}).",
-                    "Controllare l'output e i messaggi ERRORE nella finestra aperta: verifica SSH/SCP, password, disponibilità di sudo sul Pi e connessione di rete. Riprovare oppure usare i comandi copiabili come fallback.",
-                });
-                _footerStatusLabel.Text = "Comando OpenSSH non completato.";
-            }
-        }
-        catch (Exception ex)
-        {
-            _caResultBox.ForeColor = ErrorColor;
-            _caResultBox.Text = "ERRORE: impossibile eseguire la finestra OpenSSH: " + ex.Message + "\nUsare i comandi copiabili come fallback.";
-            _footerStatusLabel.Text = "Comando OpenSSH non eseguito.";
-        }
-        finally
-        {
-            try
-            {
-                if (File.Exists(tempScript))
-                    File.Delete(tempScript);
-            }
-            catch
-            {
-                // Il file temporaneo contiene solo percorsi/IP/utente pubblici; nessun segreto.
-            }
-            SetBusy(false);
-            RefreshCaPage();
-            UpdateNavigation();
-        }
+            "1. Nel tile HomeCanvas aprire il Widget panel e impostare:",
+            $"   Address = {HomeCanvasInstructions.BuildWidgetAddress(metadata.ListenAddress, metadata.Port)}",
+            "   Certificate fingerprint (SHA-256) = impronta qui sopra (pulsante 'Copia impronta')",
+            "   Token = solo se l'host lo richiede; poi 'Save to panel'.",
+            "2. Il widget accetta solo il certificato del PC con questa impronta durante l'handshake TLS: non serve installare alcuna CA sul Raspberry Pi.",
+            "3. Se il certificato viene rigenerato (-RenewCertificate) o cambia l'IP del PC, l'impronta cambia: copiarla di nuovo nel tile.",
+            string.Empty,
+            HomeCanvasInstructions.BuildLegacyCaCleanupText(metadata.PanelIp, metadata.PanelUser),
+        };
+        _fingerprintInstructionsBox.Text = string.Join(Environment.NewLine, instructions);
+        _fingerprintInstructionsBox.SelectionStart = 0;
+        _fingerprintInstructionsBox.ScrollToCaret();
     }
 
     private void RefreshNextStepsPage()
@@ -1690,22 +1597,25 @@ internal sealed class WizardForm : Form
         _nextAddressBox.Text = address;
         _copyNextAddressButton.Enabled = !_busy && address.Length > 0;
         UpdateTokenPresentation(_nextTokenBox, _copyNextTokenButton, _nextTokenHintLabel);
+        var fingerprint = CertificateFingerprint.Normalize(_metadata?.CertificateFingerprint)
+            ?? CertificateFingerprint.Normalize(_lastCertificateFingerprint);
+        _nextFingerprintBox.Text = fingerprint ?? string.Empty;
+        _copyNextFingerprintButton.Enabled = !_busy && fingerprint is not null;
 
         if (configured is null)
         {
-            _nextStepsBox.Text = "Completare prima l'installazione dell'host dalla pagina 'Installa o aggiorna host Windows': qui compariranno Address, i passi HomeCanvas e il riepilogo finale senza segreti.";
+            _nextStepsBox.Text = "Completare prima l'installazione dell'host dalla pagina 'Installa o aggiorna host Windows': qui compariranno Address, l'impronta SHA-256 del certificato, i passi HomeCanvas e il riepilogo finale senza segreti.";
         }
         else
         {
             var devicePresent = _probe.IsPawnIoDevicePresent() || _inspection.PawnIoDevicePresent;
-            var caPath = _metadata?.GetEffectiveCaPath(SetupPaths.DataDirectory);
             var model = new SummaryModel(
                 configured.ListenAddress,
                 configured.Port,
                 configured.PanelIp,
                 configured.PanelUser,
-                caPath,
-                _metadata?.ManagedCa ?? true,
+                fingerprint,
+                _metadata?.ExternalCertificate ?? false,
                 _tokenVault.HasToken,
                 devicePresent,
                 _pawnIoInstallRadio.Checked && _pawnIoInstalledByWizard,
@@ -1761,8 +1671,8 @@ internal sealed class WizardForm : Form
             _maintInfoLabel.Text = "Host non installato o install.json assente: eseguire prima l'installazione guidata. Le azioni di manutenzione si abilitano dopo l'installazione.";
             foreach (var button in new[]
                      {
-                         _maintVerifyButton, _maintRotateTokenButton, _maintRenewCertButton, _maintRotateCaButton,
-                         _maintRestartPawnIoButton, _maintGoToCaButton, _maintUninstallButton,
+                         _maintVerifyButton, _maintRotateTokenButton, _maintRenewCertButton,
+                         _maintRestartPawnIoButton, _maintGoToFingerprintButton, _maintUninstallButton,
                      })
             {
                 button.Enabled = false;
@@ -1772,13 +1682,15 @@ internal sealed class WizardForm : Form
         }
 
         _maintInfoLabel.ForeColor = Color.FromArgb(55, 65, 80);
+        var maintFingerprint = CertificateFingerprint.Normalize(_metadata.CertificateFingerprint)
+            ?? CertificateFingerprint.Normalize(_lastCertificateFingerprint);
         _maintInfoLabel.Text =
-            $"Host configurato: https://{_metadata.ListenAddress}:{_metadata.Port} — IP pannello {_metadata.PanelIp}, utente SSH {_metadata.PanelUser}, CA gestita: {(_metadata.ManagedCa ? "sì" : "no (esterna)")}, servizio: {_inspection.ServiceState ?? "n/d"}.\n" +
-            "Le azioni riusano host\\install.ps1, -Verify, host\\uninstall.ps1 e HomeCanvasPcStats.exe --rotate-token. Il token resta sempre mascherato e non viene scritto in log o file.";
+            $"Host configurato: https://{_metadata.ListenAddress}:{_metadata.Port} — IP pannello {_metadata.PanelIp}, utente SSH {_metadata.PanelUser}, certificato: {(_metadata.ExternalCertificate ? "esterno" : "self-signed")}, impronta SHA-256: {(maintFingerprint ?? "n/d")}, servizio: {_inspection.ServiceState ?? "n/d"}.\n" +
+            "Le azioni riusano host\\install.ps1, -Verify, host\\uninstall.ps1 e HomeCanvasPcStats.exe --rotate-token. Il token resta sempre mascherato e non viene scritto in log o file. Il rinnovo esplicito del certificato cambia l'impronta SHA-256 da aggiornare nel tile.";
         foreach (var button in new[]
                  {
-                     _maintVerifyButton, _maintRotateTokenButton, _maintRenewCertButton, _maintRotateCaButton,
-                     _maintRestartPawnIoButton, _maintGoToCaButton, _maintUninstallButton,
+                     _maintVerifyButton, _maintRotateTokenButton, _maintRenewCertButton,
+                     _maintRestartPawnIoButton, _maintGoToFingerprintButton, _maintUninstallButton,
                  })
         {
             button.Enabled = !_busy;
@@ -1919,11 +1831,11 @@ internal sealed class WizardForm : Form
             return;
         }
         if (MessageBox.Show(this,
-                "Rinnovare il certificato server con la stessa CA locale?\n\nNessuna azione è richiesta sul Raspberry Pi e il token esistente non viene modificato né mostrato. Procedere?",
+                "Rigenerare il certificato server self-signed?\n\nVerrà creata una nuova chiave e un nuovo certificato: l'impronta SHA-256 cambierà e dovrà essere aggiornata nell'opzione Certificate fingerprint (SHA-256) del tile HomeCanvas, altrimenti il widget rifiuterà il TLS. Il token esistente non viene modificato né mostrato. Procedere?",
                 "Rinnova certificato server",
                 MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button1) != DialogResult.Yes)
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
 
         SetBusy(true, "Rinnovo certificato server in corso...");
@@ -1937,12 +1849,23 @@ internal sealed class WizardForm : Form
             if (outcome.Ok)
             {
                 _metadata = InstallMetadata.TryRead(SetupPaths.DataDirectory) ?? _metadata;
+                if (!string.IsNullOrWhiteSpace(outcome.Parsed.CertificateFingerprint))
+                    _lastCertificateFingerprint = outcome.Parsed.CertificateFingerprint;
+                if (_metadata is not null && _metadata.HasCertificateFingerprint)
+                    _lastCertificateFingerprint = _metadata.CertificateFingerprint;
                 _installAttemptFailed = false;
                 _inspection = _probe.CollectInspection();
+                var fingerprintText = string.IsNullOrWhiteSpace(_lastCertificateFingerprint) ? "n/d" : _lastCertificateFingerprint;
                 _maintStatusLabel.ForeColor = OkColor;
-                _maintStatusLabel.Text = "Certificato server rinnovato con la stessa CA: nessuna azione sul Pi. Verifica post-installazione OK.";
-                _footerStatusLabel.Text = "Certificato server rinnovato.";
-                RefreshCaPage();
+                _maintStatusLabel.Text = $"Certificato server rigenerato: nuova impronta SHA-256 {fingerprintText}. Aggiornare l'opzione Certificate fingerprint (SHA-256) nel tile e salvare. Verifica post-installazione OK.";
+                _footerStatusLabel.Text = "Certificato rinnovato: aggiornare l'impronta nel tile.";
+                RefreshFingerprintPage();
+                MessageBox.Show(this,
+                    "Certificato server rigenerato con successo.\n\nNuova impronta SHA-256:\n" + fingerprintText +
+                    "\n\nCopiarla nella pagina 'Impronta del certificato' e incollarla nell'opzione Certificate fingerprint (SHA-256) del tile HomeCanvas, poi salvare. Fino all'aggiornamento il widget rifiuterà il TLS.",
+                    "Certificato rinnovato",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
             }
             else
             {
@@ -1962,74 +1885,6 @@ internal sealed class WizardForm : Form
             SetBusy(false);
             RefreshMaintenancePage();
             UpdateNavigation();
-        }
-    }
-
-    private async Task RotateCaAsync()
-    {
-        if (_busy)
-            return;
-        var input = GetMaintenanceInput();
-        if (input is null)
-        {
-            MessageBox.Show(this, "Host non configurato: eseguire prima l'installazione guidata.", "Manutenzione", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        if (MessageBox.Show(this,
-                "Ruotare CA locale e certificato server?\n\nDopo la rotazione occorre ripetere l'installazione del nuovo certificato pubblico ca.crt sul Raspberry Pi dalla pagina 'Installa la CA pubblica sul Raspberry Pi' (o con i comandi scp/ssh), altrimenti il pannello rifiuterà il TLS finché non viene aggiornato il trust store e riavviato HomeCanvas. Il token non viene modificato né mostrato. Procedere?",
-                "Ruota CA e certificato server",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-            return;
-
-        SetBusy(true, "Rotazione CA e certificato server in corso...");
-        _maintStatusLabel.ForeColor = Color.FromArgb(70, 80, 95);
-        _maintStatusLabel.Text = "Rotazione CA e certificato server in corso...";
-        _maintLogBox.Text = string.Empty;
-        var navigateToCa = false;
-        try
-        {
-            var call = CommandBuilder.BuildRotateCa(_paths, input);
-            var outcome = await RunMaintenanceInstallScriptAsync(call, "Esecuzione: ");
-            if (outcome.Ok)
-            {
-                _metadata = InstallMetadata.TryRead(SetupPaths.DataDirectory) ?? _metadata;
-                _installAttemptFailed = false;
-                _inspection = _probe.CollectInspection();
-                _maintStatusLabel.ForeColor = OkColor;
-                _maintStatusLabel.Text = "CA e certificato server ruotati. Installare ora il nuovo ca.crt sul Pi: il pannello rifiuterà il TLS finché non viene aggiornato.";
-                _footerStatusLabel.Text = "CA ruotata: aggiornare la CA pubblica sul Pi.";
-                RefreshCaPage();
-                var goToCa = MessageBox.Show(this,
-                    "CA ruotata con successo.\n\nInstallare ora il nuovo certificato pubblico ca.crt sul Raspberry Pi? Verrà aperta la pagina dedicata con i comandi e l'azione guidata OpenSSH.",
-                    "CA ruotata",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Information,
-                    MessageBoxDefaultButton.Button1) == DialogResult.Yes;
-                if (goToCa)
-                    navigateToCa = true;
-            }
-            else
-            {
-                _maintStatusLabel.ForeColor = ErrorColor;
-                _maintStatusLabel.Text = $"Rotazione CA non riuscita (codice {outcome.Result.ExitCode}): vedere il log e l'esito.";
-                _footerStatusLabel.Text = "Rotazione CA non riuscita.";
-            }
-        }
-        catch (Exception ex)
-        {
-            ShowLog(_maintLogBox, new[] { "ERRORE: rotazione CA non riuscita: " + _tokenVault.Redact(ex.Message) });
-            _maintStatusLabel.ForeColor = ErrorColor;
-            _maintStatusLabel.Text = "Rotazione CA non riuscita per un errore imprevisto.";
-        }
-        finally
-        {
-            SetBusy(false);
-            RefreshMaintenancePage();
-            UpdateNavigation();
-            if (navigateToCa)
-                ShowPage(PagePanelCa);
         }
     }
 
@@ -2118,13 +1973,13 @@ internal sealed class WizardForm : Form
         var confirm = "Disinstallare l'host HomeCanvasPcStats?\n\n" +
                       "Verranno rimossi il servizio Windows HomeCanvasPcStats e la sola regola firewall 'HomeCanvasPcStats HTTPS'; l'ACL del device PawnIO verrà ripristinata alla security descriptor predefinita (SYSTEM/Administrators). PawnIO NON viene disinstallato.\n" +
                       (removeData
-                          ? "È selezionato -RemoveData: verranno eliminati anche tutti i dati in C:\\ProgramData\\HomeCanvasPcStats (CA, certificati, configurazione e hash del token): operazione irreversibile."
-                          : "I dati in C:\\ProgramData\\HomeCanvasPcStats resteranno sul PC (CA, certificati, configurazione e hash del token).") +
+                          ? "È selezionato -RemoveData: verranno eliminati anche tutti i dati in C:\\ProgramData\\HomeCanvasPcStats (certificato server, chiave privata, configurazione e hash del token): operazione irreversibile."
+                          : "I dati in C:\\ProgramData\\HomeCanvasPcStats resteranno sul PC (certificato server, chiave privata, configurazione e hash del token).") +
                       "\n\nProcedere?";
         if (MessageBox.Show(this, confirm, "Disinstalla host", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
         if (removeData && MessageBox.Show(this,
-                "Conferma definitiva di -RemoveData?\n\nCA locale, chiave CA, certificato server, configurazione e hash del token verranno eliminati senza possibilità di recupero. Il token non sarà più recuperabile. Procedere?",
+                "Conferma definitiva di -RemoveData?\n\nCertificato server, chiave privata, configurazione e hash del token verranno eliminati senza possibilità di recupero. Il token non sarà più recuperabile. Procedere?",
                 "Conferma rimozione dati",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning,
@@ -2154,12 +2009,12 @@ internal sealed class WizardForm : Form
                 _installedInput = null;
                 _lastInstallSucceeded = false;
                 _installAttemptFailed = true;
-                _activePanelCaCommands = null;
+                _lastCertificateFingerprint = string.Empty;
                 _inspection = _probe.CollectInspection();
                 _maintStatusLabel.ForeColor = OkColor;
                 _maintStatusLabel.Text = removeData
-                    ? "Servizio, regola firewall e dati rimossi; ACL PawnIO ripristinata. PawnIO non è stato disinstallato. Per rimuovere la CA pubblica dal Pi seguire docs/install.md (sezione 10.3)."
-                    : "Servizio e regola firewall rimossi; ACL PawnIO ripristinata; dati lasciati sul PC. PawnIO non è stato disinstallato. Per rimuovere la CA pubblica dal Pi seguire docs/install.md (sezione 10.3).";
+                    ? "Servizio, regola firewall e dati rimossi; ACL PawnIO ripristinata. PawnIO non è stato disinstallato. Per rimuovere l'eventuale CA pubblica installata in precedenza sul Pi seguire docs/install.md (sezione pulizia CA)."
+                    : "Servizio e regola firewall rimossi; ACL PawnIO ripristinata; dati lasciati sul PC. PawnIO non è stato disinstallato. Per rimuovere l'eventuale CA pubblica installata in precedenza sul Pi seguire docs/install.md (sezione pulizia CA).";
                 _footerStatusLabel.Text = "Disinstallazione completata.";
                 _installStatusLabel.Text = string.Empty;
                 _installLogBox.Text = string.Empty;
@@ -2167,7 +2022,7 @@ internal sealed class WizardForm : Form
                 SetVerificationSummary("Nessuna verifica eseguita in questa sessione.");
                 UpdatePrereqText();
                 RefreshInstallPage();
-                RefreshCaPage();
+                RefreshFingerprintPage();
                 RefreshNextStepsPage();
             }
             else
@@ -2235,7 +2090,7 @@ internal sealed class WizardForm : Form
         }
     }
 
-    private void OpenPanelEditorFromCa() => OpenPanelEditorFromInput(_metadata?.ToWizardInput());
+    private void OpenPanelEditorFromFingerprint() => OpenPanelEditorFromInput(_metadata?.ToWizardInput());
 
     private void OpenPanelEditorFromNext() => OpenPanelEditorFromInput(_metadata?.ToWizardInput());
 
@@ -2283,7 +2138,7 @@ internal sealed class WizardForm : Form
             PageConfig => _preflight is { CanProceed: true },
             PagePawnIo => CanProceedFromPawnIo(),
             PageInstall => CanProceedFromInstall(),
-            PagePanelCa => true,
+            PageFingerprint => true,
             PageNext => true,
             PageMaintenance => true,
             _ => false,
@@ -2318,7 +2173,7 @@ internal sealed class WizardForm : Form
             PageConfig => "Configurazione rete, IP e utente SSH",
             PagePawnIo => "Scelta PawnIO per la temperatura CPU",
             PageInstall => "Installa o aggiorna l'host Windows",
-            PagePanelCa => "Installa la CA pubblica sul Raspberry Pi",
+            PageFingerprint => "Impronta SHA-256 del certificato del PC",
             PageNext => "Verifica finale e configurazione HomeCanvas",
             PageMaintenance => "Manutenzione",
             _ => "PFMonitor Setup",
@@ -2361,14 +2216,16 @@ internal sealed class WizardForm : Form
             case PageInstall:
                 RefreshInstallPage();
                 break;
-            case PagePanelCa:
-                RefreshCaPage();
+            case PageFingerprint:
+                RefreshFingerprintPage();
                 break;
             case PageNext:
                 RefreshNextStepsPage();
                 break;
             case PageMaintenance:
                 _metadata = _metadata is null ? null : (InstallMetadata.TryRead(SetupPaths.DataDirectory) ?? _metadata);
+                if (_metadata is not null && _metadata.HasCertificateFingerprint)
+                    _lastCertificateFingerprint = _metadata.CertificateFingerprint;
                 _inspection = _probe.CollectInspection();
                 RefreshMaintenancePage();
                 break;
