@@ -1,11 +1,12 @@
 #Requires -Version 5.1
 <#
-Verifica il pacchetto privato PFMonitor estratto (Fase 6, issue #27).
+Verifica il pacchetto di release PFMonitor 0.1.0 estratto (Fase 6, issue #27/#42).
 
 Controlla:
 - VERSION e coerenza delle versioni dei progetti host e wizard;
+- versione e metadati del widget dms1e4_pc_stats 0.5.1 e export Custom single-file;
 - SHA256SUMS.txt: impronte di tutti i file, assenza di file mancanti o aggiunti;
-- presenza di host, wizard, ZIP self-contained dell'host, script, widget e licenze;
+- presenza di host, wizard, ZIP self-contained dell'host, script, widget, README, licenze e documentazione;
 - assenza di PawnIO, token, chiavi private, certificati, script CA obsoleti e file di build vietati;
 - `HomeCanvasPcStats.exe --version` e versione file del wizard;
 - corrispondenza tra HomeCanvasPcStats.exe e quello contenuto nello ZIP host.
@@ -78,11 +79,14 @@ try {
         'VERSION',
         'SHA256SUMS.txt',
         'README.md',
+        'LICENSE',
         'PIANO_PC_STATS.md',
         'THIRD-PARTY-NOTICES.md',
+        'assets/readme/hero.svg',
         'docs/install.md',
         'docs/api.md',
         'docs/package.md',
+        'docs/development.md',
         'licenses/MPL-2.0.txt',
         'licenses/MIT.txt',
         'licenses/HidSharp-LICENSE.txt',
@@ -100,10 +104,19 @@ try {
         $wizardExeRelative,
         $hostZipRelative,
         'tools/build_package.py',
+        'tools/build_release.ps1',
         'tools/verify-package.ps1',
+        'tools/export_custom_widget.py',
+        'tools/catalogue.py',
         'exports/dms1e4_pc_stats_custom.dart',
         'widgets/dms1e4_pc_stats/addon.json',
-        'widgets/dms1e4_pc_stats/dms1e4_pc_stats.dart'
+        'widgets/dms1e4_pc_stats/dms1e4_pc_stats.dart',
+        'widgets/dms1e4_pc_stats/pc_stats_api.dart',
+        'widgets/dms1e4_pc_stats/screenshot.png',
+        'widgets/dms1e4_pc_stats/test/dms1e4_pc_stats_test.dart',
+        'widgets/dms1e4_pc_stats/test/pc_stats_api_test.dart',
+        'widgets/dms1e4_pc_stats/test/pc_stats_fake_host_test.dart',
+        'widgets/dms1e4_pc_stats/test/dms1e4_pc_stats_custom_widget_test.dart'
     )
     $requiredSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($item in $required) { [void]$requiredSet.Add($item) }
@@ -112,10 +125,30 @@ try {
         if (-not [IO.File]::Exists($path)) { throw "File obbligatorio mancante: $item" }
     }
 
+    $addonPath = Join-Path $PackageRoot 'widgets\dms1e4_pc_stats\addon.json'
+    $addon = [IO.File]::ReadAllText($addonPath) | ConvertFrom-Json
+    if ("$($addon.version)" -ne '0.5.1') { throw "Versione widget inattesa in addon.json: '$($addon.version)', attesa '0.5.1'." }
+    if ("$($addon.kind)" -ne 'dart' -or "$($addon.entry)" -ne 'dms1e4_pc_stats.dart') { throw 'Metadati widget inattesi in addon.json.' }
+
+    $exportPath = Join-Path $PackageRoot 'exports\dms1e4_pc_stats_custom.dart'
+    $exportText = [IO.File]::ReadAllText($exportPath)
+    foreach ($marker in @(
+        'final widgetType = DashboardWidgetType(',
+        "type: 'dms1e4_pc_stats'",
+        'SecurityContext(withTrustedRoots: false)',
+        'badCertificateCallback',
+        'sha256.convert(cert.der)'
+    )) {
+        if (-not $exportText.Contains($marker)) { throw "Export Custom widget incompleto: manca $marker" }
+    }
+    if ($exportText -match 'install-panel-ca\.sh|validateCertificate') {
+        throw 'Export Custom widget contiene riferimenti obsoleti o non sicuri.'
+    }
+
     $allowedArtifacts = @($hostExeRelative, $wizardExeRelative, $hostZipRelative)
-    $forbiddenNames = @('token.json', 'config.json', 'install.json', 'ca.key', 'server.key', 'server.crt', 'ca.crt', 'pawnio_setup.exe')
-    $forbiddenDirs = @('.git', '.app', '.venv', '.dart_tool', '.fake-host', '__pycache__', 'bin', 'obj')
-    $forbiddenSuffixes = @('.pfx', '.p12', '.snk', '.pdb', '.user', '.tmp', '.log')
+    $forbiddenNames = @('token.json', 'config.json', 'install.json', 'ca.key', 'ca.crt', 'server.key', 'server.crt', 'ca.pem', 'server.pem', 'pawnio_setup.exe', 'install-panel-ca.sh', 'test_install_panel_ca.sh')
+    $forbiddenDirs = @('.git', '.app', '.venv', '.dart_tool', '.fake-host', '__pycache__', 'bin', 'obj', 'bundle')
+    $forbiddenSuffixes = @('.pfx', '.p12', '.snk', '.pdb', '.user', '.tmp', '.log', '.key', '.pem', '.crt', '.cer')
     $textExtensions = @('.md', '.txt', '.ps1', '.py', '.sh', '.json', '.cs', '.csproj', '.dart', '.yml', '.yaml', '.slnx', '.gitignore', '.gitattributes')
 
     $allFiles = @(Get-ChildItem -LiteralPath $PackageRoot -Recurse -File -Force)
@@ -220,10 +253,12 @@ try {
 
     $wizardHash = Get-Sha256Hex -Path $wizardExePath
     $hostZipHash = Get-Sha256Hex -Path $hostZipPath
+    $exportHash = Get-Sha256Hex -Path $exportPath
     Write-Output "Versione: $version"
     Write-Output "Host HomeCanvasPcStats.exe: $hostOutput; versione file $([System.Diagnostics.FileVersionInfo]::GetVersionInfo($hostExePath).FileVersion); SHA-256 $hostHash"
     Write-Output "Wizard PFMonitor.Setup.exe: versione file $wizardVersion; SHA-256 $wizardHash"
     Write-Output "ZIP self-contained host SHA-256: $hostZipHash"
+    Write-Output "Widget dms1e4_pc_stats: versione $($addon.version); export Custom SHA-256 $exportHash"
     Write-Output "File verificati: $($expected.Count + 1)"
     Write-Output "OK: pacchetto PFMonitor $version verificato."
     exit 0

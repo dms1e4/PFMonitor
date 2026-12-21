@@ -39,7 +39,7 @@ internal static class Program
                 "Pacchetto PFMonitor non trovato.\n\n" +
                 "Posizionare PFMonitor.Setup.exe nella cartella del pacchetto che contiene host\\install.ps1, host\\Installer*.ps1 e host\\artifacts\\publish\\win-x64\\HomeCanvasPcStats.exe, " +
                 "oppure avviarlo con --root <cartella del pacchetto>.\n\n" +
-                "Il repository privato non contiene download automatici: usare il pacchetto privato fornito dal proprietario.",
+                "Usare il pacchetto completo della release pubblica da https://github.com/dms1e4/PFMonitor: il wizard non scarica aggiornamenti automatici.",
                 "PFMonitor Setup — pacchetto non trovato",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);

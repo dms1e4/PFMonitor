@@ -963,7 +963,7 @@ internal sealed class WizardForm : Form
         if (_inspection.MissingRequiredFiles.Count > 0)
         {
             builder.AppendLine("[FAIL] File obbligatori mancanti nel pacchetto: " + string.Join(", ", _inspection.MissingRequiredFiles));
-            builder.AppendLine("  Azione: usare il pacchetto PFMonitor completo (privato) oppure pubblicare l'host con host\\build.ps1.");
+            builder.AppendLine("  Azione: usare il pacchetto PFMonitor completo (release pubblica) oppure pubblicare l'host con host\\build.ps1.");
         }
         else
         {
@@ -979,7 +979,7 @@ internal sealed class WizardForm : Form
             builder.AppendLine($"     Versione: {(_inspection.HostVersion ?? "n/d")}; SHA-256: {(_inspection.HostSha256 ?? "n/d")}");
             if (!string.IsNullOrWhiteSpace(_inspection.HostVersionError))
                 builder.AppendLine("[WARN] " + _inspection.HostVersionError);
-            builder.AppendLine("     L'hash va confrontato con quello pubblicato dal pacchetto/CI: il repository privato non ha release pubbliche né aggiornamenti automatici.");
+            builder.AppendLine("     L'hash va confrontato con quello pubblicato dal pacchetto/release/CI: nessun aggiornamento automatico.");
         }
         else
         {
