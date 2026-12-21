@@ -1,12 +1,14 @@
 # Third-party notices and licenses — PFMonitor 0.1.0
 
-This document accompanies the PFMonitor private package (`PFMonitor-0.1.0-private.zip`)
-and describes the third-party components distributed or referenced. The full license
-texts are in the `licenses/` folder of the package.
+This document accompanies PFMonitor 0.1.0 (the public repository `dms1e4/PFMonitor` and
+the 0.1.0 package `PFMonitor-0.1.0-private.zip`) and describes the third-party components
+distributed or referenced. The PFMonitor source code is released under the
+[MIT License](LICENSE). The full third-party license texts are in the `licenses/` folder.
 
 The package **does not contain** PawnIO or PawnIO binaries, and does not contain tokens, passwords,
 private keys or certificates generated during installation. It does not contain automatic
-updates: every new version must be provided and verified as a new package.
+updates: every new version must be provided and verified as a new package or built from a
+verified commit.
 
 ## 1. Components included in the Windows host (`HomeCanvasPcStats.exe`)
 
@@ -86,5 +88,5 @@ required for operation.
 
 ## 6. How to report issues
 
-Private repository `dms1e4/PFMonitor`: use the repository issues. Do not attach tokens,
+Public repository `dms1e4/PFMonitor`: use the repository issues. Do not attach tokens,
 passwords, private keys, private certificates or screenshots containing secrets.

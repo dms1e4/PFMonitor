@@ -3,7 +3,7 @@
 - **Date:** 21/12/2026
 - **Issue:** #37 — `[Fase 6][Dopo completamento] Rinnovare il README con la skill beautify-github-readme` ("Renew the README with the beautify-github-readme skill")
 - **Branch:** `fase-6/readme-beautify` (created from updated `main` at `a091f9c`)
-- **Status:** implementation and local verification completed; **awaiting explicit user approval of the local preview and diff before commit, push and PR**. Repository still private; no publication, release or HomeCanvas catalogue PR performed.
+- **Status:** implementation and local verification completed; approved by the user, committed/pushed and merged in PR #53 on 21/12/2026 with green CI. At the time of #37 the repository was still private; it was made public under the MIT License in #29. No release or HomeCanvas catalogue PR was performed in #37.
 - **Scope:** documentation and README visual asset only. No functional changes to host, widget, tools, tests or workflows.
 - **References:** [`README.md`](../README.md), [`assets/readme/hero.svg`](../assets/readme/hero.svg), [`docs/development.md`](development.md), [`docs/install.md`](install.md), [`docs/package.md`](package.md), [`PIANO_PC_STATS.md`](../PIANO_PC_STATS.md), [`AGENTS.md`](../AGENTS.md).
 
@@ -12,7 +12,7 @@
 - Updated `main` (`a091f9c`, merge of #52) with English documentation (#28) completed.
 - Blocking dependencies closed: #25 (user guide), #26 (end-to-end validation), #27 (documentation and private package), #28 (English translation) and #39 (guided Windows wizard). #46 (responsive layout) is also closed.
 - Skill `beautify-github-readme` (`oil-oil/beautify-github-readme`, commit `dbd18b6070ccbed50cd4d9d31fc051f6b4641a65`) loaded in **README mode** with a full redesign; visual assets are pure static SVG, no GIF/motion, no hybrid raster composition.
-- Repository remains private; only sanitized material from the repository was used.
+- At the time of #37 the repository was private; only sanitized material from the repository was used.
 
 ## 2. Project card (written before drawing)
 
@@ -79,12 +79,12 @@ No host/widget/tool/workflow code was modified. CI checks (`Safety and tools`, `
 - [x] English README consistent with #28 and the completed project; first screen explains what PFMonitor does and who it is for, with concrete value before details.
 - [x] Real proof (widget screenshot without token and verified real-hardware results) before abstract claims; short install/first-use path; developer details moved to `docs/development.md`.
 - [x] `assets/readme/hero.svg` is GitHub-safe, accessible, coherent with the real PFMonitor/HomeCanvas identity and verified with `audit_readme.py` and local preview at 900px and 360px.
-- [x] No token, secret, key, personal path, raw log or private data in README, assets or screenshot; repository still private.
-- [ ] Explicit user approval of local preview and diff; then commit/push/PR with `Refs #37`/`Closes #37`, CI green and applicable checks passing. **Pending user approval.**
-- [x] No publication, public release or HomeCanvas catalogue PR performed; #29 remains blocked on separate explicit approval.
+- [x] No token, secret, key, personal path, raw log or private data in README, assets or screenshot (repository private at the time of #37).
+- [x] Explicit user approval of local preview and diff; then commit/push/PR with `Refs #37`/`Closes #37`, CI green and applicable checks passing (PR #53, merged 21/12/2026).
+- [x] No publication, public release or HomeCanvas catalogue PR performed in #37; publication and library verification remained in #29 with separate explicit approval.
 
-## 7. Pending actions after approval
+## 7. Actions after approval (completed)
 
-1. Commit the changes on `fase-6/readme-beautify`, push and open a PR to `main` with `Refs #37` and `Closes #37` when the work is complete and approved.
-2. Verify required CI checks are green (`Safety and tools`, `Widget compatibility`, `Core tests`, `Host build and tests`).
-3. Keep repository visibility unchanged; do not create a release or open a HomeCanvas catalogue PR (those remain in #29/#42 with separate explicit approval).
+1. Committed the changes on `fase-6/readme-beautify`, pushed and opened PR #53 to `main` with `Refs #37` and `Closes #37`; merged after approval on 21/12/2026.
+2. Required CI checks green (`Safety and tools`, `Widget compatibility`, `Core tests`, `Host build and tests`).
+3. Repository visibility was left unchanged in #37; visibility change and library verification were handled separately in #29 after explicit approval, without a release (tracked in #42) or a HomeCanvas catalogue PR.

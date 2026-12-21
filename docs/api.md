@@ -37,7 +37,7 @@ Response `200 OK`, `Content-Type: application/json; charset=utf-8`:
 | Field | Type | Notes |
 |---|---|---|
 | `status` | string | `"ok"` when the service is ready to respond |
-| `version` | string | host service version (semver `MAJOR.MINOR.PATCH`; in the private package 0.1.0 it is `0.1.0`) |
+| `version` | string | host service version (semver `MAJOR.MINOR.PATCH`; in the 0.1.0 package it is `0.1.0`) |
 
 - No hostname, no hardware data, no network or configuration information.
 - Intended to verify reachability, TLS and authentication without sampling sensors.
