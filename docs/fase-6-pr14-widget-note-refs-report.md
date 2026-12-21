@@ -1,7 +1,7 @@
 # Phase 6 report — PR #14 widget follow-ups: simple CPU temperature note and qualified issue references
 
 - **Issues:** dms1e4/PFMonitor#66 (simple British English CPU temperature note on the tile, technical detail in tooltip/guide) and dms1e4/PFMonitor#67 (qualified PFMonitor issue references in widget sources, tests and single-file export), implemented together in widget `0.5.2`.
-- **Branch:** `fase-6/pr14-nota-cpu-e-riferimenti` from updated `main` (`6cda65b`), single PR toward `main` with separate `Closes #66` and `Closes #67`.
+- **Branch:** `fase-6/pr14-nota-cpu-e-riferimenti` from updated `main` (`6cda65b`), single PR #73 toward `main` with separate `Closes #66` and `Closes #67`.
 - **Scope:** widget source, widget tests, export generator/tests, regenerated single-file export, widget version, documentation and sanitized evidence. No changes to host, API schema 1, `issues` codes, TLS/pinning, firewall, PawnIO ACL, permissions or network behaviour.
 
 ## 1. Chosen wording (#66)
@@ -61,7 +61,7 @@ Environment: Windows, Flutter `3.47.7` (Dart `3.13.5`), pinned HomeCanvas `app-r
 | Bare `#N` scan of `widgets/dms1e4_pc_stats/**` (`.dart`/`.json`) and `exports/dms1e4_pc_stats_custom.dart` | **PASS** — 0 bare references; old note absent; new note present. |
 | Local `.app/l10n/en-GB.arb` check | **PASS** — 47 widget keys, new note/tooltip values, old note absent. |
 
-Host/Core tests, host build, wizard and host security were not changed by this work. GitHub Actions `Safety and tools`, `Widget compatibility (HomeCanvas app-ref)` and `Core tests` are validated on the PR; no gate is bypassed.
+Host/Core tests, host build, wizard and host security were not changed by this work. GitHub Actions run `50927789789` on PR #73 passed `Safety and tools`, `Core tests (Ubuntu)`, `Widget compatibility (HomeCanvas app-ref)` and `Host build and tests (Windows)` (including clean-package build/verification and install/uninstall from the extracted package); `Publish the catalogue` is skipped on pull requests. No gate is bypassed.
 
 ## 6. Acceptance checklist
 
