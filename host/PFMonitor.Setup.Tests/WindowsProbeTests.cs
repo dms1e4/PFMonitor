@@ -122,6 +122,26 @@ public class WindowsProbeTests
     }
 
     [Fact]
+    public void CollectInspection_RiconoscePacchettoEstrattoSeIndicato()
+    {
+        // Usato dalla verifica CI/di pacchetto: se la variabile è impostata, il probe
+        // deve riconoscere il pacchetto estratto con host 0.1.0 e hash coerente.
+        var root = Environment.GetEnvironmentVariable("PFMONITOR_PACKAGE_TEST_ROOT");
+        if (string.IsNullOrWhiteSpace(root))
+            return;
+        var probe = new WindowsSystemProbe(new SetupPaths(root));
+        var inspection = probe.CollectInspection();
+        Assert.Empty(inspection.MissingRequiredFiles);
+        Assert.Empty(inspection.MissingOptionalFiles);
+        Assert.True(inspection.PackageOk);
+        Assert.True(inspection.HostExeExists);
+        Assert.Null(inspection.HostVersionError);
+        Assert.Equal("0.1.0", inspection.HostVersion);
+        Assert.Equal(WindowsSystemProbe.TryComputeSha256(inspection.HostExePath!), inspection.HostSha256);
+        Assert.False(string.IsNullOrWhiteSpace(inspection.HostSha256));
+    }
+
+    [Fact]
     public void BuildRotateTokenArgs_NonContieneToken()
     {
         var command = CommandBuilder.BuildRotateToken(@"C:\Program Files\HomeCanvasPcStats\HomeCanvasPcStats.exe");

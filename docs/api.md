@@ -31,13 +31,13 @@ Contratto condiviso tra l'host Windows (`host/`) e il widget HomeCanvas `dms1e4_
 Risposta `200 OK`, `Content-Type: application/json; charset=utf-8`:
 
 ```json
-{"status": "ok", "version": "1.0.0"}
+{"status": "ok", "version": "0.1.0"}
 ```
 
 | Campo | Tipo | Note |
 |---|---|---|
 | `status` | string | `"ok"` quando il servizio è pronto a rispondere |
-| `version` | string | versione del servizio host (semver `MAJOR.MINOR.PATCH`) |
+| `version` | string | versione del servizio host (semver `MAJOR.MINOR.PATCH`; nel pacchetto privato 0.1.0 è `0.1.0`) |
 
 - Nessun hostname, nessun dato hardware, nessuna informazione di rete o di configurazione.
 - È pensato per verificare raggiungibilità, TLS e autenticazione senza campionare i sensori.
