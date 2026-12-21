@@ -12,20 +12,18 @@ PFMonitor brings the **CPU and GPU usage and temperatures of your Windows PC** t
 
 This is the repository's own preview of the `dms1e4_pc_stats` tile (960×600, no token; the widget's interface strings are currently in Italian). On the panel the values come from your PC.
 
-**Verified on real hardware:** the complete path was tested on a Windows 11 PC and a Raspberry Pi running HomeCanvas 2.1.1+14: wizard installation with and without PawnIO, numeric CPU temperature with PawnIO and `n/d` without it, public CA on the Pi, TLS rejecting unknown CA and plain HTTP, firewall blocking another LAN host, 3×3 / 6×2 / 2×6 tiles with Text size 1.4 and no overflow, no requests from a hidden tile, and recovery after reboot. Evidence: [end-to-end validation](docs/fase-5-e2e-report.md), [wizard](docs/fase-5-wizard-report.md), [host security](docs/fase-3-report.md) and [responsive layout](docs/fase-4-layout-responsive-report.md). Documented limits: sleep/wake and 12–24 h runs were not completed because of test-PC hardware/firmware instability, and a memory-budget overrun after about 3 h 44 min is tracked in follow-up #49.
+**Verified on real hardware:** the complete path was tested on a Windows 11 PC and a Raspberry Pi running HomeCanvas 2.1.1+14: wizard installation with and without PawnIO, numeric CPU temperature with PawnIO and `n/d` without it, public CA on the Pi, TLS rejecting unknown CA and plain HTTP, firewall blocking another LAN host, 3×3 / 6×2 / 2×6 tiles with Text size 1.4 and no overflow, no requests from a hidden tile, and recovery after reboot. Installation from the HomeCanvas third-party library `dms1e4/PFMonitor` was also verified on the real Pi, including download, rebuild/restart, tile configuration and live values. Evidence: [end-to-end validation](docs/fase-5-e2e-report.md), [wizard](docs/fase-5-wizard-report.md), [host security](docs/fase-3-report.md), [responsive layout](docs/fase-4-layout-responsive-report.md) and [publication and library verification](docs/fase-6-publication-report.md). Documented limits: sleep/wake and 12–24 h runs were not completed because of test-PC hardware/firmware instability, and a memory-budget overrun after about 3 h 44 min is tracked in follow-up #49.
 
 ## Install and first use
 
-PFMonitor is currently a **private 0.1.0 preview**. The PC side is installed with the guided Windows wizard `PFMonitor.Setup.exe` included in the private package `PFMonitor-0.1.0-private.zip`. The full step-by-step guide, including manual fallback commands, troubleshooting, maintenance and uninstall, is in [`docs/install.md`](docs/install.md).
+PFMonitor is an early **public 0.1.0 preview**, released under the MIT License. The PC side is installed with the guided Windows wizard `PFMonitor.Setup.exe`, built from this repository with `host\build.ps1` and `host\build-wizard.ps1` or taken from the 0.1.0 package described in [`docs/package.md`](docs/package.md). A packaged GitHub release is not published yet (tracked in #42); there are no automatic updates. The full step-by-step guide, including manual fallback commands, troubleshooting, maintenance and uninstall, is in [`docs/install.md`](docs/install.md).
 
-1. **Get and verify the private package.** Receive `PFMonitor-0.1.0-private.zip` from the owner or the private checkout and verify its SHA-256 as described in [`docs/package.md`](docs/package.md). There are no public downloads and no automatic updates.
-2. **Run the Windows wizard.** Extract the package and start `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe`; Windows asks for administrator permission. The wizard checks prerequisites, network, IP addresses and port, offers an explicit PawnIO choice (install it separately after hash/version/signature verification, or continue without it), installs the `HomeCanvasPcStats` service, shows the token once in a masked field with a copy button, and verifies the host.
+1. **Get the host and wizard.** Build them from the repository with `powershell -NoProfile -ExecutionPolicy Bypass -File host\build.ps1` and `powershell -NoProfile -ExecutionPolicy Bypass -File host\build-wizard.ps1`, or use the 0.1.0 package and verify its SHA-256 and contents as described in [`docs/package.md`](docs/package.md).
+2. **Run the Windows wizard.** Start `host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe` (pass `--root <folder>` when starting it from outside the package root); Windows asks for administrator permission. The wizard checks prerequisites, network, IP addresses and port, offers an explicit PawnIO choice (install it separately after hash/version/signature verification, or continue without it), installs the `HomeCanvasPcStats` service, shows the token once in a masked field with a copy button, and verifies the host.
 3. **Install the public CA on the Pi.** In the wizard choose **Install CA on the Pi (OpenSSH)...** and enter the Pi SSH/sudo password in the OpenSSH window. Only the public `ca.crt` is copied; HomeCanvas restarts if needed.
 4. **Turn on Dart widgets on the panel.** On the physical panel open Settings → Display → Dashboard and enable **Widgets written in Dart**.
-5. **Add the widget.** Open the HomeCanvas editor from a PC or phone browser at `http://<PI_IP>:8090`, sign in with the code shown on the panel, and upload the single-file Custom widget [`exports/dms1e4_pc_stats_custom.dart`](exports/dms1e4_pc_stats_custom.dart) from **Custom widgets → Upload a widget**. Then add **Home lab → PC stats** to a test page, set **Address** to `https://<PC_IP>:<port>`, paste the **Token** if you generated one, and click **Save to panel**.
+5. **Add the widget from the HomeCanvas third-party library.** Open the HomeCanvas editor from a PC or phone browser at `http://<PI_IP>:8090`, sign in with the code shown on the panel, and open **Add-ons → Third-party libraries**. Enter `dms1e4/PFMonitor`, tick the untested-library risk checkbox and click **Add library**. **PC stats** appears as **Untested - from dms1e4/PFMonitor**: click **Download** and wait for the panel to rebuild and restart. Then add **Home lab → PC stats** to a test page, set **Address** to `https://<PC_IP>:<port>`, paste the **Token** if you generated one, and click **Save to panel**. The single-file Custom widget [`exports/dms1e4_pc_stats_custom.dart`](exports/dms1e4_pc_stats_custom.dart) remains available as an alternative local/fallback path (guide section 7.4).
 6. **Check the tile.** It shows CPU and GPU percentages and temperatures. Without PawnIO, CPU temperature shows `n/d` with the `cpu_temp_unavailable` note and no false alarm; the other readings keep working.
-
-Once the repository is public, the same widget will also be installable from the HomeCanvas library under **Add-ons → Third-party libraries** as `dms1e4/PFMonitor` (tracked in #29). The repository is private today, so the Custom widget path above is the available one.
 
 ### Changing the tile size
 
@@ -48,19 +46,20 @@ The recommended size is **3×3** (minimum **2×2**); the layout adapts across th
 - A Raspberry Pi running HomeCanvas 2.1.1+14 with SSH access and `sudo`, on the same private LAN; a screen and touch on the panel to enable **Widgets written in Dart** and read the editor sign-in code.
 - Stable private IPv4 addresses for the PC and Pi (DHCP reservations recommended); no port forwarding.
 - Optional: PawnIO 2.2.0 installed separately with consent and verified hash/version/signature for numeric CPU temperature.
-- .NET SDK 10 is needed only to build from source; the private package includes the published host and wizard.
+- .NET SDK 10 is needed only to build from source; the 0.1.0 package (when available) includes the published host and wizard.
 
 ## Documentation
 
 - [User guide](docs/install.md) — step-by-step installation, widget configuration, maintenance, troubleshooting and uninstall.
-- [Private package](docs/package.md) — contents, checksum verification, installation and recovery.
+- [Package](docs/package.md) — contents, checksum verification, installation and recovery.
 - [API contract](docs/api.md) — schema 1 endpoints and error semantics.
 - [Development notes](docs/development.md) — repository layout, implementation details, local checks and evidence links.
 - [End-to-end validation](docs/fase-5-e2e-report.md) — real PC/Pi validation and documented limits.
+- [Publication and library verification](docs/fase-6-publication-report.md) — public repository, MIT license and HomeCanvas third-party library evidence.
 - [Third-party notices](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/) — third-party components and license texts.
 
 ## Project status and license
 
-PFMonitor is a private preview at version `0.1.0`. The repository remains private; there is no public release and no HomeCanvas catalogue pull request yet. Publication and third-party library verification are tracked in #29, the GitHub release in #42, and known follow-ups in #43–#45 and #49.
+PFMonitor is a public preview at version `0.1.0`; the source code is released under the [MIT License](LICENSE). The repository is public and the widget is installable from the HomeCanvas third-party library `dms1e4/PFMonitor`. There is no GitHub release yet (tracked in #42) and no HomeCanvas catalogue pull request yet (only after separate explicit approval). Known follow-ups are tracked in #43–#45 and #49.
 
-The PFMonitor source code does not yet declare its own license; this will be chosen before publication. Third-party components and their license texts are listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/).
+Third-party components and their license texts are listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/).
