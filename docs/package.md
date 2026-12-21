@@ -6,7 +6,7 @@ The release package contains the monorepo sources, the Windows host self-contain
 
 ## 1. Release assets, name and version
 
-- **Release archive:** `PFMonitor-0.1.0-windows-x64.zip` (extracted into any new folder, for example `C:\PFMonitor\PFMonitor-0.1.0`; the package root inside the archive is `PFMonitor-0.1.0/`).
+- **Release archive:** `PFMonitor-0.1.0-windows-x64.zip` (extracted into any new folder, for example `C:\PFMonitor\PFMonitor-0.1.0`; the package root inside the archive is `PFMonitor-0.1.0/`). **Verified v0.1.0 archive SHA-256:** `60115a1e112184d857371cf36fe98ed2551c2c270e07a4ccfe16a30f0133aa60` (also in the release body and `PFMonitor-0.1.0-SHA256SUMS.txt`; evidence in [`fase-6-release-report.md`](fase-6-release-report.md)).
 - **Separate release checksum asset:** `PFMonitor-0.1.0-SHA256SUMS.txt` (`sha256sum` format). Its first line is `<sha256>  PFMonitor-0.1.0-windows-x64.zip`; for convenience it also lists the SHA-256 of the host and wizard executables and of `exports/dms1e4_pc_stats_custom.dart` with paths relative to the folder containing the extracted `PFMonitor-0.1.0/` folder (for example `PFMonitor-0.1.0/host/artifacts/publish/win-x64/HomeCanvasPcStats.exe`). The same archive SHA-256 is reported in the release body on GitHub.
 - **Source archives:** the automatic GitHub `Source code (zip)` / `Source code (tar.gz)` archives for tag `v0.1.0` contain the complete monorepo (host, widget, tools, tests, CI, documentation); no duplicate source archive is uploaded.
 - **Version:** `VERSION` = `0.1.0`; host `HomeCanvasPcStats 0.1.0` (file version `0.1.0.0`); wizard `PFMonitor.Setup.exe` (file version `0.1.0.0`); widget `dms1e4_pc_stats` `0.5.1`; API schema `1`; HomeCanvas `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14).

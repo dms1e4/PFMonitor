@@ -216,7 +216,7 @@ The widget on the panel shows a timeout/unreachable-host error if the service is
 
 The package is published in the [v0.1.0 GitHub release](https://github.com/dms1e4/PFMonitor/releases/tag/v0.1.0) of the public `dms1e4/PFMonitor` repository under the [MIT License](../LICENSE); there are no automatic updates. Download the complete archive `PFMonitor-0.1.0-windows-x64.zip` and the separate `PFMonitor-0.1.0-SHA256SUMS.txt` asset, or build host and wizard from the public repository (section 4). **There is no automatic update:** host, wizard and service do not download updates; every new version (including fixes and .NET runtime security patches) must be supplied as a new verified release/package or built from a verified commit, checked with the new SHA-256 and installed with the wizard or the manual commands. The **checksum detects corruption or tampering** compared with the expected value, but **does not replace trust in provenance**: the hash is only meaningful if the reference value comes from a trustworthy and separate source (the release page/asset or verified commit); host and wizard are not Authenticode-signed by the project. Details and the complete procedure are in [`docs/package.md`](package.md).
 
-1. From <https://github.com/dms1e4/PFMonitor/releases/tag/v0.1.0> download `PFMonitor-0.1.0-windows-x64.zip` and `PFMonitor-0.1.0-SHA256SUMS.txt`. Compute the archive fingerprint and compare it exactly with the first line of the checksum asset and with the fingerprint reported in the release body (64 hexadecimal characters; upper/lower case is ignored):
+1. From <https://github.com/dms1e4/PFMonitor/releases/tag/v0.1.0> download `PFMonitor-0.1.0-windows-x64.zip` and `PFMonitor-0.1.0-SHA256SUMS.txt`. Compute the archive fingerprint and compare it exactly with the first line of the checksum asset and with the fingerprint reported in the release body (64 hexadecimal characters; upper/lower case is ignored). For v0.1.0 the verified archive SHA-256 is `60115a1e112184d857371cf36fe98ed2551c2c270e07a4ccfe16a30f0133aa60` (evidence in [`docs/fase-6-release-report.md`](fase-6-release-report.md)):
 
    ```powershell
    Get-FileHash -Algorithm SHA256 .\PFMonitor-0.1.0-windows-x64.zip
@@ -757,6 +757,7 @@ If the PC was formatted, the host was removed accidentally or you want to start 
 - [`README.md`](../README.md) — overview, real proof and quick-start path.
 - [`docs/development.md`](development.md) — repository layout, implementation details, local checks and project evidence.
 - [`docs/package.md`](package.md) — 0.1.0 release package `PFMonitor-0.1.0-windows-x64.zip`: contents, release checksum asset, creation, verification, installation and restore.
+- [`docs/fase-6-release-report.md`](fase-6-release-report.md) — public v0.1.0 GitHub release: tag, assets, SHA-256 fingerprints, anonymous download and clean-package verification evidence (#42).
 - [`docs/fase-6-package-report.md`](fase-6-package-report.md) — evidence of the preparation and verification of the original 0.1.0 package (#27), superseded by the public v0.1.0 release (#42).
 - [`docs/fase-6-publication-report.md`](fase-6-publication-report.md) — public repository, MIT license and HomeCanvas third-party library verification evidence (#29).
 - [`LICENSE`](../LICENSE) — PFMonitor MIT License.
