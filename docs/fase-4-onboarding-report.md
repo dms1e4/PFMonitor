@@ -1,51 +1,51 @@
-# Report Fase 4 — onboarding, messaggi azionabili e Custom widget single-file (#24)
+# Phase 4 Report — onboarding, actionable messages and single-file Custom widget (#24)
 
-- **Data:** 19/12/2026
-- **Issue:** #24 — `Fase 4: onboarding, messaggi azionabili e variante Custom widget single-file`
+- **Date:** 19/12/2026
+- **Issue:** #24 — `Fase 4: onboarding, messaggi azionabili e variante Custom widget single-file` (“Phase 4: onboarding, actionable messages and single-file Custom widget variant”)
 - **Branch:** `fase-4/widget-onboarding-custom`
-- **PR:** #36 — check CI verdi (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility (HomeCanvas app-ref)`)
-- **Stato:** implementazione e test automatici completati sul checkout `app-ref` fissato; pronta per la verifica end-to-end sul Pi della Fase 5 (#26). Il repository resta privato.
-- **Ambito:** widget `dms1e4_pc_stats` (multi-file canonico) e export single-file per la pagina **Custom widgets** di HomeCanvas, messaggi azionabili, nota `cpu_temp_unavailable`, testi di aiuto delle opzioni, verifica manuale di connessione su `/v1/health`, test Flutter/Python e documentazione. Nessuna modifica a host, firewall, PawnIO/HVCI, visibilità del repository o catalogo HomeCanvas.
+- **PR:** #36 — green CI checks (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility (HomeCanvas app-ref)`)
+- **Status:** implementation and automated tests completed on the pinned `app-ref` checkout; ready for end-to-end verification on the Pi of Phase 5 (#26). The repository remains private.
+- **Scope:** `dms1e4_pc_stats` widget (canonical multi-file) and single-file export for the HomeCanvas **Custom widgets** page, actionable messages, `cpu_temp_unavailable` note, option help texts, manual connection check on `/v1/health`, Flutter/Python tests and documentation. No changes to host, firewall, PawnIO/HVCI, repository visibility or HomeCanvas catalogue.
 
-## 1. Cosa è stato implementato
+## 1. What was implemented
 
-- **Export single-file generato:** `tools/export_custom_widget.py` unisce i sorgenti canonici `widgets/dms1e4_pc_stats/dms1e4_pc_stats.dart` e `pc_stats_api.dart` in `exports/dms1e4_pc_stats_custom.dart` (59.740 byte, un solo `.dart`). L’export:
-  - dichiara `final widgetType = DashboardWidgetType(...)`, il nome che la pagina Custom widgets di HomeCanvas cerca con `CodeWidgets.declares`;
-  - incorpora il parser senza import di `pc_stats_api.dart` né altri file propri non caricati; importa solo librerie Dart consentite e package dell’app (`home_canvas`, Flutter, Dio);
-  - non contiene token, indirizzi reali o fixture di test;
-  - è verificato da `python3 tools/export_custom_widget.py --check` e `python3 tools/test_export_custom_widget.py`.
-  L’add-on multi-file resta il sorgente canonico e continua a funzionare come add-on di libreria; l’export è rigenerabile con `python3 tools/export_custom_widget.py`.
-- **Compatibilità con la pagina Custom widgets:** in CI l’export viene copiato in `HOMECANVAS_WIDGETS` prima di `scripts/widget-build.sh generate`, quindi entra come `customCodeWidgets` di HomeCanvas ed è compilato dall’analizzatore sull’`app-ref` fissato (`9e3b4403e61d722f379c78db761808f8e75b4a03`, HomeCanvas 2.1.1+14). I test Dart verificano anche `CodeWidgets.nameOf`, `CodeWidgets.declares`, il limite di 256 KB e l’accettazione/storage dell’upload.
-- **Messaggi azionabili e distinti:** configurazione mancante/non valida (con invito ad aprire le impostazioni del tile ed esempio `https://192.168.1.213:8765`), lettura iniziale, errore TLS/CA (con `tools/install-panel-ca.sh`), autenticazione `401`/token (con impostazioni del tile e `--rotate-token`), timeout, host irraggiungibile (con controllo PC/indirizzo/firewall), schema non supportato (aggiornare host e widget), risposta non valida e risposta HTTP inattesa. Un errore conserva l’ultimo dato valido; i test coprono anche il recupero successivo.
-- **Temperatura CPU assente:** `cpu.temp: null` resta mostrato come `n/d` senza banner di errore o allarme; quando è presente `cpu_temp_unavailable` una nota attenuata spiega il codice e l’azione (`install.ps1 -Verify`, PawnIO/ACL non disponibile), con tooltip dedicato.
-- **Testi di aiuto delle opzioni:** `address` indica di aprire le impostazioni del tile con esempio HTTPS su IP privato e porta; `token` spiega che è facoltativo, come rigenerarlo con `--rotate-token` e che HomeCanvas lo salva in chiaro nella propria configurazione; `name` e `refresh` spiegano etichetta facoltativa e polling solo quando il tile è visibile (default 2 s).
-- **Verifica di connessione esplicita:** negli stati di errore con indirizzo valido compare il controllo “Verifica connessione” basato su `GET /v1/health` (stessi timeout, redirect disabilitati e Bearer opzionale). Parte solo al tocco dell’utente, non in `build`, non parte mentre il tile è nascosto, non tocca cache/timer di polling e mostra esito o errore senza esporre il token. Il controllo lato host `install.ps1 -Verify` introdotto in #23 resta disponibile e documentato.
-- **Versione add-on:** portata a `0.3.0` in `widgets/dms1e4_pc_stats/addon.json` (dettaglio non richiesto dalla pagina Custom widgets, che usa l’export single-file).
+- **Generated single-file export:** `tools/export_custom_widget.py` merges the canonical sources `widgets/dms1e4_pc_stats/dms1e4_pc_stats.dart` and `pc_stats_api.dart` into `exports/dms1e4_pc_stats_custom.dart` (59,740 bytes, a single `.dart` file). The export:
+  - declares `final widgetType = DashboardWidgetType(...)`, the name the HomeCanvas Custom widgets page looks for with `CodeWidgets.declares`;
+  - embeds the parser without importing `pc_stats_api.dart` or other own files not loaded; it imports only allowed Dart libraries and app packages (`home_canvas`, Flutter, Dio);
+  - contains no tokens, real addresses or test fixtures;
+  - is verified by `python3 tools/export_custom_widget.py --check` and `python3 tools/test_export_custom_widget.py`.
+  The multi-file add-on remains the canonical source and continues to work as a library add-on; the export can be regenerated with `python3 tools/export_custom_widget.py`.
+- **Compatibility with the Custom widgets page:** in CI the export is copied into `HOMECANVAS_WIDGETS` before `scripts/widget-build.sh generate`, so it enters as HomeCanvas `customCodeWidgets` and is compiled by the analyzer on the pinned `app-ref` (`9e3b4403e61d722f379c78db761808f8e75b4a03`, HomeCanvas 2.1.1+14). Dart tests also verify `CodeWidgets.nameOf`, `CodeWidgets.declares`, the 256 KB limit and upload acceptance/storage.
+- **Actionable and distinct messages:** missing/invalid configuration (with an invitation to open the tile settings and the example `https://192.168.1.213:8765`), initial read, TLS/CA error (with `tools/install-panel-ca.sh`), `401` authentication error/token (with tile settings and `--rotate-token`), timeout, unreachable host (with PC/address/firewall check), unsupported schema (update host and widget), invalid response and unexpected HTTP response. An error keeps the last valid data; tests also cover subsequent recovery.
+- **Missing CPU temperature:** `cpu.temp: null` is still shown as `n/d` without an error banner or alarm; when `cpu_temp_unavailable` is present, a dimmed note explains the code and the action (`install.ps1 -Verify`, PawnIO/ACL unavailable), with a dedicated tooltip.
+- **Option help texts:** `address` indicates to open the tile settings with an HTTPS example on a private IP and port; `token` explains that it is optional, how to regenerate it with `--rotate-token` and that HomeCanvas saves it in plain text in its own configuration; `name` and `refresh` explain the optional label and polling only while the tile is visible (default 2 s).
+- **Explicit connection check:** in error states with a valid address, the “Verifica connessione” (Test connection) control appears, based on `GET /v1/health` (same timeouts, redirects disabled and optional Bearer). It starts only on user tap, not in `build`, does not start while the tile is hidden, does not touch the cache/polling timer and shows the result or error without exposing the token. The host-side check `install.ps1 -Verify` introduced in #23 remains available and documented.
+- **Add-on version:** bumped to `0.3.0` in `widgets/dms1e4_pc_stats/addon.json` (detail not required by the Custom widgets page, which uses the single-file export).
 
-## 2. Test aggiunti
+## 2. Added tests
 
-- `tools/test_export_custom_widget.py` (7 test): export generato uguale al file committato, un solo `.dart`, dichiarazione `final widgetType = DashboardWidgetType(...)`, nessun import proprio/relativo, presenza di logica condivisa e nuovi messaggi/health check, assenza di fixture/token di test, rifiuto di export non validi o oltre 256 KB, rilevamento export non aggiornato.
-- `test/dms1e4_pc_stats_custom_widget_test.dart` (3 test): regole di upload sull’`app-ref`, accettazione e storage tramite `CodeWidgets.install`, nome file/`widgetType` coerenti e assenza di token di test.
-- `test/dms1e4_pc_stats_test.dart`: testi di aiuto delle quattro opzioni; messaggi azionabili e distinti; `fetchPcStatsHealth` con percorso fisso `/v1/health`, Bearer opzionale e mapping errori; nota `cpu_temp_unavailable` senza falso errore; verifica manuale solo al tocco, senza richieste in `build`, con polling/timer invariati e nessuna chiamata da tile nascosto; layout 2×2 con testo ingrandito per errore, controllo di connessione e nota `cpu_temp_unavailable`.
-- `test/pc_stats_api_test.dart`: parsing di `PcStatsHealth` valido e rifiuto di corpi malformati/non `ok`.
-- `test/pc_stats_fake_host_test.dart`: verifica reale HTTPS di `/v1/health` con CA attendibile, token valido/mancante, scenario stats `500` (health resta `200`) e CA non attendibile; nessun token negli errori.
+- `tools/test_export_custom_widget.py` (7 tests): generated export equal to the committed file, a single `.dart` file, declaration `final widgetType = DashboardWidgetType(...)`, no own/relative imports, presence of shared logic and new messages/health check, absence of test fixtures/tokens, rejection of invalid exports or exports over 256 KB, detection of a stale export.
+- `test/dms1e4_pc_stats_custom_widget_test.dart` (3 tests): upload rules on `app-ref`, acceptance and storage via `CodeWidgets.install`, consistent file name/`widgetType` and absence of test tokens.
+- `test/dms1e4_pc_stats_test.dart`: help texts for the four options; actionable and distinct messages; `fetchPcStatsHealth` with fixed path `/v1/health`, optional Bearer and error mapping; `cpu_temp_unavailable` note without false error; manual check only on tap, without requests in `build`, with polling/timer unchanged and no call from a hidden tile; 2×2 layout with enlarged text for error, connection check and `cpu_temp_unavailable` note.
+- `test/pc_stats_api_test.dart`: parsing of valid `PcStatsHealth` and rejection of malformed/non-`ok` bodies.
+- `test/pc_stats_fake_host_test.dart`: real HTTPS verification of `/v1/health` with trusted CA, valid/missing token, stats `500` scenario (health stays `200`) and untrusted CA; no tokens in errors.
 
-## 3. Verifiche eseguite
+## 3. Checks performed
 
-Ambiente locale Windows: Flutter 3.47.7 (Dart 3.13.5), HomeCanvas all’`app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14), Python 3.13.17 e OpenSSL per il fake host. La sorgente single-file è stata copiata in `HOMECANVAS_WIDGETS` prima di `scripts/widget-build.sh generate`, come in CI.
+Local Windows environment: Flutter 3.47.7 (Dart 3.13.5), HomeCanvas at `app-ref` `9e3b4403e61d722f379c78db761808f8e75b4a03` (2.1.1+14), Python 3.13.17 and OpenSSL for the fake host. The single-file source was copied into `HOMECANVAS_WIDGETS` before `scripts/widget-build.sh generate`, as in CI.
 
-| Verifica | Esito |
+| Check | Result |
 |---|---|
-| `python3 tools/export_custom_widget.py --check` | **Export corrente e valido** (59.740 byte) |
-| `python3 tools/test_export_custom_widget.py` | **7 test superati** |
-| `python3 tools/catalogue.py check` | **Nothing to put right**; unico avviso atteso: permesso `network` usato |
+| `python3 tools/export_custom_widget.py --check` | **Export corrente e valido** (“Export current and valid”) (59,740 bytes) |
+| `python3 tools/test_export_custom_widget.py` | **7 test superati** (“7 tests passed”) |
+| `python3 tools/catalogue.py check` | **Nothing to put right**; only expected warning: `network` permission used |
 | `python3 tools/catalogue.py check --app <HomeCanvas app-ref>` | **Nothing to put right** |
-| `python3 tools/test_catalogue.py` | **20 test superati** |
-| `python3 tools/test_fake_host.py` | **8 test superati** |
-| `flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/dashboard/widgets/custom test/addons` | **No issues found** (include add-on multi-file e export Custom widget) |
-| `flutter test --no-pub test/addons test/editor_schema_test.dart` | **74 test superati**, 2 saltati (test del catalogo HomeCanvas che richiedono gli altri add-on non presenti) |
-| `tool/addon_shots_test.dart` con `ADDON_SHOTS=dms1e4_pc_stats` | screenshot rigenerato, invariato (960×600, 29.506 byte, SHA-256 `C460C7FA65A9BA4F973ED13FE483742C205EF72854011CD3DC5938FF5A2C4B0E`) |
+| `python3 tools/test_catalogue.py` | **20 test superati** (“20 tests passed”) |
+| `python3 tools/test_fake_host.py` | **8 test superati** (“8 tests passed”) |
+| `flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/dashboard/widgets/custom test/addons` | **No issues found** (includes multi-file add-on and Custom widget export) |
+| `flutter test --no-pub test/addons test/editor_schema_test.dart` | **74 test superati**, 2 saltati (“74 tests passed, 2 skipped”; HomeCanvas catalogue tests requiring the other add-ons that are not present) |
+| `tool/addon_shots_test.dart` with `ADDON_SHOTS=dms1e4_pc_stats` | screenshot regenerated, unchanged (960×600, 29,506 bytes, SHA-256 `C460C7FA65A9BA4F973ED13FE483742C205EF72854011CD3DC5938FF5A2C4B0E`) |
 | CI PR #36 (`Safety and tools`, `Core tests (Ubuntu)`, `Host build and tests (Windows)`, `Widget compatibility (HomeCanvas app-ref)`) | **PASS** |
 
-- **Screenshot e segreti:** lo screenshot deriva solo dai `preview` e non contiene indirizzi reali, nomi o token; i test usano solo token fittizi (`test-only-fake-token`, `fake-token-for-tests-only`), mai mostrati a schermo, in log, screenshot o repository.
-- **Rischi/follow-up:** la verifica end-to-end sul Pi, l’upload reale dalla pagina Custom widgets e la prova da zero del percorso utente restano in #26/#25; la verifica dalla libreria di terze parti resta in #29 dopo pubblicazione e approvazione esplicita. Il repository resta privato e non è stata aperta alcuna PR al catalogo HomeCanvas.
+- **Screenshot and secrets:** the screenshot derives only from the `preview`s and contains no real addresses, names or tokens; tests use only dummy tokens (`test-only-fake-token`, `fake-token-for-tests-only`), never shown on screen, in logs, screenshots or the repository.
+- **Risks/follow-up:** end-to-end verification on the Pi, actual upload from the Custom widgets page and the user path from scratch remain in #26/#25; verification from the third-party library remains in #29 after publication and explicit approval. The repository remains private and no PR to the HomeCanvas catalogue has been opened.

@@ -1,52 +1,52 @@
-# Contratto API — PC stats (schema 1)
+# API contract — PC stats (schema 1)
 
-Contratto condiviso tra l'host Windows (`host/`) e il widget HomeCanvas `dms1e4_pc_stats` (`widgets/dms1e4_pc_stats/`). Riferimento: `PIANO_PC_STATS.md`, sezioni 3 e 4.
+Shared contract between the Windows host (`host/`) and the HomeCanvas widget `dms1e4_pc_stats` (`widgets/dms1e4_pc_stats/`). Reference: `PIANO_PC_STATS.md`, sections 3 and 4.
 
-## 1. Trasporto e sicurezza
+## 1. Transport and security
 
-- **Solo HTTPS** su rete locale, IPv4 privato, porta predefinita `8765`. Nessun listener o fallback HTTP.
-- Il certificato server deve essere valido per l'indirizzo IP usato dal widget (Subject Alternative Name `IP:<indirizzo>`) ed essere firmato da una CA locale la cui parte pubblica è installata nel trust store di sistema del pannello (procedura verificata in Fase 0, `docs/fase-0-report.md`).
-- Il client usa la verifica TLS standard del runtime (Dart/Dio su Pi): nessuna callback che ignori gli errori, nessun certificato accettato a priori. Errori di certificato, CA sconosciuta, SAN errato e TLS non valido sono errori distinti nel widget.
-- Timeout del client: connessione 2 s, risposta 4 s. I redirect non vengono seguiti (`followRedirects: false`): una risposta 3xx è un errore di risposta inattesa.
-- Percorsi fissi, nessuna query string, nessuna credenziale nell'URL. Il client interroga solo `/v1/health` e `/v1/stats`.
-- Il servizio non espone controllo remoto, cronologia, telemetria o cloud. Non esistono altri endpoint.
-- **Implementazione host (Fase 3, #20):** listener HTTPS/1.1 minimale su `TcpListener` + `SslStream`, solo IPv4 privato configurato e TLS 1.2/1.3; una richiesta per connessione con `Connection: close`, header entro 8 KiB, `Content-Length` assente o `0`, nessun `Transfer-Encoding`. Il certificato server PEM deve avere SAN `IP:<IP ascolto>`, EKU `serverAuth` e chiave RSA ≥2048 o ECDSA ≥256. La configurazione in `%ProgramData%\HomeCanvasPcStats\config.json` contiene `listenAddress`, `port` e `tokenRequired`; se `tokenRequired` è `true` la mancanza o il danneggiamento di `token.json` producono errore all'avvio o `500`, mai disabilitazione dell'autenticazione. Verifica reale sul target ed evidenze sanificate in `docs/fase-3-report.md`.
+- **HTTPS only** on the local network, private IPv4, default port `8765`. No HTTP listener or fallback.
+- The server certificate must be valid for the IP address used by the widget (Subject Alternative Name `IP:<address>`) and be signed by a local CA whose public part is installed in the panel system trust store (procedure verified in Phase 0, `docs/fase-0-report.md`).
+- The client uses the runtime's standard TLS verification (Dart/Dio on the Pi): no callbacks that ignore errors, no pre-accepted certificate. Certificate errors, unknown CA, wrong SAN and invalid TLS are distinct errors in the widget.
+- Client timeouts: connect 2 s, response 4 s. Redirects are not followed (`followRedirects: false`): a 3xx response is an unexpected-response error.
+- Fixed paths, no query string, no credentials in the URL. The client queries only `/v1/health` and `/v1/stats`.
+- The service exposes no remote control, history, telemetry or cloud. There are no other endpoints.
+- **Host implementation (Phase 3, #20):** minimal HTTPS/1.1 listener on `TcpListener` + `SslStream`, only the configured private IPv4 and TLS 1.2/1.3; one request per connection with `Connection: close`, headers within 8 KiB, `Content-Length` absent or `0`, no `Transfer-Encoding`. The server PEM certificate must have SAN `IP:<listen IP>`, EKU `serverAuth` and an RSA ≥2048 or ECDSA ≥256 key. The configuration in `%ProgramData%\HomeCanvasPcStats\config.json` contains `listenAddress`, `port` and `tokenRequired`; if `tokenRequired` is `true`, a missing or corrupted `token.json` produces a startup error or `500`, never disabling authentication. Real verification on the target and sanitized evidence in `docs/fase-3-report.md`.
 
-## 2. Autenticazione
+## 2. Authentication
 
-- Il bearer token è **opzionale** nella v1 (difesa aggiuntiva; restano obbligatori HTTPS e firewall ristretto all'IP del pannello).
-- Se il token è configurato sull'host, **entrambi** gli endpoint richiedono l'header:
+- The bearer token is **optional** in v1 (additional defense; HTTPS and the firewall restricted to the panel IP remain mandatory).
+- If the token is configured on the host, **both** endpoints require the header:
 
   ```http
   Authorization: Bearer <token>
   ```
 
-  Senza header, con schema diverso o con token errato l'host risponde `401 Unauthorized` (con `WWW-Authenticate: Bearer`). Il confronto del token è a tempo costante lato host.
-- Se il token non è configurato sull'host, gli endpoint non richiedono `Authorization`; il widget omette l'header quando l'opzione `token` è vuota.
-- L'host conserva solo un hash salato (`token.json`, `algorithm: "sha256-salted"`, `salt` e `hash` in base64) e rilegge il file a ogni richiesta: dopo `--rotate-token` il token precedente viene rifiutato subito, senza riavviare il servizio. Il nuovo token è mostrato una sola volta dalla CLI.
-- Il token non va mai inserito in URL, query string, log, messaggi di errore, screenshot o repository. HomeCanvas lo maschera nell'editor ma lo salva in chiaro nella propria configurazione.
+  Without the header, with a different scheme or with a wrong token, the host responds `401 Unauthorized` (with `WWW-Authenticate: Bearer`). Token comparison is constant-time on the host.
+- If the token is not configured on the host, the endpoints do not require `Authorization`; the widget omits the header when the `token` option is empty.
+- The host stores only a salted hash (`token.json`, `algorithm: "sha256-salted"`, `salt` and `hash` in base64) and re-reads the file on every request: after `--rotate-token` the previous token is rejected immediately, without restarting the service. The new token is shown only once by the CLI.
+- The token must never be put in URLs, query strings, logs, error messages, screenshots or repositories. HomeCanvas masks it in the editor but saves it in plain text in its own configuration.
 
 ## 3. `GET /v1/health`
 
-Risposta `200 OK`, `Content-Type: application/json; charset=utf-8`:
+Response `200 OK`, `Content-Type: application/json; charset=utf-8`:
 
 ```json
 {"status": "ok", "version": "0.1.0"}
 ```
 
-| Campo | Tipo | Note |
+| Field | Type | Notes |
 |---|---|---|
-| `status` | string | `"ok"` quando il servizio è pronto a rispondere |
-| `version` | string | versione del servizio host (semver `MAJOR.MINOR.PATCH`; nel pacchetto privato 0.1.0 è `0.1.0`) |
+| `status` | string | `"ok"` when the service is ready to respond |
+| `version` | string | host service version (semver `MAJOR.MINOR.PATCH`; in the private package 0.1.0 it is `0.1.0`) |
 
-- Nessun hostname, nessun dato hardware, nessuna informazione di rete o di configurazione.
-- È pensato per verificare raggiungibilità, TLS e autenticazione senza campionare i sensori.
-- Il widget lo usa per il controllo manuale “Verifica connessione” negli stati di errore con indirizzo valido (#24): parte solo al tocco dell’utente, non in `build`, non parte da tile nascosto e non altera polling/cache. Il controllo lato host resta `install.ps1 -Verify` (#23).
-- Errori: `401` se il token è richiesto e manca/errato; `404` per altri percorsi; `405` per metodi diversi da `GET`.
+- No hostname, no hardware data, no network or configuration information.
+- Intended to verify reachability, TLS and authentication without sampling sensors.
+- The widget uses it for the manual “Verifica connessione” ("Check connection") check in error states with a valid address (#24): it starts only at the user's tap, not in `build`, does not start from a hidden tile and does not affect polling/cache. The host-side check remains `install.ps1 -Verify` (#23).
+- Errors: `401` if the token is required and missing/wrong; `404` for other paths; `405` for methods other than `GET`.
 
 ## 4. `GET /v1/stats` — schema 1
 
-Risposta `200 OK`, `Content-Type: application/json; charset=utf-8`, oggetto JSON:
+Response `200 OK`, `Content-Type: application/json; charset=utf-8`, JSON object:
 
 ```json
 {
@@ -64,50 +64,50 @@ Risposta `200 OK`, `Content-Type: application/json; charset=utf-8`, oggetto JSON
 }
 ```
 
-### Campi
+### Fields
 
-| Campo | Tipo | Obbligatorio | Descrizione e validazione |
+| Field | Type | Required | Description and validation |
 |---|---|---|---|
-| `schema` | intero | sì | Versione dello schema. Per questo contratto deve essere `1`; qualsiasi altro valore è **schema non supportato**. |
-| `host` | string | sì | Nome del PC, non vuoto (max 255 caratteri). |
-| `time` | string | sì | Istante del campionamento in UTC, formato ISO 8601 `YYYY-MM-DDTHH:MM:SSZ` (es. `2026-12-16T22:30:00Z`). |
-| `cpu` | oggetto | sì | Metriche CPU (vedi sotto). |
-| `gpu` | oggetto | sì | Metriche GPU (vedi sotto). |
-| `issues` | array di stringhe | no (default `[]`) | Codici brevi delle metriche mancanti o non valide. Un codice sconosciuto va ignorato dal client (compatibilità futura). |
+| `schema` | integer | yes | Schema version. For this contract it must be `1`; any other value is **unsupported schema**. |
+| `host` | string | yes | PC name, non-empty (max 255 characters). |
+| `time` | string | yes | Sampling instant in UTC, ISO 8601 format `YYYY-MM-DDTHH:MM:SSZ` (e.g. `2026-12-16T22:30:00Z`). |
+| `cpu` | object | yes | CPU metrics (see below). |
+| `gpu` | object | yes | GPU metrics (see below). |
+| `issues` | array of strings | no (default `[]`) | Short codes for missing or invalid metrics. An unknown code is ignored by the client (future compatibility). |
 
-#### Oggetto `cpu`
+#### `cpu` object
 
-| Campo | Tipo | Note |
+| Field | Type | Notes |
 |---|---|---|
-| `name` | string \| null | Modello della CPU; `null` se non determinabile. |
-| `usage` | numero \| null | Utilizzo CPU in percentuale, intervallo `[0, 100]`; `null` se non disponibile (es. prima baseline dopo avvio/risveglio). |
-| `temp` | numero \| null | Temperatura CPU in °C, intervallo `[-50, 200]`; `null` se non disponibile. Con PawnIO installato separatamente e ACL del device impostata da `install.ps1` (accesso completo solo a SYSTEM, Administrators e service account virtuale), il servizio legge i sensori CPU con privilegi minimi; se il device manca o non è accessibile, restituisce `null` con `cpu_temp_unavailable`. |
+| `name` | string \| null | CPU model; `null` if it cannot be determined. |
+| `usage` | number \| null | CPU usage as a percentage, range `[0, 100]`; `null` if unavailable (e.g. first baseline after startup/wake). |
+| `temp` | number \| null | CPU temperature in °C, range `[-50, 200]`; `null` if unavailable. With PawnIO installed separately and device ACL set by `install.ps1` (full access only to SYSTEM, Administrators and the virtual service account), the service reads CPU sensors with least privilege; if the device is missing or inaccessible, it returns `null` with `cpu_temp_unavailable`. |
 
-#### Oggetto `gpu`
+#### `gpu` object
 
-| Campo | Tipo | Note |
+| Field | Type | Notes |
 |---|---|---|
-| `name` | string \| null | Modello della GPU; `null` se non determinabile. |
-| `usage` | numero \| null | Utilizzo GPU in percentuale, intervallo `[0, 100]`: massimo tra gli engine fisici dell'adattatore (LHM o fallback PDH `GPU Engine` filtrato per LUID DXGI); `null` se non disponibile. |
-| `temp` | numero \| null | Temperatura GPU in °C, intervallo `[-50, 200]`; `null` se non disponibile. |
-| `tempKind` | `"core"` \| `"hotspot"` \| null | Tipo della temperatura GPU: `core` (preferita) o `hotspot`/junction. Deve essere `core` o `hotspot` quando `temp` è presente e `null` quando `temp` è `null`; valori diversi da `core`/`hotspot`/`null` rendono la risposta non valida. |
+| `name` | string \| null | GPU model; `null` if it cannot be determined. |
+| `usage` | number \| null | GPU usage as a percentage, range `[0, 100]`: maximum across the adapter's physical engines (LHM or PDH `GPU Engine` fallback filtered by DXGI LUID); `null` if unavailable. |
+| `temp` | number \| null | GPU temperature in °C, range `[-50, 200]`; `null` if unavailable. |
+| `tempKind` | `"core"` \| `"hotspot"` \| null | GPU temperature type: `core` (preferred) or `hotspot`/junction. It must be `core` or `hotspot` when `temp` is present and `null` when `temp` is `null`; values other than `core`/`hotspot`/`null` make the response invalid. |
 
-Tutte le chiavi indicate come obbligatorie devono essere presenti; i valori numerici nullable possono essere `null` ma la chiave non va omessa. Proprietà sconosciute aggiuntive vengono ignorate (compatibilità futura). I numeri devono essere finiti (JSON non ammette `NaN`/`Infinity`).
+All keys marked as required must be present; nullable numeric values may be `null` but the key must not be omitted. Additional unknown properties are ignored (future compatibility). Numbers must be finite (JSON does not allow `NaN`/`Infinity`).
 
-### Semantica di `null` e `issues`
+### `null` and `issues` semantics
 
-- `null` significa **dato non disponibile**: non va mai sostituito con `0` o con una stima.
-- Una metrica non disponibile non invalida l'intera risposta: gli altri campi restano validi.
-- `issues` elenca codici brevi e stabili; l'ordine non è significativo.
+- `null` means **data unavailable**: it must never be replaced with `0` or an estimate.
+- An unavailable metric does not invalidate the whole response: the other fields remain valid.
+- `issues` lists short, stable codes; order is not significant.
 
-| Codice | Significato |
+| Code | Meaning |
 |---|---|
-| `cpu_usage_unavailable` | Utilizzo CPU non calcolabile (baseline non pronta o errore di lettura). |
-| `cpu_temp_unavailable` | Temperatura CPU non disponibile: sensore assente oppure device PawnIO non installato, non accessibile o con ACL non configurata per il service account. |
-| `gpu_usage_unavailable` | Utilizzo GPU non disponibile: nessun sensore LHM e fallback PDH non riuscito o adattatore non identificato. |
-| `gpu_temp_unavailable` | Temperatura GPU non disponibile: nessun sensore LHM utilizzabile. |
+| `cpu_usage_unavailable` | CPU usage cannot be computed (baseline not ready or read error). |
+| `cpu_temp_unavailable` | CPU temperature unavailable: missing sensor or PawnIO device not installed, not accessible or with ACL not configured for the service account. |
+| `gpu_usage_unavailable` | GPU usage unavailable: no LHM sensor and PDH fallback failed or adapter not identified. |
+| `gpu_temp_unavailable` | GPU temperature unavailable: no usable LHM sensor. |
 
-Esempio: temperatura CPU non disponibile (sensore assente oppure device PawnIO non accessibile):
+Example: CPU temperature unavailable (missing sensor or inaccessible PawnIO device):
 
 ```json
 {
@@ -120,7 +120,7 @@ Esempio: temperatura CPU non disponibile (sensore assente oppure device PawnIO n
 }
 ```
 
-Esempio: metriche non disponibili (es. sensori non leggibili):
+Example: metrics unavailable (e.g. unreadable sensors):
 
 ```json
 {
@@ -133,55 +133,55 @@ Esempio: metriche non disponibili (es. sensori non leggibili):
 }
 ```
 
-## 5. Errori e classificazione lato client
+## 5. Errors and client-side classification
 
-| Situazione | Comportamento host | Stato mostrato dal widget (Fase 4) |
+| Situation | Host behavior | State shown by the widget (Phase 4) |
 |---|---|---|
-| Token mancante/errato quando richiesto | `401 Unauthorized` | errore di autenticazione / risposta inattesa |
-| Percorso sconosciuto | `404 Not Found` | risposta inattesa |
-| Metodo diverso da `GET` | `405 Method Not Allowed` (`Allow: GET`) | risposta inattesa |
-| Errore interno | `5xx` | risposta inattesa / host irraggiungibile |
-| Corpo non JSON o campi di tipo errato | — | risposta inattesa |
-| `schema` diverso da `1` | — | schema non supportato |
-| Certificato non attendibile / SAN errato / TLS fallito | — | errore TLS |
-| Timeout, host spento, rete assente | — | host non raggiungibile |
-| `401` | — | autenticazione fallita / risposta inattesa |
+| Missing/wrong token when required | `401 Unauthorized` | authentication error / unexpected response |
+| Unknown path | `404 Not Found` | unexpected response |
+| Method other than `GET` | `405 Method Not Allowed` (`Allow: GET`) | unexpected response |
+| Internal error | `5xx` | unexpected response / host unreachable |
+| Non-JSON body or wrong field types | — | unexpected response |
+| `schema` other than `1` | — | unsupported schema |
+| Untrusted certificate / wrong SAN / TLS failure | — | TLS error |
+| Timeout, host off, network down | — | host unreachable |
+| `401` | — | authentication failed / unexpected response |
 
-Regole del parser (condivise da host Core e widget):
+Parser rules (shared by host Core and widget):
 
-1. JSON non valido, radice non oggetto, campi obbligatori mancanti o di tipo errato, `usage` fuori da `[0, 100]`, temperature fuori da `[-50, 200]`, `tempKind` non riconosciuto, `host` vuoto o `time` non valido → **risposta non valida**.
-2. `schema` presente ma intero diverso da `1` → **schema non supportato** (distinto dalla risposta non valida).
-3. `issues` mancante → lista vuota; codici sconosciuti tollerati e conservati.
-4. Se `gpu.temp` è `null`, `gpu.tempKind` viene normalizzato a `null`; se `gpu.temp` è presente, `gpu.tempKind` deve essere `core` o `hotspot`.
+1. Invalid JSON, root not an object, missing or wrong-typed required fields, `usage` outside `[0, 100]`, temperatures outside `[-50, 200]`, unrecognized `tempKind`, empty `host` or invalid `time` → **invalid response**.
+2. `schema` present but integer other than `1` → **unsupported schema** (distinct from invalid response).
+3. Missing `issues` → empty list; unknown codes tolerated and preserved.
+4. If `gpu.temp` is `null`, `gpu.tempKind` is normalized to `null`; if `gpu.temp` is present, `gpu.tempKind` must be `core` or `hotspot`.
 
-## 6. Versionamento
+## 6. Versioning
 
-- `schema` è un intero: cambiamenti incompatibili (rimozione/rinomina campi, cambio di significato) incrementano lo schema. Aggiunte opzionali retrocompatibili possono restare nello schema 1; i client ignorano campi e codici `issues` sconosciuti.
-- Il widget considera supportato solo lo schema `1`; per altri valori mostra lo stato "schema non supportato".
+- `schema` is an integer: incompatible changes (removing/renaming fields, changing meaning) increment the schema. Backward-compatible optional additions may stay in schema 1; clients ignore unknown fields and `issues` codes.
+- The widget considers only schema `1` supported; for other values it shows the "unsupported schema" state.
 
 ## 7. Fake host HTTPS (`tools/fake_host.py`)
 
-Server HTTPS di sviluppo e test, solo libreria standard Python, senza dipendenze esterne. Serve lo stesso contratto dell'host reale:
+Development and test HTTPS server, Python standard library only, no external dependencies. It serves the same contract as the real host:
 
 ```bash
-# Avvio con certificati forniti (PEM)
+# Start with provided certificates (PEM)
 python3 tools/fake_host.py --host 127.0.0.1 --port 8765 --cert server.crt --key server.key
 
-# Avvio con CA e certificato di test temporanei generati con OpenSSL:
-# stampa il percorso della CA pubblica da usare come trust store nei test
+# Start with a temporary test CA and certificate generated with OpenSSL:
+# prints the path of the public CA to use as trust store in tests
 python3 tools/fake_host.py --port 0 --scenario cpu-missing
 
-# Stampa solo il corpo /v1/stats dello scenario e termina
+# Print only the /v1/stats body for the scenario and exit
 python3 tools/fake_host.py --scenario ok --once
 ```
 
-Opzioni:
+Options:
 
-- `--host` (default `127.0.0.1`), `--port` (default `8765`; `0` = porta effimera, stampata su stdout).
-- `--cert` / `--key`: certificato e chiave server PEM. Se omessi vengono generati certificati di test temporanei con `openssl` (CA + server con SAN `IP:127.0.0.1` e `DNS:localhost`); il percorso della CA pubblica è stampato su stdout.
-- `--scenario`: `ok` (default), `cpu-missing` (CPU `temp: null` + `cpu_temp_unavailable`), `nulls` (tutte le metriche `null` con i quattro codici), `invalid-json`, `unknown-schema` (`schema: 2`), `server-error` (`500`).
-- `--token TOKEN`: se impostato, `/v1/health` e `/v1/stats` richiedono `Authorization: Bearer TOKEN` e rispondono `401` in caso contrario.
-- `--delay SECONDI`: ritardo aggiuntivo prima di rispondere a `/v1/stats` (per test di timeout).
-- `--once`: stampa il corpo JSON dello scenario (per `/v1/stats`) ed esce senza avviare il server.
+- `--host` (default `127.0.0.1`), `--port` (default `8765`; `0` = ephemeral port, printed to stdout).
+- `--cert` / `--key`: server certificate and key in PEM format. If omitted, temporary test certificates are generated with `openssl` (CA + server with SAN `IP:127.0.0.1` and `DNS:localhost`); the path of the public CA is printed to stdout.
+- `--scenario`: `ok` (default), `cpu-missing` (CPU `temp: null` + `cpu_temp_unavailable`), `nulls` (all metrics `null` with the four codes), `invalid-json`, `unknown-schema` (`schema: 2`), `server-error` (`500`).
+- `--token TOKEN`: if set, `/v1/health` and `/v1/stats` require `Authorization: Bearer TOKEN` and respond `401` otherwise.
+- `--delay SECONDS`: additional delay before responding to `/v1/stats` (for timeout tests).
+- `--once`: prints the JSON body of the scenario (for `/v1/stats`) and exits without starting the server.
 
-Endpoint e metodi sono gli stessi del contratto: `GET /v1/health`, `GET /v1/stats`; altri percorsi `404`, altri metodi `405`; solo HTTPS (TLS ≥ 1.2). I test del fake host sono in `tools/test_fake_host.py`.
+Endpoints and methods are the same as in the contract: `GET /v1/health`, `GET /v1/stats`; other paths `404`, other methods `405`; HTTPS only (TLS ≥ 1.2). Fake host tests are in `tools/test_fake_host.py`.
