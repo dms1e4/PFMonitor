@@ -10,16 +10,20 @@ Usage:
     python3 tools/fake_host.py [--host 127.0.0.1] [--port 8765]
                                [--cert CERT.pem --key KEY.pem]
                                [--scenario ok|cpu-missing|nulls|invalid-json|unknown-schema|server-error]
-                               [--token TOKEN] [--delay SECONDS] [--once]
+                               [--token TOKEN] [--delay SECONDS]
+                               [--request-log FILE] [--once]
 
-If --cert/--key are omitted, temporary test certificates (CA + server with
-SAN IP:127.0.0.1, DNS:localhost) are generated with OpenSSL and the CA path
-is printed on stdout. With --port 0 an ephemeral port is chosen and printed.
+If --cert/--key are omitted, a temporary self-signed leaf certificate with
+SAN IP:<host> is generated with OpenSSL. The printed `fingerprint=<hex>` is
+the SHA-256 fingerprint of the DER leaf certificate to pin in the widget.
+With --port 0 an ephemeral port is chosen and printed on stdout.
 """
 
 import argparse
 import datetime
+import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import shutil
@@ -27,6 +31,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -99,6 +104,27 @@ class FakeHostHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # keep test output quiet
         pass
 
+    def _record_request(self):
+        """Append a sanitized request marker when --request-log is set.
+
+        Never writes header values or the bearer token: only method, path and
+        whether an Authorization header was present.
+        """
+        path = self.server.request_log
+        if not path:
+            return
+        line = json.dumps(
+            {
+                "method": self.command,
+                "path": self.path,
+                "hasAuthorization": "Authorization" in self.headers,
+            },
+            sort_keys=True,
+        ) + "\n"
+        with self.server.request_lock:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line)
+
     def _send(self, status, body, content_type="application/json; charset=utf-8", extra_headers=None):
         data = body.encode("utf-8")
         self.send_response(status)
@@ -122,6 +148,7 @@ class FakeHostHandler(BaseHTTPRequestHandler):
         return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
     def do_GET(self):
+        self._record_request()
         path = self.path.split("?", 1)[0]
         if path not in ("/v1/health", "/v1/stats"):
             self._send(404, json.dumps({"error": "not_found"}))
@@ -141,6 +168,7 @@ class FakeHostHandler(BaseHTTPRequestHandler):
         self._send(200, stats_body(scenario))
 
     def _method_not_allowed(self):
+        self._record_request()
         self._send(405, json.dumps({"error": "method_not_allowed"}), extra_headers={"Allow": "GET"})
 
     do_POST = _method_not_allowed
@@ -155,11 +183,13 @@ class FakeHostServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address, handler, scenario, token, delay):
+    def __init__(self, address, handler, scenario, token, delay, request_log=None):
         super().__init__(address, handler)
         self.scenario = scenario
         self.required_token = token
         self.delay = delay
+        self.request_log = request_log
+        self.request_lock = threading.Lock()
 
 
 def _run_openssl(args):
@@ -168,51 +198,55 @@ def _run_openssl(args):
         raise RuntimeError("openssl failed: " + (result.stderr or result.stdout).strip())
 
 
-def generate_test_certs(directory):
-    """Create a throwaway CA and server certificate for 127.0.0.1/localhost."""
+def certificate_fingerprint(cert_path):
+    """SHA-256 fingerprint (lowercase hex) of the DER leaf certificate."""
+    with open(cert_path, encoding="ascii") as f:
+        pem = f.read()
+    der = ssl.PEM_cert_to_DER_cert(pem)
+    return hashlib.sha256(der).hexdigest()
+
+
+def generate_test_certs(directory, host=DEFAULT_HOST):
+    """Create a throwaway self-signed leaf certificate for IP:<host>.
+
+    Returns a dict with `cert`, `key` and `fingerprint` (lowercase hex
+    SHA-256 of the DER certificate).
+    """
     openssl = shutil.which("openssl")
     if not openssl:
         raise RuntimeError("openssl not found on PATH: pass --cert/--key or install OpenSSL")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError as exc:
+        raise ValueError(f"host must be an IP address for SAN IP:<host>: {host}") from exc
     os.makedirs(directory, exist_ok=True)
-    ca_key = os.path.join(directory, "ca.key")
-    ca_crt = os.path.join(directory, "ca.crt")
     server_key = os.path.join(directory, "server.key")
-    server_csr = os.path.join(directory, "server.csr")
     server_crt = os.path.join(directory, "server.crt")
-    ext = os.path.join(directory, "server.ext")
 
-    _run_openssl([openssl, "genrsa", "-out", ca_key, "3072"])
-    _run_openssl([
-        openssl, "req", "-x509", "-new", "-key", ca_key, "-sha256", "-days", "30",
-        "-subj", "/CN=PFMonitor Fake Host Test CA/O=PFMonitor",
-        "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
-        "-addext", "keyUsage=critical,keyCertSign,cRLSign",
-        "-addext", "subjectKeyIdentifier=hash",
-        "-out", ca_crt,
-    ])
     _run_openssl([openssl, "genrsa", "-out", server_key, "2048"])
-    _run_openssl([openssl, "req", "-new", "-key", server_key, "-subj", "/CN=localhost", "-out", server_csr])
-    with open(ext, "w", encoding="ascii") as f:
-        f.write(
-            "basicConstraints=critical,CA:FALSE\n"
-            "keyUsage=critical,digitalSignature,keyEncipherment\n"
-            "extendedKeyUsage=serverAuth\n"
-            "subjectKeyIdentifier=hash\n"
-            "authorityKeyIdentifier=keyid,issuer\n"
-            "subjectAltName=IP:127.0.0.1,DNS:localhost\n"
-        )
     _run_openssl([
-        openssl, "x509", "-req", "-in", server_csr, "-CA", ca_crt, "-CAkey", ca_key,
-        "-CAcreateserial", "-out", server_crt, "-days", "14", "-sha256", "-extfile", ext,
+        openssl, "req", "-x509", "-new", "-key", server_key, "-sha256",
+        "-days", "14",
+        "-subj", "/CN=PFMonitor Fake Host/O=PFMonitor",
+        "-addext", "basicConstraints=critical,CA:FALSE",
+        "-addext", "keyUsage=critical,digitalSignature,keyEncipherment",
+        "-addext", "extendedKeyUsage=serverAuth",
+        "-addext", "subjectKeyIdentifier=hash",
+        "-addext", f"subjectAltName=IP:{host}",
+        "-out", server_crt,
     ])
-    return ca_crt, server_crt, server_key
+    return {
+        "cert": server_crt,
+        "key": server_key,
+        "fingerprint": certificate_fingerprint(server_crt),
+    }
 
 
-def build_server(host, port, cert, key, scenario, token, delay):
+def build_server(host, port, cert, key, scenario, token, delay, request_log=None):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(certfile=cert, keyfile=key)
-    server = FakeHostServer((host, port), FakeHostHandler, scenario, token, delay)
+    server = FakeHostServer((host, port), FakeHostHandler, scenario, token, delay, request_log)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     return server
 
@@ -226,6 +260,10 @@ def main(argv=None):
     parser.add_argument("--scenario", choices=SCENARIOS, default="ok")
     parser.add_argument("--token", help="require Authorization: Bearer TOKEN on both endpoints")
     parser.add_argument("--delay", type=float, default=0.0, help="seconds to wait before /v1/stats answers")
+    parser.add_argument(
+        "--request-log",
+        help="append sanitized JSON lines (method, path, hasAuthorization) for each HTTP request",
+    )
     parser.add_argument("--once", action="store_true", help="print the /v1/stats body for the scenario and exit")
     args = parser.parse_args(argv)
 
@@ -242,10 +280,13 @@ def main(argv=None):
             cert, key = args.cert, args.key
         else:
             tempdir = tempfile.TemporaryDirectory(prefix="pfmonitor-fake-host-")
-            ca, cert, key = generate_test_certs(tempdir.name)
-            print(f"ca={ca}")
+            generated = generate_test_certs(tempdir.name, args.host)
+            cert, key = generated["cert"], generated["key"]
+        print(f"fingerprint={certificate_fingerprint(cert)}")
         try:
-            server = build_server(args.host, args.port, cert, key, args.scenario, args.token, args.delay)
+            server = build_server(
+                args.host, args.port, cert, key, args.scenario, args.token, args.delay, args.request_log
+            )
         except OSError as exc:
             print(f"cannot start server on {args.host}:{args.port}: {exc}", file=sys.stderr)
             return 1

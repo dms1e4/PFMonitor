@@ -169,6 +169,31 @@ def validate_export(text):
         errors.append("export does not declare type 'dms1e4_pc_stats'")
     if not re.search(r"Authorization['\"]?\s*:\s*['\"]Bearer \$token['\"]", text):
         errors.append("export no longer sends the optional Bearer token")
+    if "package:crypto/crypto.dart" not in imports:
+        errors.append("export must import package:crypto/crypto.dart for pinning")
+    if "package:dio/io.dart" not in imports:
+        errors.append("export must import package:dio/io.dart for pinning")
+    if "SecurityContext(withTrustedRoots: false)" not in text:
+        errors.append("export must disable trusted roots for certificate pinning")
+    if "badCertificateCallback" not in text:
+        errors.append("export must pin the leaf certificate during the TLS handshake")
+    if "sha256.convert(cert.der)" not in text:
+        errors.append("export must compare the leaf certificate DER SHA-256")
+    if "validateCertificate" in text:
+        errors.append("export must not use validateCertificate for pinning")
+    for term in (
+        "install-panel-ca.sh",
+        "Aggiornato",
+        "Lettura iniziale",
+        "Verifica connessione",
+        "n/d",
+        "utilizzo",
+        "Temperatura",
+        "impostazioni",
+        "trust store",
+    ):
+        if term in text:
+            errors.append(f"export contains forbidden legacy/Italian text: {term}")
     if "1.0.0-fake" in text or "test-only-fake-token" in text:
         errors.append("export contains test-only token or host fixture data")
     return errors

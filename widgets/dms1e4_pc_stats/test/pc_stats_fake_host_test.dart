@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:dio/io.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:home_canvas/dashboard/dashboard_model.dart';
@@ -18,15 +17,15 @@ const String _fakeToken = 'test-only-fake-token';
 class _FakeHostSetup {
   _FakeHostSetup({
     required this.tempDir,
-    required this.caPath,
     required this.certPath,
     required this.keyPath,
+    required this.fingerprint,
   });
 
   final Directory tempDir;
-  final String caPath;
   final String certPath;
   final String keyPath;
+  final String fingerprint;
 }
 
 class _FakeHost {
@@ -106,12 +105,12 @@ Future<_FakeHostSetup> _createSetup() async {
     } catch (_) {}
     throw StateError('Could not generate test certificates: ${result.stderr}');
   }
-  final paths = (jsonDecode(result.stdout as String) as List).cast<String>();
+  final generated = jsonDecode(result.stdout as String) as Map<String, dynamic>;
   return _FakeHostSetup(
     tempDir: tempDir,
-    caPath: paths[0],
-    certPath: paths[1],
-    keyPath: paths[2],
+    certPath: generated['cert'] as String,
+    keyPath: generated['key'] as String,
+    fingerprint: generated['fingerprint'] as String,
   );
 }
 
@@ -120,11 +119,13 @@ Future<_FakeHost> _startFakeHost(
   String scenario = 'ok',
   String? token,
   double? delay,
+  int port = 0,
+  String? requestLog,
 }) async {
   final args = <String>[
     _findFakeHost(),
     '--port',
-    '0',
+    '$port',
     '--cert',
     setup.certPath,
     '--key',
@@ -134,21 +135,31 @@ Future<_FakeHost> _startFakeHost(
   ];
   if (token != null) args.addAll(<String>['--token', token]);
   if (delay != null) args.addAll(<String>['--delay', delay.toString()]);
+  if (requestLog != null) {
+    args.addAll(<String>['--request-log', requestLog]);
+  }
   final process = await Process.start(_python(), args);
   final ready = Completer<_FakeHost>();
   final stderrBuffer = StringBuffer();
   process.stderr.transform(utf8.decoder).listen(stderrBuffer.write);
-  int? port;
+  int? boundPort;
+  String? printedFingerprint;
   process.stdout
       .transform(utf8.decoder)
       .transform(const LineSplitter())
       .listen(
         (line) {
+          if (line.startsWith('fingerprint=')) {
+            printedFingerprint = line.substring('fingerprint='.length).trim();
+          }
           final match = RegExp(r'listening https://127\.0\.0\.1:(\d+)')
               .firstMatch(line);
-          if (match != null) port = int.tryParse(match.group(1)!);
-          if (line.trim() == 'ready' && port != null && !ready.isCompleted) {
-            ready.complete(_FakeHost(process, port!));
+          if (match != null) boundPort = int.tryParse(match.group(1)!);
+          if (line.trim() == 'ready' &&
+              boundPort != null &&
+              printedFingerprint == setup.fingerprint &&
+              !ready.isCompleted) {
+            ready.complete(_FakeHost(process, boundPort!));
           }
         },
         onDone: () {
@@ -169,24 +180,11 @@ Future<_FakeHost> _startFakeHost(
   }
 }
 
-class _ContextHttpOverrides extends HttpOverrides {
-  _ContextHttpOverrides(this.context);
-
-  final SecurityContext context;
-
-  @override
-  HttpClient createHttpClient(SecurityContext? _) =>
-      super.createHttpClient(context);
-}
-
-/// Lets tests reach the real local fake host even when the Flutter test
-/// binding installs its HTTP mock, using the provided trust store only.
-Future<T> _withContext<T>(
-  SecurityContext context,
-  Future<T> Function() action,
-) async {
+/// Bypasses Flutter test's mock HTTP override so tests reach the real local
+/// fake host; the production client still pins the leaf certificate itself.
+Future<T> _withRealHttp<T>(Future<T> Function() action) async {
   final previous = HttpOverrides.current;
-  HttpOverrides.global = _ContextHttpOverrides(context);
+  HttpOverrides.global = null;
   try {
     return await action();
   } finally {
@@ -194,22 +192,13 @@ Future<T> _withContext<T>(
   }
 }
 
-SecurityContext _trustedContext(_FakeHostSetup setup) =>
-    SecurityContext(withTrustedRoots: false)
-      ..setTrustedCertificates(setup.caPath);
-
-SecurityContext _untrustedContext() => SecurityContext(withTrustedRoots: false);
-
-Dio _realDio() {
-  final dio = pcStatsHttpClient();
-  dio.httpClientAdapter = IOHttpClientAdapter(
-    createHttpClient: () => HttpClient(),
-  );
-  return dio;
-}
-
-DashboardWidgetContext _ctx(String address, {String? token}) {
+DashboardWidgetContext _ctx(
+  String address, {
+  String? token,
+  String? fingerprint,
+}) {
   final options = <String, dynamic>{'address': address};
+  if (fingerprint != null) options['fingerprint'] = fingerprint;
   if (token != null) options['token'] = token;
   return DashboardWidgetContext(
     config: DashboardWidgetConfig(
@@ -225,27 +214,42 @@ DashboardWidgetContext _ctx(String address, {String? token}) {
   );
 }
 
+String _colonFingerprint(String fingerprint) {
+  final upper = fingerprint.toUpperCase();
+  return [for (var i = 0; i < upper.length; i += 2) upper.substring(i, i + 2)]
+      .join(':');
+}
+
+String _readLogIfPresent(String path) {
+  final file = File(path);
+  return file.existsSync() ? file.readAsStringSync() : '';
+}
+
 void main() {
   late _FakeHostSetup setup;
+  late _FakeHostSetup impostorSetup;
 
   setUpAll(() async {
     setup = await _createSetup();
+    impostorSetup = await _createSetup();
+    expect(impostorSetup.fingerprint, isNot(setup.fingerprint));
   });
 
   tearDownAll(() {
-    try {
-      setup.tempDir.deleteSync(recursive: true);
-    } catch (_) {}
+    for (final dir in <Directory>[setup.tempDir, impostorSetup.tempDir]) {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    }
   });
 
-  test('fetches a complete response over HTTPS from the fake host', () async {
+  test('fetches a complete response over HTTPS with the pinned cert', () async {
     final server = await _startFakeHost(setup, scenario: 'ok');
     addTearDown(server.stop);
-    final dio = _realDio();
-    addTearDown(() => dio.close(force: true));
-    final snapshot = await _withContext(_trustedContext(setup), () async {
-      return fetchPcStats(_ctx('https://127.0.0.1:${server.port}'), dio: dio);
-    });
+    final address = 'https://127.0.0.1:${server.port}';
+    final snapshot = await _withRealHttp(
+      () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+    );
 
     expect(snapshot.schema, 1);
     expect(snapshot.host, 'FAKE-PC');
@@ -258,29 +262,45 @@ void main() {
   });
 
   test(
-    'checks /v1/health over HTTPS with trust, token and no stats sampling',
+    'normalizes uppercase, colon-separated and spaced fingerprint input',
     () async {
+      final server = await _startFakeHost(setup, scenario: 'ok');
+      addTearDown(server.stop);
+      final address = 'https://127.0.0.1:${server.port}';
+      final raw =
+          ' ${_colonFingerprint(setup.fingerprint).replaceAll(':', ' : ')} ';
+      final snapshot = await _withRealHttp(
+        () => fetchPcStats(_ctx(address, fingerprint: raw)),
+      );
+      expect(snapshot.host, 'FAKE-PC');
+    },
+  );
+
+  test(
+    'checks /v1/health over HTTPS with pin, token and without exposing it',
+    () async {
+      final log = '${setup.tempDir.path}/health-requests.jsonl';
       final server = await _startFakeHost(
         setup,
         scenario: 'server-error',
         token: _fakeToken,
+        requestLog: log,
       );
       addTearDown(server.stop);
-      final dio = _realDio();
-      addTearDown(() => dio.close(force: true));
       final address = 'https://127.0.0.1:${server.port}';
 
-      await _withContext(_trustedContext(setup), () async {
+      await _withRealHttp(() async {
         final health = await fetchPcStatsHealth(
-          _ctx(address, token: _fakeToken),
-          dio: dio,
+          _ctx(address, token: _fakeToken, fingerprint: setup.fingerprint),
         );
         expect(health.isOk, isTrue);
         expect(health.version, startsWith('0.1.0'));
 
         Object? unauthorized;
         try {
-          await fetchPcStatsHealth(_ctx(address), dio: dio);
+          await fetchPcStatsHealth(
+            _ctx(address, fingerprint: setup.fingerprint),
+          );
         } catch (error) {
           unauthorized = error;
         }
@@ -291,30 +311,189 @@ void main() {
           pcStatsErrorFor(unauthorized).message,
           isNot(contains(_fakeToken)),
         );
+
+        Object? wrongPin;
+        try {
+          await fetchPcStatsHealth(
+            _ctx(
+              address,
+              token: _fakeToken,
+              fingerprint: impostorSetup.fingerprint,
+            ),
+          );
+        } catch (error) {
+          wrongPin = error;
+        }
+        expect(wrongPin, isA<PcStatsTlsException>());
       });
 
-      final untrustedDio = _realDio();
-      addTearDown(() => untrustedDio.close(force: true));
-      await _withContext(_untrustedContext(), () async {
-        await expectLater(
-          fetchPcStatsHealth(
-            _ctx(address, token: _fakeToken),
-            dio: untrustedDio,
+      final lines = _readLogIfPresent(log).trim().split('\n');
+      expect(lines, hasLength(2));
+      final value = _readLogIfPresent(log);
+      expect(value, isNot(contains(_fakeToken)));
+    },
+  );
+
+  test(
+    'rejects an impostor certificate with no request and no token sent',
+    () async {
+      final first = await _startFakeHost(setup, scenario: 'ok');
+      final port = first.port;
+      await first.stop();
+      final log = '${setup.tempDir.path}/impostor-requests.jsonl';
+      final impostor = await _startFakeHost(
+        impostorSetup,
+        scenario: 'ok',
+        token: _fakeToken,
+        port: port,
+        requestLog: log,
+      );
+      addTearDown(impostor.stop);
+
+      final address = 'https://127.0.0.1:$port';
+      await expectLater(
+        _withRealHttp(
+          () => fetchPcStats(
+            _ctx(address, token: _fakeToken, fingerprint: setup.fingerprint),
           ),
-          throwsA(isA<PcStatsTlsException>()),
-        );
-      });
+        ),
+        throwsA(isA<PcStatsTlsException>()),
+      );
+      final content = _readLogIfPresent(log);
+      expect(content, isEmpty);
+      expect(content, isNot(contains(_fakeToken)));
+    },
+  );
+
+  test(
+    'rejects a wrong fingerprint before any request or token reaches the host',
+    () async {
+      final log = '${setup.tempDir.path}/wrong-pin-requests.jsonl';
+      final server = await _startFakeHost(
+        setup,
+        scenario: 'ok',
+        token: _fakeToken,
+        requestLog: log,
+      );
+      addTearDown(server.stop);
+      final address = 'https://127.0.0.1:${server.port}';
+      await expectLater(
+        _withRealHttp(
+          () => fetchPcStats(
+            _ctx(
+              address,
+              token: _fakeToken,
+              fingerprint: impostorSetup.fingerprint,
+            ),
+          ),
+        ),
+        throwsA(isA<PcStatsTlsException>()),
+      );
+      final content = _readLogIfPresent(log);
+      expect(content, isEmpty);
+      expect(content, isNot(contains(_fakeToken)));
+    },
+  );
+
+  test(
+    'rejects missing or invalid fingerprint without any network request',
+    () async {
+      final log = '${setup.tempDir.path}/missing-pin-requests.jsonl';
+      final server = await _startFakeHost(
+        setup,
+        scenario: 'ok',
+        requestLog: log,
+      );
+      addTearDown(server.stop);
+      final address = 'https://127.0.0.1:${server.port}';
+
+      await expectLater(
+        _withRealHttp(() => fetchPcStats(_ctx(address))),
+        throwsA(
+          isA<PcStatsConfigurationException>().having(
+            (e) => e.problem,
+            'problem',
+            PcStatsConfigurationProblem.fingerprintMissing,
+          ),
+        ),
+      );
+      await expectLater(
+        _withRealHttp(
+          () => fetchPcStatsHealth(
+            _ctx(address, fingerprint: 'not-a-fingerprint'),
+          ),
+        ),
+        throwsA(
+          isA<PcStatsConfigurationException>().having(
+            (e) => e.problem,
+            'problem',
+            PcStatsConfigurationProblem.fingerprintInvalid,
+          ),
+        ),
+      );
+      expect(_readLogIfPresent(log), isEmpty);
+    },
+  );
+
+  test(
+    'rejects matching cert when host or port differs from the base',
+    () async {
+      final log = '${setup.tempDir.path}/host-port-requests.jsonl';
+      final server = await _startFakeHost(
+        setup,
+        scenario: 'ok',
+        requestLog: log,
+      );
+      addTearDown(server.stop);
+      final port = server.port;
+      final actualUrl = 'https://127.0.0.1:$port/v1/health';
+
+      final wrongHostDio = pcStatsHttpClient(
+        Uri.parse('https://127.0.0.2:$port'),
+        setup.fingerprint,
+      );
+      addTearDown(() => wrongHostDio.close(force: true));
+      await expectLater(
+        _withRealHttp(() => wrongHostDio.get<dynamic>(actualUrl)),
+        throwsA(
+          predicate(
+            (error) =>
+                error is DioException ||
+                error is HandshakeException ||
+                error is TlsException,
+          ),
+        ),
+      );
+
+      final otherPort = port == 65535 ? 65534 : port + 1;
+      final wrongPortDio = pcStatsHttpClient(
+        Uri.parse('https://127.0.0.1:$otherPort'),
+        setup.fingerprint,
+      );
+      addTearDown(() => wrongPortDio.close(force: true));
+      await expectLater(
+        _withRealHttp(() => wrongPortDio.get<dynamic>(actualUrl)),
+        throwsA(
+          predicate(
+            (error) =>
+                error is DioException ||
+                error is HandshakeException ||
+                error is TlsException,
+          ),
+        ),
+      );
+
+      expect(_readLogIfPresent(log), isEmpty);
     },
   );
 
   test('parses null metrics from the fake host without failing', () async {
     final server = await _startFakeHost(setup, scenario: 'nulls');
     addTearDown(server.stop);
-    final dio = _realDio();
-    addTearDown(() => dio.close(force: true));
-    final snapshot = await _withContext(_trustedContext(setup), () async {
-      return fetchPcStats(_ctx('https://127.0.0.1:${server.port}'), dio: dio);
-    });
+    final address = 'https://127.0.0.1:${server.port}';
+    final snapshot = await _withRealHttp(
+      () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+    );
 
     expect(snapshot.cpu.name, 'Intel Core i5-11400F');
     expect(snapshot.cpu.usage, isNull);
@@ -331,14 +510,13 @@ void main() {
     });
   });
 
-  test('keeps the current host null CPU temperature as n/d data', () async {
+  test('keeps the current host null CPU temperature as n/a data', () async {
     final server = await _startFakeHost(setup, scenario: 'cpu-missing');
     addTearDown(server.stop);
-    final dio = _realDio();
-    addTearDown(() => dio.close(force: true));
-    final snapshot = await _withContext(_trustedContext(setup), () async {
-      return fetchPcStats(_ctx('https://127.0.0.1:${server.port}'), dio: dio);
-    });
+    final address = 'https://127.0.0.1:${server.port}';
+    final snapshot = await _withRealHttp(
+      () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+    );
 
     expect(snapshot.cpu.temp, isNull);
     expect(snapshot.hasIssue(pcStatsIssueCpuTempUnavailable), isTrue);
@@ -349,15 +527,14 @@ void main() {
   test('rejects invalid JSON from the fake host', () async {
     final server = await _startFakeHost(setup, scenario: 'invalid-json');
     addTearDown(server.stop);
-    final dio = _realDio();
-    addTearDown(() => dio.close(force: true));
+    final address = 'https://127.0.0.1:${server.port}';
 
-    await _withContext(_trustedContext(setup), () async {
-      await expectLater(
-        fetchPcStats(_ctx('https://127.0.0.1:${server.port}'), dio: dio),
-        throwsA(isA<PcStatsFormatException>()),
-      );
-    });
+    await expectLater(
+      _withRealHttp(
+        () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+      ),
+      throwsA(isA<PcStatsFormatException>()),
+    );
     final error = pcStatsErrorFor(PcStatsFormatException('bad'));
     expect(error.kind, PcStatsErrorKind.invalidResponse);
   });
@@ -365,72 +542,60 @@ void main() {
   test('reports an unsupported schema from the fake host separately', () async {
     final server = await _startFakeHost(setup, scenario: 'unknown-schema');
     addTearDown(server.stop);
-    final dio = _realDio();
-    addTearDown(() => dio.close(force: true));
+    final address = 'https://127.0.0.1:${server.port}';
 
-    await _withContext(_trustedContext(setup), () async {
-      await expectLater(
-        fetchPcStats(_ctx('https://127.0.0.1:${server.port}'), dio: dio),
-        throwsA(
-          isA<PcStatsUnsupportedSchemaException>().having(
-            (e) => e.schema,
-            'schema',
-            2,
-          ),
+    await expectLater(
+      _withRealHttp(
+        () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+      ),
+      throwsA(
+        isA<PcStatsUnsupportedSchemaException>().having(
+          (e) => e.schema,
+          'schema',
+          2,
         ),
-      );
-    });
+      ),
+    );
   });
 
   test('times out a delayed fake host response', () async {
     final server = await _startFakeHost(setup, scenario: 'ok', delay: 5);
     addTearDown(server.stop);
-    final dio = _realDio();
-    addTearDown(() => dio.close(force: true));
+    final address = 'https://127.0.0.1:${server.port}';
     final watch = Stopwatch()..start();
 
-    await _withContext(_trustedContext(setup), () async {
-      await expectLater(
-        fetchPcStats(_ctx('https://127.0.0.1:${server.port}'), dio: dio),
-        throwsA(isA<PcStatsTimeoutException>()),
-      );
-    });
+    await expectLater(
+      _withRealHttp(
+        () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+      ),
+      throwsA(isA<PcStatsTimeoutException>()),
+    );
     watch.stop();
     expect(watch.elapsed, greaterThanOrEqualTo(const Duration(seconds: 3)));
     expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
-  });
-
-  test('refuses an untrusted TLS certificate from the fake host', () async {
-    final server = await _startFakeHost(setup, scenario: 'ok');
-    addTearDown(server.stop);
-    final dio = _realDio();
-    addTearDown(() => dio.close(force: true));
-
-    await _withContext(_untrustedContext(), () async {
-      await expectLater(
-        fetchPcStats(_ctx('https://127.0.0.1:${server.port}'), dio: dio),
-        throwsA(isA<PcStatsTlsException>()),
-      );
-    });
   });
 
   test('reports an offline fake host as unreachable', () async {
     final server = await _startFakeHost(setup, scenario: 'ok');
     final port = server.port;
     await server.stop();
-    final dio = _realDio();
+    final address = 'https://127.0.0.1:$port';
+    final dio = pcStatsHttpClient(Uri.parse(address), setup.fingerprint);
     addTearDown(() => dio.close(force: true));
     // On Windows a closed loopback port can take about two seconds to refuse,
-    // racing the production 2 s connect timeout; keep the production client
-    // behaviour but allow the refusal to surface as unreachable here.
+    // racing the production 2 s connect timeout; keep production pinning but
+    // allow the refusal to surface as unreachable here.
     dio.options.connectTimeout = const Duration(seconds: 15);
 
-    await _withContext(_trustedContext(setup), () async {
-      await expectLater(
-        fetchPcStats(_ctx('https://127.0.0.1:$port'), dio: dio),
-        throwsA(isA<PcStatsUnreachableException>()),
-      );
-    });
+    await expectLater(
+      _withRealHttp(
+        () => fetchPcStats(
+          _ctx(address, fingerprint: setup.fingerprint),
+          dio: dio,
+        ),
+      ),
+      throwsA(isA<PcStatsUnreachableException>()),
+    );
   });
 
   test('checks valid, missing and wrong bearer tokens without exposing them', () async {
@@ -440,20 +605,17 @@ void main() {
       token: _fakeToken,
     );
     addTearDown(server.stop);
-    final dio = _realDio();
-    addTearDown(() => dio.close(force: true));
     final address = 'https://127.0.0.1:${server.port}';
 
-    await _withContext(_trustedContext(setup), () async {
+    await _withRealHttp(() async {
       final valid = await fetchPcStats(
-        _ctx(address, token: _fakeToken),
-        dio: dio,
+        _ctx(address, token: _fakeToken, fingerprint: setup.fingerprint),
       );
       expect(valid.host, 'FAKE-PC');
 
       Object? missingError;
       try {
-        await fetchPcStats(_ctx(address), dio: dio);
+        await fetchPcStats(_ctx(address, fingerprint: setup.fingerprint));
       } catch (error) {
         missingError = error;
       }
@@ -463,7 +625,13 @@ void main() {
 
       Object? wrongError;
       try {
-        await fetchPcStats(_ctx(address, token: 'wrong-test-token'), dio: dio);
+        await fetchPcStats(
+          _ctx(
+            address,
+            token: 'wrong-test-token',
+            fingerprint: setup.fingerprint,
+          ),
+        );
       } catch (error) {
         wrongError = error;
       }
@@ -473,8 +641,7 @@ void main() {
 
       // Recovery: the correct token works again after an authentication error.
       final recovered = await fetchPcStats(
-        _ctx(address, token: _fakeToken),
-        dio: dio,
+        _ctx(address, token: _fakeToken, fingerprint: setup.fingerprint),
       );
       expect(recovered.host, 'FAKE-PC');
     });
@@ -485,13 +652,11 @@ void main() {
     () async {
       final server = await _startFakeHost(setup, scenario: 'ok');
       addTearDown(server.stop);
-      final dio = _realDio();
-      addTearDown(() => dio.close(force: true));
       final address = 'https://127.0.0.1:${server.port}';
       final destination = Uri.parse(address);
-      final snapshot = await _withContext(_trustedContext(setup), () async {
-        return fetchPcStats(_ctx(address), dio: dio);
-      });
+      final snapshot = await _withRealHttp(
+        () => fetchPcStats(_ctx(address, fingerprint: setup.fingerprint)),
+      );
 
       final t0 = DateTime.utc(2026, 12, 19, 12);
       final cache = PcStatsCache(clock: () => t0);
@@ -513,10 +678,12 @@ void main() {
 
       // A failing request does not clear the last valid cached data.
       await server.stop();
+      final dio = pcStatsHttpClient(Uri.parse(address), setup.fingerprint);
+      addTearDown(() => dio.close(force: true));
       dio.options.connectTimeout = const Duration(seconds: 15);
-      await _withContext(_trustedContext(setup), () async {
+      await _withRealHttp(() async {
         await expectLater(
-          fetchPcStats(_ctx(address), dio: dio),
+          fetchPcStats(_ctx(address, fingerprint: setup.fingerprint), dio: dio),
           throwsA(isA<PcStatsUnreachableException>()),
         );
       });

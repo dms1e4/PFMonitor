@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for tools/fake_host.py: python3 tools/test_fake_host.py"""
 
+import hashlib
 import http.client
 import json
 import os
@@ -23,8 +24,12 @@ class FakeHostTests(unittest.TestCase):
         if not shutil.which("openssl"):
             raise unittest.SkipTest("openssl not available")
         cls.tempdir = tempfile.TemporaryDirectory(prefix="pfmonitor-fake-host-test-")
-        cls.ca, cls.cert, cls.key = fake_host.generate_test_certs(cls.tempdir.name)
-        cls.ssl_context = ssl.create_default_context(cafile=cls.ca)
+        cls.setup = fake_host.generate_test_certs(cls.tempdir.name)
+        cls.cert = cls.setup["cert"]
+        cls.key = cls.setup["key"]
+        cls.fingerprint = cls.setup["fingerprint"]
+        # A self-signed leaf is its own trust anchor for this test-only client.
+        cls.ssl_context = ssl.create_default_context(cafile=cls.cert)
 
     @classmethod
     def tearDownClass(cls):
@@ -38,10 +43,18 @@ class FakeHostTests(unittest.TestCase):
             text=True,
         )
         self.addCleanup(self._stop, proc)
-        line = proc.stdout.readline().strip()
+        fingerprint = None
+        line = ""
+        for _ in range(8):
+            line = proc.stdout.readline().strip()
+            if line.startswith("fingerprint="):
+                fingerprint = line.split("=", 1)[1]
+            if line.startswith("listening https://127.0.0.1:"):
+                break
         if not line.startswith("listening https://127.0.0.1:"):
             stderr = proc.stderr.read()
             self.fail(f"fake host did not start: {line!r} stderr={stderr!r}")
+        self.assertEqual(fingerprint, self.fingerprint)
         port = int(line.split("https://127.0.0.1:", 1)[1].split(" ", 1)[0])
         ready = proc.stdout.readline().strip()
         self.assertEqual(ready, "ready")
@@ -69,6 +82,26 @@ class FakeHostTests(unittest.TestCase):
             return response.status, dict(response.getheaders()), body
         finally:
             conn.close()
+
+    def test_self_signed_leaf_fingerprint_and_san(self):
+        self.assertRegex(self.fingerprint, r"^[0-9a-f]{64}$")
+        with open(self.cert, encoding="ascii") as f:
+            pem = f.read()
+        self.assertEqual(
+            self.fingerprint,
+            hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest(),
+        )
+        openssl = shutil.which("openssl")
+        out = subprocess.run(
+            [openssl, "x509", "-in", self.cert, "-noout", "-subject", "-issuer", "-ext", "subjectAltName"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        subjects = [line for line in out.splitlines() if line.startswith(("subject=", "issuer="))]
+        self.assertEqual(len(subjects), 2)
+        self.assertEqual(subjects[0].split("=", 1)[1], subjects[1].split("=", 1)[1])
+        self.assertIn("IP Address:127.0.0.1", out)
 
     def test_health_and_stats_over_https(self):
         port = self.start("--scenario", "ok")
@@ -166,6 +199,26 @@ class FakeHostTests(unittest.TestCase):
         stats = json.loads(out)
         self.assertEqual(stats["schema"], 1)
         self.assertEqual(stats["issues"], ["cpu_temp_unavailable"])
+
+    def test_request_log_records_sanitized_requests_without_token(self):
+        log = os.path.join(self.tempdir.name, "requests.jsonl")
+        port = self.start("--token", "fake-test-token", "--request-log", log)
+        self.assertEqual(self.request(port, "/v1/health")[0], 401)
+        self.assertEqual(
+            self.request(port, "/v1/stats", headers={"Authorization": "Bearer fake-test-token"})[0],
+            200,
+        )
+        with open(log, encoding="utf-8") as f:
+            lines = [json.loads(line) for line in f if line.strip()]
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0]["method"], "GET")
+        self.assertEqual(lines[0]["path"], "/v1/health")
+        self.assertIs(lines[0]["hasAuthorization"], False)
+        self.assertEqual(lines[1]["path"], "/v1/stats")
+        self.assertIs(lines[1]["hasAuthorization"], True)
+        with open(log, encoding="utf-8") as f:
+            raw_log = f.read()
+        self.assertNotIn("fake-test-token", raw_log)
 
 
 if __name__ == "__main__":
