@@ -42,7 +42,7 @@ class ExportTests(unittest.TestCase):
         # No uploaded own files: all non-Dart imports are app/packages.
         self.assertNotIn("import 'pc_stats_api.dart'", self.text)
 
-    def test_export_keeps_the_shared_messages_and_health_check(self):
+    def test_export_keeps_the_shared_messages_pinning_and_health_check(self):
         for name in (
             "pcStatsMissingAddressMessage",
             "pcStatsTlsErrorMessage",
@@ -50,12 +50,22 @@ class ExportTests(unittest.TestCase):
             "pcStatsCpuTempUnavailableNote",
             "fetchPcStatsHealth",
             "/v1/health",
-            "Verifica connessione",
+            "Check connection",
+            "widget.dms1e4_pc_stats.checkConnection",
+            "withTrustedRoots: false",
+            "badCertificateCallback",
+            "sha256.convert(cert.der)",
+            "Certificate fingerprint (SHA-256)",
         ):
             self.assertIn(name, self.text)
         self.assertIn("'Authorization': 'Bearer $token'", self.text)
-        self.assertIn("tools/install-panel-ca.sh", self.text)
         self.assertIn("--rotate-token", self.text)
+        self.assertNotIn("install-panel-ca.sh", self.text)
+        self.assertNotIn("validateCertificate", self.text)
+        self.assertNotIn("Verifica connessione", self.text)
+        self.assertNotIn("Aggiornato", self.text)
+        self.assertNotIn("Lettura iniziale", self.text)
+        self.assertNotIn("n/d", self.text)
 
     def test_export_is_one_dart_file_in_exports(self):
         files = sorted(os.listdir(export.EXPORT_DIR))
@@ -84,6 +94,18 @@ class ExportTests(unittest.TestCase):
             any("over the" in e for e in export.validate_export(oversized))
         )
         self.assertTrue(export.validate_export("import 'dart:ffi';\n" + good))
+        self.assertTrue(
+            export.validate_export(good.replace("withTrustedRoots: false", "withTrustedRoots: true", 1))
+        )
+        self.assertTrue(
+            export.validate_export(good.replace("badCertificateCallback", "certificateCallback", 1))
+        )
+        self.assertTrue(
+            export.validate_export(good + "\nfinal validateCertificate = null;\n")
+        )
+        self.assertTrue(
+            export.validate_export(good + "\n// Aggiornato\n")
+        )
 
     def test_widget_types_declaration_is_required_in_canonical_source(self):
         with self.assertRaises(ValueError):

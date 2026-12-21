@@ -5,8 +5,8 @@ Shared contract between the Windows host (`host/`) and the HomeCanvas widget `dm
 ## 1. Transport and security
 
 - **HTTPS only** on the local network, private IPv4, default port `8765`. No HTTP listener or fallback.
-- The server certificate must be valid for the IP address used by the widget (Subject Alternative Name `IP:<address>`) and be signed by a local CA whose public part is installed in the panel system trust store (procedure verified in Phase 0, `docs/fase-0-report.md`).
-- The client uses the runtime's standard TLS verification (Dart/Dio on the Pi): no callbacks that ignore errors, no pre-accepted certificate. Certificate errors, unknown CA, wrong SAN and invalid TLS are distinct errors in the widget.
+- The server certificate must be valid for the IP address used by the widget (Subject Alternative Name `IP:<address>`).
+- **Certificate pinning (#57):** the widget trusts only the PC's leaf certificate whose SHA-256 fingerprint matches the **Certificate fingerprint (SHA-256)** option (`fingerprint`, 64 hex characters; uppercase/lowercase, colons and spaces are normalized). The client validates the pin during the TLS handshake using `SecurityContext(withTrustedRoots: false)` and `badCertificateCallback`, comparing host, port and `sha256(cert.der)` before any HTTP request or bearer token is sent. There is no system trust store fallback, no `validateCertificate` check after sending headers, and no callback accepting arbitrary certificates. A missing or invalid fingerprint is a configuration error with no network request; a certificate/pin mismatch is a distinct TLS error. No CA needs to be installed on the panel for the widget.
 - Client timeouts: connect 2 s, response 4 s. Redirects are not followed (`followRedirects: false`): a 3xx response is an unexpected-response error.
 - Fixed paths, no query string, no credentials in the URL. The client queries only `/v1/health` and `/v1/stats`.
 - The service exposes no remote control, history, telemetry or cloud. There are no other endpoints.
@@ -41,7 +41,7 @@ Response `200 OK`, `Content-Type: application/json; charset=utf-8`:
 
 - No hostname, no hardware data, no network or configuration information.
 - Intended to verify reachability, TLS and authentication without sampling sensors.
-- The widget uses it for the manual “Verifica connessione” ("Check connection") check in error states with a valid address (#24): it starts only at the user's tap, not in `build`, does not start from a hidden tile and does not affect polling/cache. The host-side check remains `install.ps1 -Verify` (#23).
+- The widget uses it for the manual **Check connection** check in error states with a valid address: it starts only at the user's tap, not in `build`, does not start from a hidden tile, uses the same pinned TLS client and does not affect polling/cache. The host-side check remains `install.ps1 -Verify` (#23).
 - Errors: `401` if the token is required and missing/wrong; `404` for other paths; `405` for methods other than `GET`.
 
 ## 4. `GET /v1/stats` — schema 1
@@ -143,7 +143,8 @@ Example: metrics unavailable (e.g. unreadable sensors):
 | Internal error | `5xx` | unexpected response / host unreachable |
 | Non-JSON body or wrong field types | — | unexpected response |
 | `schema` other than `1` | — | unsupported schema |
-| Untrusted certificate / wrong SAN / TLS failure | — | TLS error |
+| Certificate fingerprint missing or invalid | — | configuration error (no network request) |
+| Certificate does not match the pinned SHA-256 fingerprint / TLS failure | — | TLS error |
 | Timeout, host off, network down | — | host unreachable |
 | `401` | — | authentication failed / unexpected response |
 
@@ -167,8 +168,8 @@ Development and test HTTPS server, Python standard library only, no external dep
 # Start with provided certificates (PEM)
 python3 tools/fake_host.py --host 127.0.0.1 --port 8765 --cert server.crt --key server.key
 
-# Start with a temporary test CA and certificate generated with OpenSSL:
-# prints the path of the public CA to use as trust store in tests
+# Start with a temporary self-signed leaf certificate (SAN IP:127.0.0.1)
+# generated with OpenSSL; stdout prints fingerprint=<SHA-256 hex> to pin in tests
 python3 tools/fake_host.py --port 0 --scenario cpu-missing
 
 # Print only the /v1/stats body for the scenario and exit
@@ -178,10 +179,11 @@ python3 tools/fake_host.py --scenario ok --once
 Options:
 
 - `--host` (default `127.0.0.1`), `--port` (default `8765`; `0` = ephemeral port, printed to stdout).
-- `--cert` / `--key`: server certificate and key in PEM format. If omitted, temporary test certificates are generated with `openssl` (CA + server with SAN `IP:127.0.0.1` and `DNS:localhost`); the path of the public CA is printed to stdout.
+- `--cert` / `--key`: server certificate and key in PEM format. If omitted, temporary self-signed leaf certificates are generated with `openssl` with SAN `IP:<host>` (default `IP:127.0.0.1`); the SHA-256 fingerprint of the DER leaf certificate is printed as `fingerprint=<hex>` on stdout (also printed when `--cert` is provided).
 - `--scenario`: `ok` (default), `cpu-missing` (CPU `temp: null` + `cpu_temp_unavailable`), `nulls` (all metrics `null` with the four codes), `invalid-json`, `unknown-schema` (`schema: 2`), `server-error` (`500`).
 - `--token TOKEN`: if set, `/v1/health` and `/v1/stats` require `Authorization: Bearer TOKEN` and respond `401` otherwise.
 - `--delay SECONDS`: additional delay before responding to `/v1/stats` (for timeout tests).
+- `--request-log FILE`: append one sanitized JSON line per HTTP request (`method`, `path`, `hasAuthorization` boolean; never header values or the token), used by tests to confirm that a rejected handshake sends no request or token.
 - `--once`: prints the JSON body of the scenario (for `/v1/stats`) and exits without starting the server.
 
 Endpoints and methods are the same as in the contract: `GET /v1/health`, `GET /v1/stats`; other paths `404`, other methods `405`; HTTPS only (TLS ≥ 1.2). Fake host tests are in `tools/test_fake_host.py`.

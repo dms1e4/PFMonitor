@@ -74,8 +74,13 @@ void main() {
     expect(source, contains("type: 'dms1e4_pc_stats'"));
     expect(source, contains('fetchPcStatsHealth'));
     expect(source, contains('/v1/health'));
-    expect(source, contains('tools/install-panel-ca.sh'));
-    expect(source, contains('--rotate-token'));
+    expect(source, contains('HomeCanvasPcStats.exe --rotate-token'));
+    expect(source, contains('Certificate fingerprint (SHA-256)'));
+    expect(source, contains('withTrustedRoots: false'));
+    expect(source, contains('badCertificateCallback'));
+    expect(source, contains('sha256.convert(cert.der)'));
+    expect(source, isNot(contains('tools/install-panel-ca.sh')));
+    expect(source, isNot(contains('validateCertificate')));
     expect(source, isNot(contains('final widgetTypes')));
   });
 
