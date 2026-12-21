@@ -49,9 +49,9 @@ bool _isRfc1918Ipv4(String address) {
 
 /// Finds a local RFC 1918 private IPv4 address for real-TLS fake-host tests.
 ///
-/// The widget only accepts RFC 1918 addresses (#61), so loopback cannot be
-/// used here. When no such address is available the tests are skipped with a
-/// clear reason.
+/// The widget only accepts RFC 1918 addresses (dms1e4/PFMonitor#61), so
+/// loopback cannot be used here. When no such address is available the tests
+/// are skipped with a clear reason.
 Future<String?> _findRfc1918Address() async {
   final interfaces = await NetworkInterface.list(
     type: InternetAddressType.IPv4,
@@ -506,7 +506,7 @@ void main() {
       // This test checks only the pinned client handshake behaviour: it
       // instantiates pcStatsHttpClient directly, bypassing
       // parsePcStatsAddress, so the wrong base host/port cannot be accepted by
-      // the widget's RFC 1918 address validation (#61).
+      // the widget's RFC 1918 address validation (dms1e4/PFMonitor#61).
       final log = '${setup.tempDir.path}/host-port-requests.jsonl';
       final server = await _startFakeHost(
         setup,
