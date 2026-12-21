@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Build and verify the private PFMonitor distribution package (#27).
+"""Build and verify the public PFMonitor 0.1.0 release package (#27, #42).
 
-The private package contains the monorepo sources (tracked files only), the
+The release package contains the monorepo sources (tracked files only), the
 prebuilt self-contained `win-x64` host executable, the guided Windows wizard
 (#39), a self-contained host ZIP, VERSION, SHA256SUMS.txt, third-party notices
 and licenses. It never includes PawnIO, token/config files, private keys or
-generated certificates.
+generated certificates. Next to the archive it writes the release checksum
+asset `PFMonitor-<version>-SHA256SUMS.txt` in `sha256sum` format.
 
     python3 tools/build_package.py [--out dist]
-    python3 tools/build_package.py --verify dist/PFMonitor-0.1.0-private.zip
+    python3 tools/build_package.py --verify dist/PFMonitor-0.1.0-windows-x64.zip
 
 Exit code 0 only when the package (or the verification) succeeds. Only
 Python's standard library, git and the prebuilt Windows executables built by
@@ -17,6 +18,7 @@ host/build.ps1 and host/build-wizard.ps1 are needed.
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -25,23 +27,31 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 SHA_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})  (.+)$")
 FIXED_ZIP_DATE = (2026, 1, 1, 0, 0, 0)
+WIDGET_ID = "dms1e4_pc_stats"
+WIDGET_VERSION = "0.5.1"
 
 HOST_EXE_REL = "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe"
 WIZARD_EXE_REL = "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe"
+CUSTOM_EXPORT_REL = "exports/dms1e4_pc_stats_custom.dart"
+WIDGET_DIR_REL = f"widgets/{WIDGET_ID}"
 
 VERSIONED_FILES = (
     "VERSION",
     "README.md",
+    "LICENSE",
     "PIANO_PC_STATS.md",
     "THIRD-PARTY-NOTICES.md",
+    "assets/readme/hero.svg",
     "docs/install.md",
     "docs/api.md",
     "docs/package.md",
+    "docs/development.md",
     "licenses/MPL-2.0.txt",
     "licenses/MIT.txt",
     "licenses/HidSharp-LICENSE.txt",
@@ -57,13 +67,24 @@ VERSIONED_FILES = (
     "host/build-wizard.ps1",
     "host/HomeCanvasPcStats/HomeCanvasPcStats.csproj",
     "host/PFMonitor.Setup/PFMonitor.Setup.csproj",
-    "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe",
-    "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe",
+    HOST_EXE_REL,
+    WIZARD_EXE_REL,
     "tools/build_package.py",
     "tools/verify-package.ps1",
-    "exports/dms1e4_pc_stats_custom.dart",
-    "widgets/dms1e4_pc_stats/addon.json",
-    "widgets/dms1e4_pc_stats/dms1e4_pc_stats.dart",
+    "tools/export_custom_widget.py",
+    "tools/catalogue.py",
+    "tools/test_build_package.py",
+    "tools/test_export_custom_widget.py",
+    "tools/test_fake_host.py",
+    CUSTOM_EXPORT_REL,
+    f"{WIDGET_DIR_REL}/addon.json",
+    f"{WIDGET_DIR_REL}/dms1e4_pc_stats.dart",
+    f"{WIDGET_DIR_REL}/pc_stats_api.dart",
+    f"{WIDGET_DIR_REL}/screenshot.png",
+    f"{WIDGET_DIR_REL}/test/dms1e4_pc_stats_test.dart",
+    f"{WIDGET_DIR_REL}/test/pc_stats_api_test.dart",
+    f"{WIDGET_DIR_REL}/test/pc_stats_fake_host_test.dart",
+    f"{WIDGET_DIR_REL}/test/dms1e4_pc_stats_custom_widget_test.dart",
 )
 
 FORBIDDEN_DIR_PARTS = {
@@ -75,6 +96,7 @@ FORBIDDEN_DIR_PARTS = {
     "__pycache__",
     "bin",
     "obj",
+    "bundle",
 }
 FORBIDDEN_PATHS = {
     "tools/install-panel-ca.sh",
@@ -85,12 +107,28 @@ FORBIDDEN_NAMES = {
     "config.json",
     "install.json",
     "ca.key",
+    "ca.crt",
     "server.key",
     "server.crt",
-    "ca.crt",
+    "ca.pem",
+    "server.pem",
     "pawnio_setup.exe",
+    "install-panel-ca.sh",
+    "test_install_panel_ca.sh",
 }
-FORBIDDEN_SUFFIXES = (".pfx", ".p12", ".snk", ".pdb", ".user", ".tmp", ".log")
+FORBIDDEN_SUFFIXES = (
+    ".pfx",
+    ".p12",
+    ".snk",
+    ".pdb",
+    ".user",
+    ".tmp",
+    ".log",
+    ".key",
+    ".pem",
+    ".crt",
+    ".cer",
+)
 ALLOWED_ARTIFACT_PREFIXES = (
     "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe",
     "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe",
@@ -101,6 +139,9 @@ PRIVATE_KEY_RE = re.compile(
 CERTIFICATE_RE = re.compile(
     rb"-----BEGIN CERTIFICATE-----[\r\n]+[A-Za-z0-9+/=]{40,}"
 )
+GITHUB_TOKEN_RE = re.compile(rb"(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})")
+MARKDOWN_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+HTML_LINK_RE = re.compile(r"""\b(?:src|href)=["']([^"']+)["']""")
 
 
 class PackageError(Exception):
@@ -138,6 +179,14 @@ def host_zip_rel(version):
     return f"host/artifacts/packages/HomeCanvasPcStats-{version}-win-x64.zip"
 
 
+def release_archive_name(version):
+    return f"PFMonitor-{version}-windows-x64.zip"
+
+
+def release_sums_name(version):
+    return f"PFMonitor-{version}-SHA256SUMS.txt"
+
+
 def check_csproj_versions(package_root, version):
     for relative in (
         "host/HomeCanvasPcStats/HomeCanvasPcStats.csproj",
@@ -151,6 +200,100 @@ def check_csproj_versions(package_root, version):
             raise PackageError(
                 f"Versione incoerente in {relative}: {actual} != VERSION {version}"
             )
+
+
+def check_widget_metadata(package_root):
+    manifest = Path(package_root) / WIDGET_DIR_REL / "addon.json"
+    if not manifest.is_file():
+        raise PackageError(f"Manifest del widget mancante: {WIDGET_DIR_REL}/addon.json")
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise PackageError(f"addon.json del widget non valido: {exc}") from exc
+    if not isinstance(data, dict):
+        raise PackageError("addon.json del widget deve essere un oggetto")
+    actual = data.get("version")
+    if actual != WIDGET_VERSION:
+        raise PackageError(
+            f"Versione widget incoerente: {actual!r} != attesa {WIDGET_VERSION!r}"
+        )
+    if data.get("kind") != "dart" or data.get("entry") != f"{WIDGET_ID}.dart":
+        raise PackageError("addon.json del widget deve essere di tipo dart con entry dms1e4_pc_stats.dart")
+    if WIDGET_ID not in (data.get("types") or []):
+        raise PackageError(f"addon.json del widget non dichiara il tipo {WIDGET_ID}")
+    if data.get("permissions") != ["network"]:
+        raise PackageError("addon.json del widget deve dichiarare solo il permesso network")
+    widget_dir = Path(package_root) / WIDGET_DIR_REL
+    for required in (
+        f"{WIDGET_ID}.dart",
+        "pc_stats_api.dart",
+        "screenshot.png",
+        "test/dms1e4_pc_stats_test.dart",
+        "test/pc_stats_api_test.dart",
+        "test/pc_stats_fake_host_test.dart",
+        "test/dms1e4_pc_stats_custom_widget_test.dart",
+    ):
+        if not (widget_dir / required).is_file():
+            raise PackageError(f"File del widget mancante: {WIDGET_DIR_REL}/{required}")
+    export = Path(package_root) / CUSTOM_EXPORT_REL
+    if not export.is_file():
+        raise PackageError(f"Export Custom widget mancante: {CUSTOM_EXPORT_REL}")
+    text = export.read_text(encoding="utf-8")
+    for marker in (
+        "final widgetType = DashboardWidgetType(",
+        "type: 'dms1e4_pc_stats'",
+        "SecurityContext(withTrustedRoots: false)",
+        "badCertificateCallback",
+        "sha256.convert(cert.der)",
+    ):
+        if marker not in text:
+            raise PackageError(
+                f"Export Custom widget incompleto ({marker} assente): {CUSTOM_EXPORT_REL}"
+            )
+    if "install-panel-ca.sh" in text or "validateCertificate" in text:
+        raise PackageError(
+            f"Export Custom widget contiene riferimenti obsoleti o non sicuri: {CUSTOM_EXPORT_REL}"
+        )
+    return data
+
+
+def check_relative_links(package_root):
+    package_root = Path(package_root).resolve()
+    broken = []
+    for markdown in sorted(package_root.rglob("*.md")):
+        text = markdown.read_text(encoding="utf-8")
+        relative_md = markdown.relative_to(package_root).as_posix()
+        in_fence = False
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if line.strip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            targets = [m.group(1) for m in MARKDOWN_LINK_RE.finditer(line)]
+            targets += [m.group(1) for m in HTML_LINK_RE.finditer(line)]
+            for raw_target in targets:
+                target = raw_target.strip().strip("<>").strip()
+                if not target or target.startswith(
+                    ("#", "http://", "https://", "mailto:", "data:")
+                ):
+                    continue
+                path_part = unquote(target.split("#", 1)[0].split("?", 1)[0])
+                if not path_part:
+                    continue
+                resolved = (markdown.parent / path_part.replace("\\", "/")).resolve()
+                try:
+                    resolved.relative_to(package_root)
+                except ValueError:
+                    broken.append(f"{relative_md}:{lineno} -> {target} (fuori pacchetto)")
+                    continue
+                if not resolved.exists():
+                    broken.append(f"{relative_md}:{lineno} -> {target}")
+    if broken:
+        raise PackageError(
+            "Link relativi rotti nella documentazione del pacchetto: "
+            + "; ".join(broken[:10])
+        )
 
 
 def is_forbidden_path(relative, version=None, allow_artifacts=False):
@@ -190,6 +333,10 @@ def scan_file_content(relative, data):
     if CERTIFICATE_RE.search(data):
         raise PackageError(
             f"Possibile certificato PEM incorporato in {relative}: pacchetto rifiutato"
+        )
+    if GITHUB_TOKEN_RE.search(data):
+        raise PackageError(
+            f"Possibile token incorporato in {relative}: pacchetto rifiutato"
         )
     if relative.endswith(".sh") and b"\r" in data:
         raise PackageError(
@@ -270,11 +417,94 @@ def write_sha256sums(package_root):
     )
 
 
+def write_release_sums(sums_path, version, archive_name, archive_hash, package_root):
+    package_root = Path(package_root)
+    package_dir_name = f"PFMonitor-{version}"
+    external = [
+        (archive_hash, archive_name),
+        (sha256_file(package_root / HOST_EXE_REL), f"{package_dir_name}/{HOST_EXE_REL}"),
+        (sha256_file(package_root / WIZARD_EXE_REL), f"{package_dir_name}/{WIZARD_EXE_REL}"),
+        (
+            sha256_file(package_root / CUSTOM_EXPORT_REL),
+            f"{package_dir_name}/{CUSTOM_EXPORT_REL}",
+        ),
+    ]
+    Path(sums_path).write_text(
+        "\n".join(f"{digest}  {relative}" for digest, relative in external) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def verify_release_sums(sums_path, archive_name, archive_hash, package_root, version):
+    sums_path = Path(sums_path)
+    if not sums_path.is_file():
+        raise PackageError(f"File checksum di release mancante: {sums_path}")
+    package_root = Path(package_root).resolve()
+    package_dir_name = f"PFMonitor-{version}"
+    required_package_relatives = (HOST_EXE_REL, WIZARD_EXE_REL, CUSTOM_EXPORT_REL)
+    seen = {}
+    archive_line_seen = False
+    for number, raw_line in enumerate(
+        sums_path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        if not raw_line.strip():
+            continue
+        match = SHA_LINE_RE.match(raw_line)
+        if not match:
+            raise PackageError(f"{sums_path.name} riga {number} non valida: {raw_line!r}")
+        digest = match.group(1).lower()
+        relative = match.group(2)
+        if relative == archive_name:
+            if archive_line_seen:
+                raise PackageError(f"Voce duplicata in {sums_path.name}: {relative}")
+            archive_line_seen = True
+            if digest != archive_hash:
+                raise PackageError(
+                    f"SHA-256 dell'archivio non corrispondente a {sums_path.name}: "
+                    f"atteso {digest}, trovato {archive_hash}"
+                )
+            continue
+        prefix = package_dir_name + "/"
+        if not relative.startswith(prefix):
+            raise PackageError(
+                f"Percorso non valido in {sums_path.name}: {relative!r}"
+            )
+        inner = relative[len(prefix):]
+        pure = PurePosixPath(inner)
+        if (
+            inner.startswith("/")
+            or "\\" in inner
+            or ".." in pure.parts
+            or inner in seen
+        ):
+            raise PackageError(f"Percorso non valido o duplicato in {sums_path.name}: {relative!r}")
+        target = package_root / inner
+        if not target.is_file():
+            raise PackageError(f"File elencato in {sums_path.name} ma assente: {relative}")
+        actual = sha256_file(target)
+        if actual != digest:
+            raise PackageError(
+                f"SHA-256 non corrispondente per {inner} in {sums_path.name}: "
+                f"atteso {digest}, trovato {actual}"
+            )
+        seen[inner] = digest
+    if not archive_line_seen:
+        raise PackageError(f"{sums_path.name} non contiene l'archivio {archive_name}")
+    missing = [rel for rel in required_package_relatives if rel not in seen]
+    if missing:
+        raise PackageError(
+            f"{sums_path.name} non contiene gli hash richiesti: " + ", ".join(missing)
+        )
+    return seen
+
+
 def build_package(root, out_dir, host_exe=None, wizard_exe=None):
     root = Path(root).resolve()
     out_dir = Path(out_dir).resolve()
     version = read_version_from_file(root / "VERSION")
     check_csproj_versions(root, version)
+    check_widget_metadata(root)
 
     host_exe = Path(host_exe).resolve() if host_exe else root / HOST_EXE_REL
     wizard_exe = Path(wizard_exe).resolve() if wizard_exe else root / WIZARD_EXE_REL
@@ -297,10 +527,10 @@ def build_package(root, out_dir, host_exe=None, wizard_exe=None):
             )
 
     package_dir_name = f"PFMonitor-{version}"
-    archive_name = f"{package_dir_name}-private.zip"
+    archive_name = release_archive_name(version)
     out_dir.mkdir(parents=True, exist_ok=True)
     archive_path = out_dir / archive_name
-    sidecar_path = out_dir / f"{archive_name}.sha256"
+    sums_path = out_dir / release_sums_name(version)
 
     with tempfile.TemporaryDirectory(prefix="pfmonitor-package-") as temp:
         staging_root = Path(temp) / package_dir_name
@@ -348,23 +578,25 @@ def build_package(root, out_dir, host_exe=None, wizard_exe=None):
         entries = collect_tree_entries(staging_root)
         deterministic_zip(archive_path, entries, prefix=package_dir_name)
         archive_hash = sha256_file(archive_path)
-        sidecar_path.write_text(
-            f"{archive_hash}  {archive_name}\n", encoding="utf-8", newline="\n"
-        )
+        write_release_sums(sums_path, version, archive_name, archive_hash, staging_root)
 
         with tempfile.TemporaryDirectory(prefix="pfmonitor-package-check-") as check_temp:
             extracted = extract_package(archive_path, Path(check_temp))
             summary = verify_package_dir(extracted)
+            verify_release_sums(
+                sums_path, archive_name, archive_hash, extracted, version
+            )
 
     return {
         "version": version,
         "archive": archive_path,
         "archive_sha256": archive_hash,
-        "sidecar": sidecar_path,
+        "release_sums": sums_path,
         "host_sha256": summary["host_sha256"],
         "wizard_sha256": summary["wizard_sha256"],
         "host_zip_sha256": summary["host_zip_sha256"],
-        "host_zip": host_zip_path.name,
+        "host_zip": host_zip_rel(version),
+        "export_sha256": summary["export_sha256"],
         "files": summary["files"],
     }
 
@@ -450,6 +682,7 @@ def verify_package_dir(package_root):
         raise PackageError(f"Cartella pacchetto non trovata: {package_root}")
     version = read_version_from_file(package_root / "VERSION")
     check_csproj_versions(package_root, version)
+    check_widget_metadata(package_root)
 
     for relative in VERSIONED_FILES:
         path = package_root / relative
@@ -466,6 +699,7 @@ def verify_package_dir(package_root):
 
     expected = verify_sha256sums(package_root)
     verify_host_zip(package_root, version)
+    check_relative_links(package_root)
 
     return {
         "version": version,
@@ -473,6 +707,7 @@ def verify_package_dir(package_root):
         "host_sha256": sha256_file(package_root / HOST_EXE_REL),
         "wizard_sha256": sha256_file(package_root / WIZARD_EXE_REL),
         "host_zip_sha256": sha256_file(package_root / host_zip_rel(version)),
+        "export_sha256": sha256_file(package_root / CUSTOM_EXPORT_REL),
     }
 
 
@@ -503,6 +738,11 @@ def extract_package(archive_path, destination):
     package_root = destination / root_name
     if not (package_root / "VERSION").is_file():
         raise PackageError("VERSION mancante nella radice del pacchetto")
+    version = read_version_from_file(package_root / "VERSION")
+    if root_name != f"PFMonitor-{version}":
+        raise PackageError(
+            f"Radice inattesa nell'archivio: {root_name!r}, attesa 'PFMonitor-{version}'"
+        )
     return package_root
 
 
@@ -511,21 +751,20 @@ def verify_package(path):
     if path.is_dir():
         summary = verify_package_dir(path)
         summary["archive_sha256"] = None
+        summary["release_sums_verified"] = False
         return summary
     if not path.is_file():
         raise PackageError(f"Percorso del pacchetto non trovato: {path}")
     archive_hash = sha256_file(path)
-    sidecar = path.with_name(path.name + ".sha256")
-    if sidecar.is_file():
-        parts = sidecar.read_text(encoding="utf-8").strip().split()
-        if len(parts) < 1 or parts[0].lower() != archive_hash:
-            raise PackageError(
-                f"SHA-256 dell'archivio non corrispondente a {sidecar.name}: "
-                f"atteso {parts[0] if parts else 'n/d'}, trovato {archive_hash}"
-            )
     with tempfile.TemporaryDirectory(prefix="pfmonitor-package-verify-") as temp:
         package_root = extract_package(path, Path(temp))
         summary = verify_package_dir(package_root)
+        companion = path.with_name(release_sums_name(summary["version"]))
+        summary["release_sums_verified"] = companion.is_file()
+        if companion.is_file():
+            verify_release_sums(
+                companion, path.name, archive_hash, package_root, summary["version"]
+            )
     summary["archive_sha256"] = archive_hash
     return summary
 
@@ -538,6 +777,7 @@ def print_summary(summary, archive=None):
     print(f"Host HomeCanvasPcStats.exe SHA-256: {summary['host_sha256']}")
     print(f"Wizard PFMonitor.Setup.exe SHA-256: {summary['wizard_sha256']}")
     print(f"ZIP self-contained host SHA-256: {summary['host_zip_sha256']}")
+    print(f"Export Custom widget SHA-256: {summary['export_sha256']}")
     print(f"File verificati: {summary['files']}")
 
 
@@ -563,7 +803,7 @@ def main(argv=None):
             wizard_exe=args.wizard_exe,
         )
         print(f"Pacchetto creato: {result['archive']}")
-        print(f"File checksum: {result['sidecar']}")
+        print(f"File checksum di release: {result['release_sums']}")
         print_summary(
             {
                 "version": result["version"],
@@ -571,6 +811,7 @@ def main(argv=None):
                 "host_sha256": result["host_sha256"],
                 "wizard_sha256": result["wizard_sha256"],
                 "host_zip_sha256": result["host_zip_sha256"],
+                "export_sha256": result["export_sha256"],
                 "files": result["files"],
             },
             archive=result["archive"],

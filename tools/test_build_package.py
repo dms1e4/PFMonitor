@@ -52,6 +52,20 @@ def make_fixture(base_dir, version="0.1.0", overrides=None, add_tracked=None):
             )
         elif relative.endswith(".sh"):
             content = "#!/usr/bin/env bash\necho ok\n"
+        elif relative == f"{pkg.WIDGET_DIR_REL}/addon.json":
+            content = (
+                '{"name":"PC stats","version":"' + pkg.WIDGET_VERSION + '"'
+                ',"kind":"dart","entry":"dms1e4_pc_stats.dart"'
+                ',"types":["dms1e4_pc_stats"],"permissions":["network"]}\n'
+            )
+        elif relative == pkg.CUSTOM_EXPORT_REL:
+            content = (
+                "final widgetType = DashboardWidgetType(\n"
+                "  type: 'dms1e4_pc_stats',\n"
+                ");\n"
+                "// SecurityContext(withTrustedRoots: false)\n"
+                "// badCertificateCallback sha256.convert(cert.der)\n"
+            )
         else:
             content = f"contenuto di prova per {relative}\n"
         if relative in overrides:
@@ -90,15 +104,24 @@ class BuildPackageTests(unittest.TestCase):
         result = self.build(root, host, wizard)
         archive = result["archive"]
         self.assertTrue(archive.is_file())
-        self.assertEqual(archive.name, "PFMonitor-0.1.0-private.zip")
+        self.assertEqual(archive.name, "PFMonitor-0.1.0-windows-x64.zip")
         self.assertEqual(result["version"], "0.1.0")
         self.assertEqual(result["host_sha256"], pkg.sha256_file(host))
         self.assertEqual(result["wizard_sha256"], pkg.sha256_file(wizard))
-        sidecar = Path(result["sidecar"])
-        self.assertTrue(sidecar.is_file())
-        self.assertEqual(
-            sidecar.read_text(encoding="utf-8"),
-            f"{result['archive_sha256']}  {archive.name}\n",
+        release_sums = Path(result["release_sums"])
+        self.assertTrue(release_sums.is_file())
+        self.assertEqual(release_sums.name, "PFMonitor-0.1.0-SHA256SUMS.txt")
+        lines = release_sums.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], f"{result['archive_sha256']}  {archive.name}")
+        self.assertIn(
+            f"{pkg.sha256_file(host)}  PFMonitor-0.1.0/{pkg.HOST_EXE_REL}", lines
+        )
+        self.assertIn(
+            f"{pkg.sha256_file(wizard)}  PFMonitor-0.1.0/{pkg.WIZARD_EXE_REL}", lines
+        )
+        self.assertIn(
+            f"{pkg.sha256_file(root / pkg.CUSTOM_EXPORT_REL)}  PFMonitor-0.1.0/{pkg.CUSTOM_EXPORT_REL}",
+            lines,
         )
 
         summary = pkg.verify_package(archive)
@@ -106,6 +129,7 @@ class BuildPackageTests(unittest.TestCase):
         self.assertEqual(summary["archive_sha256"], result["archive_sha256"])
         self.assertEqual(summary["host_sha256"], pkg.sha256_file(host))
         self.assertEqual(summary["wizard_sha256"], pkg.sha256_file(wizard))
+        self.assertTrue(summary["release_sums_verified"])
 
         extract_dir = self.base / "extract"
         package_root = pkg.extract_package(archive, extract_dir)
@@ -113,15 +137,22 @@ class BuildPackageTests(unittest.TestCase):
         self.assertTrue((package_root / "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe").is_file())
         self.assertTrue((package_root / "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe").is_file())
         self.assertTrue((package_root / "host/artifacts/packages/HomeCanvasPcStats-0.1.0-win-x64.zip").is_file())
+        self.assertTrue((package_root / "LICENSE").is_file())
+        self.assertTrue((package_root / "assets/readme/hero.svg").is_file())
+        self.assertTrue((package_root / "widgets/dms1e4_pc_stats/screenshot.png").is_file())
         self.assertTrue((package_root / "THIRD-PARTY-NOTICES.md").is_file())
         self.assertTrue((package_root / "licenses/MPL-2.0.txt").is_file())
         self.assertFalse((package_root / "host/artifacts/publish/win-x64/HomeCanvasPcStats.pdb").exists())
         self.assertFalse((package_root / ".git").exists())
         self.assertFalse((package_root / "host/bin").exists())
+        self.assertFalse((package_root / "tools/install-panel-ca.sh").exists())
+        self.assertFalse((package_root / "tools/test_install_panel_ca.sh").exists())
 
         sums = pkg.parse_sha256sums(package_root)
         self.assertIn(pkg.HOST_EXE_REL, sums)
         self.assertIn(pkg.WIZARD_EXE_REL, sums)
+        self.assertIn("LICENSE", sums)
+        self.assertIn(pkg.CUSTOM_EXPORT_REL, sums)
         self.assertIn("host/artifacts/packages/HomeCanvasPcStats-0.1.0-win-x64.zip", sums)
         self.assertNotIn("SHA256SUMS.txt", sums)
 
@@ -134,6 +165,10 @@ class BuildPackageTests(unittest.TestCase):
         # Deterministic build: building twice gives the same archive bytes.
         second = self.build(root, host, wizard, out_name="out2")
         self.assertEqual(second["archive_sha256"], result["archive_sha256"])
+        self.assertEqual(
+            Path(second["release_sums"]).read_text(encoding="utf-8"),
+            release_sums.read_text(encoding="utf-8"),
+        )
 
     def test_cli_build_and_verify(self):
         root, host, wizard = make_fixture(self.base)
@@ -145,8 +180,10 @@ class BuildPackageTests(unittest.TestCase):
                 ["--out", str(out_dir), "--host-exe", str(host), "--wizard-exe", str(wizard)]
             )
             self.assertEqual(code, 0)
-            archive = out_dir / "PFMonitor-0.1.0-private.zip"
+            archive = out_dir / "PFMonitor-0.1.0-windows-x64.zip"
             self.assertTrue(archive.is_file())
+            self.assertTrue((out_dir / "PFMonitor-0.1.0-SHA256SUMS.txt").is_file())
+            self.assertFalse((out_dir / "PFMonitor-0.1.0-private.zip").exists())
             stdout = io.StringIO()
             with redirect_stdout(stdout):
                 code = pkg.main(["--verify", str(archive)])
@@ -241,6 +278,38 @@ class BuildPackageTests(unittest.TestCase):
         )
         self.assertEqual(self.build(short_root, short_host, short_wizard, out_name="short-out")["version"], "0.1.0")
 
+        token_root, token_host, token_wizard = make_fixture(
+            self.base / "token",
+            add_tracked={"notes.txt": "ghp_" + ("a" * 36) + "\n"},
+        )
+        with self.assertRaises(pkg.PackageError) as ctx:
+            self.build(token_root, token_host, token_wizard, out_name="token-out")
+        self.assertIn("token", str(ctx.exception))
+
+        suffix_root, suffix_host, suffix_wizard = make_fixture(
+            self.base / "suffix",
+            add_tracked={"host/leak.pem": "not a real key\n"},
+        )
+        with self.assertRaises(pkg.PackageError) as ctx:
+            self.build(suffix_root, suffix_host, suffix_wizard, out_name="suffix-out")
+        self.assertIn("vietato", str(ctx.exception))
+
+        bundle_root, bundle_host, bundle_wizard = make_fixture(
+            self.base / "bundle",
+            add_tracked={"bundle/metadata.txt": "runtime extraction folder\n"},
+        )
+        with self.assertRaises(pkg.PackageError) as ctx:
+            self.build(bundle_root, bundle_host, bundle_wizard, out_name="bundle-out")
+        self.assertIn("vietato", str(ctx.exception))
+
+        legacy2_root, legacy2_host, legacy2_wizard = make_fixture(
+            self.base / "legacy2",
+            add_tracked={"tools/test_install_panel_ca.sh": "#!/usr/bin/env bash\necho old\n"},
+        )
+        with self.assertRaises(pkg.PackageError) as ctx:
+            self.build(legacy2_root, legacy2_host, legacy2_wizard, out_name="legacy2-out")
+        self.assertIn("vietato", str(ctx.exception))
+
     def test_crlf_shell_script_missing_binaries_and_version_mismatch_are_rejected(self):
         crlf_root, crlf_host, crlf_wizard = make_fixture(
             self.base / "crlf",
@@ -274,18 +343,79 @@ class BuildPackageTests(unittest.TestCase):
             self.build(mismatch_root, mismatch_host, mismatch_wizard, out_name="mis-out")
         self.assertIn("Versione incoerente", str(ctx.exception))
 
+        widget_root, widget_host, widget_wizard = make_fixture(
+            self.base / "widget-version",
+            overrides={
+                f"{pkg.WIDGET_DIR_REL}/addon.json":
+                    '{"name":"PC stats","version":"0.4.0","kind":"dart",'
+                    '"entry":"dms1e4_pc_stats.dart","types":["dms1e4_pc_stats"],'
+                    '"permissions":["network"]}\n'
+            },
+        )
+        with self.assertRaises(pkg.PackageError) as ctx:
+            self.build(widget_root, widget_host, widget_wizard, out_name="widget-out")
+        self.assertIn("Versione widget incoerente", str(ctx.exception))
+
+        link_root, link_host, link_wizard = make_fixture(
+            self.base / "broken-link",
+            overrides={"README.md": "[missing](docs/does-not-exist.md)\n"},
+        )
+        with self.assertRaises(pkg.PackageError) as ctx:
+            self.build(link_root, link_host, link_wizard, out_name="link-out")
+        self.assertIn("Link relativi rotti", str(ctx.exception))
+
+        export_root, export_host, export_wizard = make_fixture(
+            self.base / "export-missing",
+            overrides={pkg.CUSTOM_EXPORT_REL: "final widgetType = DashboardWidgetType();\n"},
+        )
+        with self.assertRaises(pkg.PackageError) as ctx:
+            self.build(export_root, export_host, export_wizard, out_name="export-out")
+        self.assertIn("Export Custom widget incompleto", str(ctx.exception))
+
     def test_sidecar_mismatch_and_cli_errors(self):
         root, host, wizard = make_fixture(self.base)
         result = self.build(root, host, wizard)
-        sidecar = Path(result["sidecar"])
-        sidecar.write_text("0" * 64 + "  PFMonitor-0.1.0-private.zip\n", encoding="utf-8")
+        release_sums = Path(result["release_sums"])
+        original_sums = release_sums.read_text(encoding="utf-8")
+        release_sums.write_text(
+            ("0" * 64) + "  PFMonitor-0.1.0-windows-x64.zip\n"
+            + "\n".join(original_sums.splitlines()[1:]) + "\n",
+            encoding="utf-8",
+        )
         with self.assertRaises(pkg.PackageError) as ctx:
             pkg.verify_package(result["archive"])
-        self.assertIn(".sha256", str(ctx.exception))
-        self.assertIn("non corrispondente", str(ctx.exception))
-        # Without sidecar the internal checks still verify the extracted content.
-        sidecar.unlink()
+        self.assertIn("SHA-256 dell'archivio non corrispondente", str(ctx.exception))
+        self.assertIn("PFMonitor-0.1.0-SHA256SUMS.txt", str(ctx.exception))
+        # Without the separate release checksum file the internal checks still
+        # verify the extracted content (provenance must come from the release page).
+        release_sums.unlink()
+        self.assertFalse(pkg.verify_package(result["archive"])["release_sums_verified"])
         self.assertEqual(pkg.verify_package(result["archive"])["version"], "0.1.0")
+
+        # A wrong hash for a packaged file listed in the release checksum fails.
+        result2 = self.build(root, host, wizard, out_name="out-export-bad")
+        bad_sums = Path(result2["release_sums"])
+        text = bad_sums.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        export_line = next(i for i, line in enumerate(lines) if line.endswith(f"  PFMonitor-0.1.0/{pkg.CUSTOM_EXPORT_REL}"))
+        lines[export_line] = ("f" * 64) + lines[export_line][64:]
+        bad_sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with self.assertRaises(pkg.PackageError) as ctx:
+            pkg.verify_package(result2["archive"])
+        self.assertIn("SHA-256 non corrispondente", str(ctx.exception))
+        self.assertIn(pkg.CUSTOM_EXPORT_REL, str(ctx.exception))
+
+        # A missing required line (export) in the release checksum fails.
+        result3 = self.build(root, host, wizard, out_name="out-export-missing")
+        missing_sums = Path(result3["release_sums"])
+        lines = [
+            line for line in missing_sums.read_text(encoding="utf-8").splitlines()
+            if not line.endswith(f"  PFMonitor-0.1.0/{pkg.CUSTOM_EXPORT_REL}")
+        ]
+        missing_sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with self.assertRaises(pkg.PackageError) as ctx:
+            pkg.verify_package(result3["archive"])
+        self.assertIn("hash richiesti", str(ctx.exception))
 
         stderr = io.StringIO()
         with redirect_stderr(stderr):
@@ -352,12 +482,30 @@ class RepositoryMetadataTests(unittest.TestCase):
             "automatic update",
             "PawnIO",
             "SHA256SUMS.txt",
-            "verifica-package",
+            "PFMonitor-0.1.0-windows-x64.zip",
+            "PFMonitor-0.1.0-SHA256SUMS.txt",
+            "verify-package.ps1",
+            "0.5.1",
+            "no CA is installed on the Pi",
         ):
-            # The PowerShell script name is verify-package.ps1.
-            if needle == "verifica-package":
-                needle = "verify-package.ps1"
             self.assertIn(needle, package_doc)
+
+        release_script = (REPO_ROOT / "tools/build_release.ps1").read_text(encoding="utf-8")
+        for needle in (
+            "tools/build_package.py",
+            "tools/verify-package.ps1",
+            "host/build.ps1",
+            "host/build-wizard.ps1",
+            "export_custom_widget.py --check",
+            "catalogue.py check --app",
+            "PFMonitor-$version-windows-x64.zip",
+            "PFMonitor-$version-SHA256SUMS.txt",
+            "PFMONITOR_PACKAGE_TEST_ROOT",
+        ):
+            self.assertIn(needle, release_script)
+        self.assertIn("PFMonitor-0.1.0-windows-x64.zip", (REPO_ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("PFMonitor-0.1.0-SHA256SUMS.txt", (REPO_ROOT / "docs/install.md").read_text(encoding="utf-8"))
+        self.assertIn("tools/build_release.ps1", (REPO_ROOT / "tools/verify-package.ps1").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
