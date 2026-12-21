@@ -4,13 +4,14 @@ Shared contract between the Windows host (`host/`) and the HomeCanvas widget `dm
 
 ## 1. Transport and security
 
-- **HTTPS only** on the local network, private IPv4, default port `8765`. No HTTP listener or fallback.
+- **HTTPS only** on the local network, RFC 1918 private IPv4 only, default port `8765`. No HTTP listener or fallback. The widget's `parsePcStatsAddress` accepts only HTTPS with an explicit port and an IPv4 address in `10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`; loopback `127.0.0.0/8`, link-local `169.254.0.0/16`, public addresses, hostnames, IPv6/IPv4-mapped forms, obfuscated forms, credentials, path, query, fragment and non-explicit ports are rejected even outside tests (#61).
 - The server certificate must be valid for the IP address used by the widget (Subject Alternative Name `IP:<address>`), with EKU `serverAuth`, `basicConstraints CA:FALSE`, `keyUsage digitalSignature`/`keyEncipherment` and an RSA key ≥2048 bits (or ECDSA ≥256).
 - **Certificate pinning (#57, host #58):** the PC creates a self-signed server certificate for its private IP (397 days by default), keeps it byte-for-byte while valid even near expiry, and regenerates it only when missing/invalid, when the IP/SAN changes or on explicit `-RenewCertificate`; every regeneration changes the SHA-256 fingerprint. `install.ps1`, `-Verify` and the wizard print `Certificate fingerprint (SHA-256): <64 lowercase hex>` ready to paste. The widget trusts only the PC's leaf certificate whose SHA-256 fingerprint matches the **Certificate fingerprint (SHA-256)** option (`fingerprint`, 64 hex characters; uppercase/lowercase, colons and spaces are normalized). The client validates the pin during the TLS handshake using `SecurityContext(withTrustedRoots: false)` and `badCertificateCallback`, comparing host, port and `sha256(cert.der)` before any HTTP request or bearer token is sent. There is no system trust store fallback, no `validateCertificate` check after sending headers, and no callback accepting arbitrary certificates. A missing or invalid fingerprint is a configuration error with no network request; a certificate/pin mismatch is a distinct TLS error. No CA is generated or installed on the panel.
+- **One client per tile (#61):** the widget tile owns a single pinned `Dio`/`HttpClient` for its lifetime and reuses it for polling `/v1/stats` and manual **Check connection** `/v1/health`; it recreates the client only when the normalized address or fingerprint changes and closes it in `dispose`. Token and refresh changes reuse the client; standalone calls without an injected client create and close a temporary one. `pc_stats_api.dart` is only the pure Dart parser/validator of the schema 1 JSON contract (no HTTP, Flutter, Dio or HomeCanvas imports); HTTP, TLS pinning, timeouts and the optional Bearer header are in `dms1e4_pc_stats.dart` (#60).
 - Client timeouts: connect 2 s, response 4 s. Redirects are not followed (`followRedirects: false`): a 3xx response is an unexpected-response error.
 - Fixed paths, no query string, no credentials in the URL. The client queries only `/v1/health` and `/v1/stats`.
 - The service exposes no remote control, history, telemetry or cloud. There are no other endpoints.
-- **Host implementation (Phase 3, #20; self-signed certificate #58):** minimal HTTPS/1.1 listener on `TcpListener` + `SslStream`, only the configured private IPv4 and TLS 1.2/1.3; one request per connection with `Connection: close`, headers within 8 KiB, `Content-Length` absent or `0`, no `Transfer-Encoding`. The server certificate is self-signed with SAN `IP:<listen IP>`, EKU `serverAuth`, `basicConstraints CA:FALSE`, `keyUsage digitalSignature`/`keyEncipherment` and an RSA 2048-bit key; the host validates it at startup (non-CA, SAN, EKU, keyUsage, validity, key size). `install.ps1 -Verify` validates the certificate without a CA and checks `/v1/health` with a TLS callback pinned to the certificate's SHA-256 and SAN; the widget pins the same fingerprint. The configuration in `%ProgramData%\HomeCanvasPcStats\config.json` contains `listenAddress`, `port` and `tokenRequired`; if `tokenRequired` is `true`, a missing or corrupted `token.json` produces a startup error or `500`, never disabling authentication. Real verification on the target and sanitized evidence in `docs/fase-3-report.md` and `docs/fase-6-host-cert-pinning-report.md`.
+- **Host implementation (Phase 3, #20; self-signed certificate #58; keep-alive #61):** minimal HTTPS/1.1 listener on `TcpListener` + `SslStream`, only the configured private IPv4 and TLS 1.2/1.3; HTTP/1.1 keep-alive with one request at a time per connection (`Connection: keep-alive` by default, `Connection: close` honoured; errors close the connection), headers within 8 KiB, `Content-Length` absent or `0`, no `Transfer-Encoding`; limits of at most 16 concurrent connections, 64 requests per connection, 15 s keep-alive idle timeout, 10 s handshake/request timeout and 5 min maximum connection lifetime. Already-read pipelined bytes are bounded and processed sequentially after the current response. The server certificate is self-signed with SAN `IP:<listen IP>`, EKU `serverAuth`, `basicConstraints CA:FALSE`, `keyUsage digitalSignature`/`keyEncipherment` and an RSA 2048-bit key; the host validates it at startup (non-CA, SAN, EKU, keyUsage, validity, key size). `install.ps1 -Verify` validates the certificate without a CA and checks `/v1/health` with a TLS callback pinned to the certificate's SHA-256 and SAN; the widget pins the same fingerprint. The configuration in `%ProgramData%\HomeCanvasPcStats\config.json` contains `listenAddress`, `port` and `tokenRequired`; if `tokenRequired` is `true`, a missing or corrupted `token.json` produces a startup error or `500`, never disabling authentication. Host tests verify that sequential HTTP requests reuse one TLS handshake and that keep-alive header, idle-timeout and max-requests limits hold. Real verification on the target and sanitized evidence in `docs/fase-3-report.md` and `docs/fase-6-host-cert-pinning-report.md`.
 
 ## 2. Authentication
 
@@ -41,7 +42,7 @@ Response `200 OK`, `Content-Type: application/json; charset=utf-8`:
 
 - No hostname, no hardware data, no network or configuration information.
 - Intended to verify reachability, TLS and authentication without sampling sensors.
-- The widget uses it for the manual **Check connection** check in error states with a valid address: it starts only at the user's tap, not in `build`, does not start from a hidden tile, uses the same pinned TLS client and does not affect polling/cache. The host-side check remains `install.ps1 -Verify` (#23).
+- The widget uses it for the manual **Check connection** check in error states with a valid address: it starts only at the user's tap, not in `build`, does not start from a hidden tile, reuses the tile-owned pinned TLS client and does not affect polling/cache. The host-side check remains `install.ps1 -Verify` (#23).
 - Errors: `401` if the token is required and missing/wrong; `404` for other paths; `405` for methods other than `GET`.
 
 ## 4. `GET /v1/stats` — schema 1
@@ -148,7 +149,7 @@ Example: metrics unavailable (e.g. unreadable sensors):
 | Timeout, host off, network down | — | host unreachable |
 | `401` | — | authentication failed / unexpected response |
 
-Parser rules (shared by host Core and widget):
+Parser rules (shared by host Core and widget; `pc_stats_api.dart` is the widget's pure Dart parser with no HTTP/Flutter/Dio imports, while HTTP/pinning live in `dms1e4_pc_stats.dart`):
 
 1. Invalid JSON, root not an object, missing or wrong-typed required fields, `usage` outside `[0, 100]`, temperatures outside `[-50, 200]`, unrecognized `tempKind`, empty `host` or invalid `time` → **invalid response**.
 2. `schema` present but integer other than `1` → **unsupported schema** (distinct from invalid response).
@@ -165,11 +166,12 @@ Parser rules (shared by host Core and widget):
 Development and test HTTPS server, Python standard library only, no external dependencies. It serves the same contract as the real host:
 
 ```bash
-# Start with provided certificates (PEM)
-python3 tools/fake_host.py --host 127.0.0.1 --port 8765 --cert server.crt --key server.key
+# Start with provided certificates (PEM) on a local RFC 1918 private address
+python3 tools/fake_host.py --host 192.168.1.213 --port 8765 --cert server.crt --key server.key
 
-# Start with a temporary self-signed leaf certificate (SAN IP:127.0.0.1)
-# generated with OpenSSL; stdout prints fingerprint=<SHA-256 hex> to pin in tests
+# Start on the auto-detected local RFC 1918 private IPv4 address with a
+# temporary self-signed leaf certificate (SAN IP:<that address>) generated
+# with OpenSSL; stdout prints fingerprint=<SHA-256 hex> to pin in tests
 python3 tools/fake_host.py --port 0 --scenario cpu-missing
 
 # Print only the /v1/stats body for the scenario and exit
@@ -178,8 +180,8 @@ python3 tools/fake_host.py --scenario ok --once
 
 Options:
 
-- `--host` (default `127.0.0.1`), `--port` (default `8765`; `0` = ephemeral port, printed to stdout).
-- `--cert` / `--key`: server certificate and key in PEM format. If omitted, temporary self-signed leaf certificates are generated with `openssl` with SAN `IP:<host>` (default `IP:127.0.0.1`); the SHA-256 fingerprint of the DER leaf certificate is printed as `fingerprint=<hex>` on stdout (also printed when `--cert` is provided).
+- `--host` (default: the first active local RFC 1918 IPv4 address in `10/8`, `172.16/12` or `192.168/16`; pass `--host <private IPv4>` to choose a specific address), `--port` (default `8765`; `0` = ephemeral port, printed to stdout). Loopback is not accepted by the widget's production address validation, so the fake host and real-TLS tests use an RFC 1918 address; if none is available the tests are skipped with a clear reason.
+- `--cert` / `--key`: server certificate and key in PEM format. If omitted, temporary self-signed leaf certificates are generated with `openssl` with SAN `IP:<host>` (host must be an RFC 1918 IPv4 address); the SHA-256 fingerprint of the DER leaf certificate is printed as `fingerprint=<hex>` on stdout (also printed when `--cert` is provided).
 - `--scenario`: `ok` (default), `cpu-missing` (CPU `temp: null` + `cpu_temp_unavailable`), `nulls` (all metrics `null` with the four codes), `invalid-json`, `unknown-schema` (`schema: 2`), `server-error` (`500`).
 - `--token TOKEN`: if set, `/v1/health` and `/v1/stats` require `Authorization: Bearer TOKEN` and respond `401` otherwise.
 - `--delay SECONDS`: additional delay before responding to `/v1/stats` (for timeout tests).

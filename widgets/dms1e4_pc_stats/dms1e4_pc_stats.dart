@@ -1,10 +1,16 @@
 // HomeCanvas widget "PC stats" (Phase 4, issue #21).
 //
 // Shows CPU and GPU usage and temperatures of a Windows PC read over HTTPS
-// from the local host. Uses the HomeCanvas HTTP client (2/4 s timeouts,
-// redirects disabled), polls only while the tile is visible and keeps the last
-// valid reading per address in memory (LRU cache, 16 destinations). The TLS
-// handshake trusts only the PC's leaf certificate, pinned by its SHA-256
+// from the local host. Only HTTPS URLs with an explicit port and an RFC 1918
+// private IPv4 address (10/8, 172.16/12, 192.168/16) are accepted; loopback,
+// link-local, public and obfuscated addresses are rejected (#61).
+//
+// The tile owns one pinned HomeCanvas HTTP client (2/4 s timeouts, redirects
+// disabled) for its lifetime, reuses it for polling and manual connection
+// checks, recreates it only when the normalized address or fingerprint changes
+// and closes it in dispose. Polls only while the tile is visible and keeps the
+// last valid reading per address in memory (LRU cache, 16 destinations). The
+// TLS handshake trusts only the PC's leaf certificate, pinned by its SHA-256
 // fingerprint in the tile settings (#57).
 import 'dart:async';
 import 'dart:collection';
@@ -396,11 +402,13 @@ bool _isPrivateIpv4(String host) {
   }
   final first = octets[0];
   final second = octets[1];
-  // RFC1918 plus loopback (used by local tests and the fake host).
+  // RFC 1918 private ranges only: 10.0.0.0/8, 172.16.0.0/12 and
+  // 192.168.0.0/16. Loopback (127.0.0.0/8), link-local (169.254.0.0/16),
+  // public addresses and IPv6/IPv4-mapped forms are rejected even outside
+  // tests (#61).
   return first == 10 ||
       (first == 172 && second >= 16 && second <= 31) ||
-      (first == 192 && second == 168) ||
-      first == 127;
+      (first == 192 && second == 168);
 }
 
 /// Validates and normalizes the PC certificate SHA-256 fingerprint.
@@ -418,9 +426,11 @@ String? parsePcStatsFingerprint(String raw) => normalizePcStatsFingerprint(raw);
 
 /// Validates and normalizes the host's HTTPS address.
 ///
-/// Accepts only HTTPS, a private IPv4 address (RFC1918 or loopback), an
-/// explicit valid port and no credentials, query, fragment or path. Returns
-/// `null` if it is missing or invalid.
+/// Accepts only HTTPS, an RFC 1918 private IPv4 address (10.0.0.0/8,
+/// 172.16.0.0/12 or 192.168.0.0/16), an explicit valid port and no
+/// credentials, query, fragment or path. Loopback (127.0.0.0/8), link-local,
+/// public, hostname, IPv6/IPv4-mapped and obfuscated forms are rejected.
+/// Returns `null` if it is missing or invalid.
 Uri? parsePcStatsAddress(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return null;
@@ -509,15 +519,22 @@ bool _isTlsFailure(Object? error) {
   return false;
 }
 
-/// Reads a fixed endpoint (`/v1/stats` or `/v1/health`) from the configured
-/// host with the same timeouts, redirects disabled and optional Bearer token.
-/// Validates the address and fingerprint before creating a client or sending
-/// any request. Never includes the token in error messages.
-Future<String> _fetchPcStatsBody(
-  DashboardWidgetContext w,
-  String path, {
-  Dio? dio,
-}) async {
+/// Validated connection target extracted from the tile options.
+class _PcStatsTarget {
+  const _PcStatsTarget({
+    required this.base,
+    required this.pin,
+    required this.token,
+  });
+
+  final Uri base;
+  final String pin;
+  final String token;
+
+  String get clientKey => '${base.toString()}\n$pin';
+}
+
+_PcStatsTarget _resolvePcStatsTarget(DashboardWidgetContext w) {
   final rawAddress = w.option<String>('address', '').trim();
   if (rawAddress.isEmpty) {
     throw const PcStatsConfigurationException.addressMissing();
@@ -534,13 +551,32 @@ Future<String> _fetchPcStatsBody(
   if (pin == null) {
     throw const PcStatsConfigurationException.fingerprintInvalid();
   }
-  final token = w.option<String>('token', '').trim();
-  final client = dio ?? pcStatsHttpClient(base, pin);
+  return _PcStatsTarget(
+    base: base,
+    pin: pin,
+    token: w.option<String>('token', '').trim(),
+  );
+}
+
+/// Reads a fixed endpoint (`/v1/stats` or `/v1/health`) from the configured
+/// host with the same timeouts, redirects disabled and optional Bearer token.
+/// Validates the address and fingerprint before using [dio] or creating a
+/// temporary client when none is supplied. The tile always passes its owned
+/// client; a one-off caller without [dio] gets a temporary client closed after
+/// the request. Never includes the token in error messages.
+Future<String> _fetchPcStatsBody(
+  DashboardWidgetContext w,
+  String path, {
+  Dio? dio,
+}) async {
+  final target = _resolvePcStatsTarget(w);
+  final token = target.token;
+  final client = dio ?? pcStatsHttpClient(target.base, target.pin);
   try {
     final Response<dynamic> response;
     try {
       response = await client.get<dynamic>(
-        base.replace(path: path).toString(),
+        target.base.replace(path: path).toString(),
         options: Options(
           responseType: ResponseType.plain,
           followRedirects: false,
@@ -562,6 +598,9 @@ Future<String> _fetchPcStatsBody(
 }
 
 /// Reads `GET /v1/stats` from the configured host and parses the response.
+///
+/// The widget tile passes its owned [dio] so polling never creates a client
+/// per request (#61).
 Future<PcStatsSnapshot> fetchPcStats(
   DashboardWidgetContext w, {
   Dio? dio,
@@ -572,6 +611,8 @@ Future<PcStatsSnapshot> fetchPcStats(
 
 /// Reads `GET /v1/health` from the configured host: explicit check of
 /// reachability, TLS and authentication without sampling sensors.
+///
+/// The widget tile reuses the same owned [dio] as polling (#61).
 Future<PcStatsHealth> fetchPcStatsHealth(
   DashboardWidgetContext w, {
   Dio? dio,
@@ -666,12 +707,20 @@ String _optionFingerprint(DashboardWidgetContext w) =>
     w.option<String>('fingerprint', '').trim();
 
 /// Widget tile: polls only when visible, with LRU cache and distinct states.
+String? _pcStatsClientKeyForContext(DashboardWidgetContext w) {
+  final base = parsePcStatsAddress(_optionAddress(w));
+  final pin = normalizePcStatsFingerprint(_optionFingerprint(w));
+  if (base == null || pin == null) return null;
+  return '${base.toString()}\n$pin';
+}
+
 class PcStatsTile extends StatefulWidget {
   const PcStatsTile({
     super.key,
     required this.w,
     this.fetcher,
     this.healthFetcher,
+    this.clientFactory,
     this.cache,
     this.clock,
   });
@@ -684,6 +733,11 @@ class PcStatsTile extends StatefulWidget {
   /// Connection check replaceable in tests (default: [fetchPcStatsHealth]);
   /// starts only when the user taps the control.
   final Future<PcStatsHealth> Function(DashboardWidgetContext w)? healthFetcher;
+
+  /// Pinned HTTP client factory replaceable in tests (default:
+  /// [pcStatsHttpClient]). The tile owns at most one client per validated
+  /// address/fingerprint pair and closes it in [dispose] (#61).
+  final Dio Function(Uri base, String pin)? clientFactory;
 
   /// Cache replaceable in tests (default: [pcStatsCache]).
   final PcStatsCache? cache;
@@ -707,9 +761,36 @@ class _PcStatsTileState extends State<PcStatsTile>
   PcStatsError? _healthError;
   bool _checkingHealth = false;
   int _healthRequestId = 0;
+  Dio? _client;
+  String? _clientKey;
 
   PcStatsCache get _cache => widget.cache ?? pcStatsCache;
   DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  /// Returns the pinned client owned by this tile for the current validated
+  /// address and fingerprint, creating it at most once per configuration.
+  Dio _ownedClientFor(DashboardWidgetContext w) {
+    final target = _resolvePcStatsTarget(w);
+    final existing = _client;
+    if (existing != null && _clientKey == target.clientKey) {
+      return existing;
+    }
+    _closeClient();
+    final client = (widget.clientFactory ?? pcStatsHttpClient)(
+      target.base,
+      target.pin,
+    );
+    _client = client;
+    _clientKey = target.clientKey;
+    return client;
+  }
+
+  void _closeClient() {
+    final client = _client;
+    _client = null;
+    _clientKey = null;
+    if (client != null) client.close(force: true);
+  }
 
   @override
   void initState() {
@@ -732,6 +813,12 @@ class _PcStatsTileState extends State<PcStatsTile>
     final tokenChanged = _optionToken(oldWidget.w) != _optionToken(widget.w);
     final fingerprintChanged =
         _optionFingerprint(oldWidget.w) != _optionFingerprint(widget.w);
+    final clientChanged =
+        _pcStatsClientKeyForContext(oldWidget.w) !=
+            _pcStatsClientKeyForContext(widget.w) ||
+        !identical(oldWidget.clientFactory, widget.clientFactory);
+
+    if (clientChanged) _closeClient();
 
     if (destinationChanged) {
       _requestId++;
@@ -795,9 +882,10 @@ class _PcStatsTileState extends State<PcStatsTile>
       _health = null;
       _healthError = null;
     });
-    final fetcher = widget.healthFetcher ?? fetchPcStatsHealth;
     try {
-      final health = await fetcher(widget.w);
+      final health = widget.healthFetcher != null
+          ? await widget.healthFetcher!(widget.w)
+          : await fetchPcStatsHealth(widget.w, dio: _ownedClientFor(widget.w));
       if (!mounted || id != _healthRequestId) return;
       setState(() {
         _checkingHealth = false;
@@ -843,9 +931,10 @@ class _PcStatsTileState extends State<PcStatsTile>
 
     final id = ++_requestId;
     _inFlight = true;
-    final fetcher = widget.fetcher ?? fetchPcStats;
     try {
-      final snapshot = await fetcher(widget.w);
+      final snapshot = widget.fetcher != null
+          ? await widget.fetcher!(widget.w)
+          : await fetchPcStats(widget.w, dio: _ownedClientFor(widget.w));
       if (!mounted || id != _requestId) return;
       final now = _now();
       _cache.write(address, snapshot, at: now);
@@ -868,7 +957,10 @@ class _PcStatsTileState extends State<PcStatsTile>
   @override
   void dispose() {
     _timer?.cancel();
+    _requestId++;
     _healthRequestId++;
+    _inFlight = false;
+    _closeClient();
     super.dispose();
   }
 
@@ -2553,8 +2645,8 @@ final pcStatsWidgetType = DashboardWidgetType(
   ],
   preview: const [
     PreviewLine('PC stats', scale: 0.12, accent: true),
-    PreviewLine('CPU  12%  ·  54 °C', scale: 0.19),
-    PreviewLine('GPU  33%  ·  61 °C', scale: 0.19),
+    PreviewLine('CPU  12%  ·  54 °C', scale: 0.10),
+    PreviewLine('GPU  33%  ·  61 °C', scale: 0.10),
     PreviewLine('Updated now', scale: 0.085, muted: true),
   ],
   build: (context, w) => PcStatsTile(w: w),

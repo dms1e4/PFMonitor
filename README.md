@@ -44,7 +44,7 @@ The recommended size is **3×3** (minimum **2×2**); the layout adapts across th
 
 - A Windows 10/11 x64 PC on a private network, with administrator rights (UAC) for the wizard.
 - A Raspberry Pi running HomeCanvas 2.1.1+14 on the same private LAN, with a screen and touch on the panel to enable **Widgets written in Dart** and read the editor sign-in code. SSH access and `sudo` on the Pi are needed only for optional manual checks or to remove a CA installed by an older version.
-- Stable private IPv4 addresses for the PC and Pi (DHCP reservations recommended); no port forwarding.
+- Stable RFC 1918 private IPv4 addresses (`10/8`, `172.16/12` or `192.168/16`) for the PC and Pi (DHCP reservations recommended); no port forwarding. The widget rejects loopback, link-local and public addresses.
 - The PC certificate's SHA-256 fingerprint (shown by the installer or wizard) for the tile's **Certificate fingerprint (SHA-256)** option.
 - Optional: PawnIO 2.2.0 installed separately with consent and verified hash/version/signature for numeric CPU temperature; without it CPU temperature is `n/a` with `cpu_temp_unavailable`.
 - .NET SDK 10 is needed only to build from source; the 0.1.0 package (when available) includes the published host and wizard.

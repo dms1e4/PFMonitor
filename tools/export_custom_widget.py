@@ -2,8 +2,10 @@
 """Generate and check the single-file HomeCanvas Custom widget export (#24).
 
 The add-on in `widgets/dms1e4_pc_stats/` stays the multi-file canonical
-source. This tool bundles it with `pc_stats_api.dart` into one `.dart` file
-that can be uploaded from the editor's **Custom widgets** page:
+source. This tool bundles it with the pure Dart schema 1 parser
+`pc_stats_api.dart` (no HTTP/Flutter/Dio; the HTTP client, TLS pinning and
+Bearer header live in `dms1e4_pc_stats.dart`) into one `.dart` file that can
+be uploaded from the editor's **Custom widgets** page:
 
     python3 tools/export_custom_widget.py           # write the export
     python3 tools/export_custom_widget.py --check   # verify it is current
@@ -85,7 +87,7 @@ def _strip_library_and_imports(source):
 
 
 def build_export(api_source, main_source):
-    """Bundle the parser/contract file and the widget into one Dart file."""
+    """Bundle the pure Dart parser/contract file and the widget into one file."""
     api_imports = _imports(api_source)
     main_imports = _imports(main_source)
     if OWN_IMPORT not in main_imports:

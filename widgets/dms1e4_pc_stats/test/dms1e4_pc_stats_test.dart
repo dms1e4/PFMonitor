@@ -60,6 +60,10 @@ const String _longNamesStatsBody = '''
 const String _fakeFingerprint =
     '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
+/// Second test-only valid SHA-256 fingerprint, different from the first.
+const String _fakeFingerprint2 =
+    'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+
 PcStatsSnapshot _snapshot({String host = 'SIMONE', double cpuUsage = 12.4}) =>
     PcStatsSnapshot.parse(
       _statsBody
@@ -115,12 +119,28 @@ Future<void> _pumpFetch(WidgetTester tester) async {
   await tester.pump();
 }
 
+Future<void> _pumpHttpFetch(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 1));
+  }
+}
+
 class _FakeAdapter implements HttpClientAdapter {
-  _FakeAdapter(this.body, {this.status = 200});
+  _FakeAdapter(
+    this.body, {
+    this.status = 200,
+    this.bodyForPath,
+    this.statusForPath,
+  });
 
   final String body;
   final int status;
+  final String Function(String path)? bodyForPath;
+  final int Function(String path)? statusForPath;
   final List<RequestOptions> requests = [];
+  int closeCalls = 0;
+  bool closed = false;
+  bool closedWithForce = false;
 
   @override
   Future<ResponseBody> fetch(
@@ -129,9 +149,10 @@ class _FakeAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    final path = options.uri.path;
     return ResponseBody.fromString(
-      body,
-      status,
+      bodyForPath?.call(path) ?? body,
+      statusForPath?.call(path) ?? status,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },
@@ -139,7 +160,11 @@ class _FakeAdapter implements HttpClientAdapter {
   }
 
   @override
-  void close({bool force = false}) {}
+  void close({bool force = false}) {
+    closeCalls++;
+    closed = true;
+    closedWithForce = force;
+  }
 }
 
 void main() {
@@ -209,7 +234,20 @@ void main() {
       expect(options['fingerprint']!.help, contains('PawnIO'));
 
       expect(t.preview, isNotEmpty);
-      expect(t.preview.map((line) => line.text), contains('Updated now'));
+      final previewTexts = t.preview.map((line) => line.text).toList();
+      expect(previewTexts, [
+        'PC stats',
+        'CPU  12%  ·  54 °C',
+        'GPU  33%  ·  61 °C',
+        'Updated now',
+      ]);
+      for (final line in t.preview.where(
+        (line) => line.text.startsWith('CPU ') || line.text.startsWith('GPU '),
+      )) {
+        expect(line.text, contains('°C'));
+        expect(line.text, contains('·'));
+        expect(line.scale, lessThanOrEqualTo(0.10));
+      }
       expect(t.description, contains('https://github.com/dms1e4/PFMonitor'));
       expect(t.description, contains('HomeCanvasPcStats'));
       expect(t.description, contains('firewall rule'));
@@ -254,14 +292,22 @@ void main() {
           'https://172.31.255.254:8765',
         );
         expect(
-          parsePcStatsAddress('https://127.0.0.1:8765')?.toString(),
-          'https://127.0.0.1:8765',
+          parsePcStatsAddress('https://172.16.0.0:8765')?.toString(),
+          'https://172.16.0.0:8765',
+        );
+        expect(
+          parsePcStatsAddress('https://192.168.0.0:8765')?.toString(),
+          'https://192.168.0.0:8765',
+        );
+        expect(
+          parsePcStatsAddress('https://192.168.255.255:8765')?.toString(),
+          'https://192.168.255.255:8765',
         );
       },
     );
 
     test(
-      'rejects missing, non-HTTPS, public, hostname and decorated addresses',
+      'rejects loopback, link-local, public, hostname and decorated addresses',
       () {
         for (final raw in <String>[
           '',
@@ -272,6 +318,24 @@ void main() {
           'https://192.168.1.213:0',
           'https://192.168.1.213:65536',
           'https://8.8.8.8:8765',
+          'https://127.0.0.1:8765',
+          'https://127.0.0.2:8765',
+          'https://127.255.255.255:8765',
+          'https://127.1:8765',
+          'https://127.0.0.1/',
+          'https://169.254.169.254:8765',
+          'https://169.254.0.1:8765',
+          'https://0x7f.0.0.1:8765',
+          'https://0x7f000001:8765',
+          'https://2130706433:8765',
+          'https://0177.0.0.1:8765',
+          'https://127.0.0.1.nip.io:8765',
+          'https://192.168.1.213.nip.io:8765',
+          'https://192.168.1.213:8765@evil.example',
+          'https://evil.example@192.168.1.213:8765',
+          'https://[::ffff:192.168.1.213]:8765',
+          'https://[::ffff:127.0.0.1]:8765',
+          'https://[::1]:8765',
           'https://172.15.0.1:8765',
           'https://172.32.0.1:8765',
           'https://192.169.1.1:8765',
@@ -1616,6 +1680,266 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(healthCalls, 1);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'reuses one owned client for polling and health checks and closes it in dispose',
+      (tester) async {
+        final adapter = _FakeAdapter(
+          _statsBody,
+          statusForPath: (path) => path == '/v1/health' ? 200 : 500,
+          bodyForPath: (path) => path == '/v1/health'
+              ? '{"status":"ok","version":"1.0.0"}'
+              : '{"error":"internal"}',
+        );
+        final created = <Dio>[];
+        Dio factory(Uri base, String pin) {
+          final dio = pcStatsDioWithAdapter(adapter);
+          dio.options.connectTimeout = pcStatsConnectTimeout;
+          dio.options.receiveTimeout = pcStatsReceiveTimeout;
+          created.add(dio);
+          return dio;
+        }
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://192.168.1.213:8765',
+                'refresh': '2',
+              }),
+              cache: PcStatsCache(),
+              clientFactory: factory,
+            ),
+          ),
+        );
+        await _pumpHttpFetch(tester);
+
+        expect(created, hasLength(1));
+        expect(adapter.requests, hasLength(1));
+        expect(adapter.requests.single.uri.path, '/v1/stats');
+        expect(adapter.closeCalls, 0);
+        expect(find.byKey(pcStatsVerifyKey), findsOneWidget);
+
+        await tester.tap(find.byKey(pcStatsVerifyKey));
+        await _pumpHttpFetch(tester);
+        expect(created, hasLength(1));
+        expect(adapter.requests, hasLength(2));
+        expect(adapter.requests.last.uri.path, '/v1/health');
+        expect(
+          find.text(
+            pcStatsConnectionOkMessage(
+              const PcStatsHealth(status: 'ok', version: '1.0.0'),
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.pump(const Duration(seconds: 2));
+        await _pumpHttpFetch(tester);
+        expect(created, hasLength(1));
+        expect(adapter.requests, hasLength(3));
+        expect(adapter.requests.last.uri.path, '/v1/stats');
+        expect(adapter.closeCalls, 0);
+
+        await tester.pumpWidget(const SizedBox());
+        expect(adapter.closeCalls, 1);
+        expect(adapter.closed, isTrue);
+        expect(adapter.closedWithForce, isTrue);
+      },
+    );
+
+    testWidgets(
+      'recreates the client only for address or fingerprint changes and closes the old one',
+      (tester) async {
+        final adapters = <_FakeAdapter>[];
+        final created = <Dio>[];
+        Dio factory(Uri base, String pin) {
+          final adapter = _FakeAdapter(
+            _statsBody,
+            bodyForPath: (path) => path == '/v1/health'
+                ? '{"status":"ok","version":"1.0.0"}'
+                : _statsBody,
+          );
+          adapters.add(adapter);
+          final dio = pcStatsDioWithAdapter(adapter);
+          created.add(dio);
+          return dio;
+        }
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://192.168.1.10:8765',
+                'token': 'first-test-token',
+              }),
+              cache: PcStatsCache(),
+              clientFactory: factory,
+            ),
+          ),
+        );
+        await _pumpHttpFetch(tester);
+        expect(created, hasLength(1));
+        expect(adapters.single.requests, hasLength(1));
+
+        // Token and refresh changes reuse the same client.
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://192.168.1.10:8765',
+                'token': 'second-test-token',
+                'refresh': '5',
+              }),
+              cache: PcStatsCache(),
+              clientFactory: factory,
+            ),
+          ),
+        );
+        await _pumpHttpFetch(tester);
+        expect(created, hasLength(1));
+        expect(adapters.single.requests, hasLength(2));
+        expect(
+          adapters.single.requests.last.headers['Authorization'],
+          'Bearer second-test-token',
+        );
+
+        // The same fingerprint in a different input format reuses the client.
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://192.168.1.10:8765',
+                'token': 'second-test-token',
+                'refresh': '5',
+                'fingerprint': _fakeFingerprint.toUpperCase(),
+              }),
+              cache: PcStatsCache(),
+              clientFactory: factory,
+            ),
+          ),
+        );
+        await _pumpHttpFetch(tester);
+        expect(created, hasLength(1));
+        expect(adapters.single.requests, hasLength(3));
+        expect(adapters.single.closeCalls, 0);
+
+        // A different fingerprint closes the old client and creates a new one.
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://192.168.1.10:8765',
+                'token': 'second-test-token',
+                'refresh': '5',
+                'fingerprint': _fakeFingerprint2,
+              }),
+              cache: PcStatsCache(),
+              clientFactory: factory,
+            ),
+          ),
+        );
+        await _pumpHttpFetch(tester);
+        expect(created, hasLength(2));
+        expect(adapters[0].closeCalls, 1);
+        expect(adapters[0].closedWithForce, isTrue);
+        expect(adapters[1].requests, hasLength(1));
+
+        // A different address closes the second client and creates a third.
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://192.168.1.11:8765',
+                'token': 'second-test-token',
+                'refresh': '5',
+                'fingerprint': _fakeFingerprint2,
+              }),
+              cache: PcStatsCache(),
+              clientFactory: factory,
+            ),
+          ),
+        );
+        await _pumpHttpFetch(tester);
+        expect(created, hasLength(3));
+        expect(adapters[1].closeCalls, 1);
+        expect(adapters[1].closedWithForce, isTrue);
+        expect(adapters[2].requests, hasLength(1));
+
+        // An invalid address closes the current client and creates no new one.
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({
+                'address': 'https://127.0.0.1:8765',
+                'fingerprint': _fakeFingerprint2,
+              }),
+              cache: PcStatsCache(),
+              clientFactory: factory,
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(created, hasLength(3));
+        expect(adapters[2].closeCalls, 1);
+        expect(find.text(pcStatsInvalidAddressMessage), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        expect(adapters.map((adapter) => adapter.closeCalls).toList(), [
+          1,
+          1,
+          1,
+        ]);
+      },
+    );
+
+    testWidgets(
+      'does not create a client for invalid configuration or injected fetchers',
+      (tester) async {
+        var created = 0;
+        Dio factory(Uri base, String pin) {
+          created++;
+          return pcStatsDioWithAdapter(_FakeAdapter(_statsBody));
+        }
+
+        Future<PcStatsSnapshot> fetcher(DashboardWidgetContext w) async =>
+            PcStatsSnapshot.parse(_statsBody);
+        Future<PcStatsHealth> healthFetcher(DashboardWidgetContext w) async =>
+            const PcStatsHealth(status: 'ok', version: '1.0.0');
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({'address': 'https://127.0.0.1:8765'}),
+              cache: PcStatsCache(),
+              fetcher: fetcher,
+              healthFetcher: healthFetcher,
+              clientFactory: factory,
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(created, 0);
+        expect(find.text(pcStatsInvalidAddressMessage), findsOneWidget);
+
+        await tester.pumpWidget(
+          _host(
+            PcStatsTile(
+              w: _ctx({'address': 'https://192.168.1.213:8765'}),
+              cache: PcStatsCache(),
+              fetcher: fetcher,
+              healthFetcher: healthFetcher,
+              clientFactory: factory,
+            ),
+          ),
+        );
+        await _pumpFetch(tester);
+        expect(created, 0);
+        expect(find.text('12%'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
       },

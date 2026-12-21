@@ -219,6 +219,165 @@ public class HttpsApiServerTests
         await Assert.ThrowsAnyAsync<Exception>(() => context.Client.GetAsync("/v1/health"));
     }
 
+    [Fact]
+    public async Task ReusesOneTlsHandshakeAcrossSequentialHttpRequests()
+    {
+        await using var context = await StartAsync();
+
+        for (var i = 0; i < 5; i++)
+        {
+            var body = await context.Client.GetStringAsync("/v1/health");
+            Assert.Contains("\"status\":\"ok\"", body, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(1, context.Server.TlsHandshakeCount);
+    }
+
+    [Fact]
+    public async Task KeepsTlsConnectionAliveForSequentialRequestsAndHonoursConnectionClose()
+    {
+        await using var context = await StartAsync();
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, context.Port);
+        using var ssl = await OpenPinnedSslAsync(tcp, context.ExpectedFingerprint);
+
+        await ssl.WriteAsync(Encoding.ASCII.GetBytes("GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+        var first = await ReadHttpResponseAsync(ssl);
+        Assert.Equal(200, first.Status);
+        Assert.Equal("keep-alive", first.Headers["Connection"]);
+
+        await ssl.WriteAsync(Encoding.ASCII.GetBytes(
+            "GET /v1/stats HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+        var second = await ReadHttpResponseAsync(ssl);
+        Assert.Equal(200, second.Status);
+        Assert.Equal("close", second.Headers["Connection"]);
+        Assert.Contains("\"schema\":1", second.Body, StringComparison.Ordinal);
+
+        var eof = await ssl.ReadAsync(new byte[1]);
+        Assert.Equal(0, eof);
+        Assert.Equal(1, context.Server.TlsHandshakeCount);
+    }
+
+    [Fact]
+    public async Task ClosesIdleKeepAliveConnectionsAfterIdleTimeout()
+    {
+        await using var context = await StartAsync(
+            keepAliveIdleTimeout: TimeSpan.FromMilliseconds(200));
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, context.Port);
+        using var ssl = await OpenPinnedSslAsync(tcp, context.ExpectedFingerprint);
+
+        await ssl.WriteAsync(Encoding.ASCII.GetBytes("GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+        var first = await ReadHttpResponseAsync(ssl);
+        Assert.Equal(200, first.Status);
+        Assert.Equal("keep-alive", first.Headers["Connection"]);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(700));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        int read;
+        try
+        {
+            read = await ssl.ReadAsync(new byte[1], timeout.Token);
+        }
+        catch (IOException)
+        {
+            read = 0;
+        }
+        Assert.Equal(0, read);
+    }
+
+    [Fact]
+    public async Task ClosesConnectionAfterMaxRequestsPerConnection()
+    {
+        await using var context = await StartAsync(maxRequestsPerConnection: 2);
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, context.Port);
+        using var ssl = await OpenPinnedSslAsync(tcp, context.ExpectedFingerprint);
+
+        await ssl.WriteAsync(Encoding.ASCII.GetBytes("GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+        var first = await ReadHttpResponseAsync(ssl);
+        Assert.Equal("keep-alive", first.Headers["Connection"]);
+
+        await ssl.WriteAsync(Encoding.ASCII.GetBytes("GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+        var second = await ReadHttpResponseAsync(ssl);
+        Assert.Equal("close", second.Headers["Connection"]);
+
+        var eof = await ssl.ReadAsync(new byte[1]);
+        Assert.Equal(0, eof);
+        Assert.Equal(1, context.Server.TlsHandshakeCount);
+    }
+
+    private static async Task<SslStream> OpenPinnedSslAsync(TcpClient tcp, string expectedFingerprint)
+    {
+        var ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false, (_, certificate, _, _) =>
+        {
+            if (certificate is null)
+                return false;
+            using var leaf = new X509Certificate2(certificate);
+            return MatchesPinnedServerCertificate(leaf, IPAddress.Loopback, expectedFingerprint);
+        });
+        await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+        {
+            TargetHost = "127.0.0.1",
+            EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+        });
+        return ssl;
+    }
+
+    private static async Task<HttpResponseData> ReadHttpResponseAsync(SslStream ssl)
+    {
+        var collected = new List<byte>();
+        var buffer = new byte[4096];
+        var headerEnd = -1;
+        while (headerEnd < 0)
+        {
+            var read = await ssl.ReadAsync(buffer);
+            if (read == 0)
+                throw new EndOfStreamException("Connection closed before the response headers.");
+            collected.AddRange(buffer.Take(read));
+            headerEnd = FindHeaderEnd(collected);
+        }
+
+        var headerText = Encoding.ASCII.GetString(collected.GetRange(0, headerEnd).ToArray());
+        var lines = headerText.Split("\r\n");
+        var statusParts = lines[0].Split(' ');
+        Assert.True(statusParts.Length >= 2);
+        var status = int.Parse(statusParts[1], System.Globalization.CultureInfo.InvariantCulture);
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var colon = lines[i].IndexOf(':');
+            if (colon <= 0)
+                continue;
+            headers[lines[i][..colon].Trim()] = lines[i][(colon + 1)..].Trim();
+        }
+        var contentLength = headers.TryGetValue("Content-Length", out var lengthValue)
+            ? int.Parse(lengthValue, System.Globalization.CultureInfo.InvariantCulture)
+            : 0;
+        var bodyStart = headerEnd + 4;
+        while (collected.Count < bodyStart + contentLength)
+        {
+            var read = await ssl.ReadAsync(buffer);
+            if (read == 0)
+                throw new EndOfStreamException("Connection closed before the response body.");
+            collected.AddRange(buffer.Take(read));
+        }
+        var body = Encoding.UTF8.GetString(collected.GetRange(bodyStart, contentLength).ToArray());
+        return new HttpResponseData(status, headers, body);
+    }
+
+    private static int FindHeaderEnd(List<byte> bytes)
+    {
+        for (var i = 0; i <= bytes.Count - 4; i++)
+        {
+            if (bytes[i] == '\r' && bytes[i + 1] == '\n' && bytes[i + 2] == '\r' && bytes[i + 3] == '\n')
+                return i;
+        }
+        return -1;
+    }
+
+    private sealed record HttpResponseData(int Status, Dictionary<string, string> Headers, string Body);
+
     private static async Task<HttpResponseMessage> SendWithTokenAsync(HttpClient client, string path, string token)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, path);
@@ -286,7 +445,10 @@ public class HttpsApiServerTests
     private static async Task<ServerContext> StartAsync(
         string? initialToken = null,
         string? pinnedFingerprintOverride = null,
-        Func<TestServerCertificate>? serverCertificateFactory = null)
+        Func<TestServerCertificate>? serverCertificateFactory = null,
+        TimeSpan? keepAliveIdleTimeout = null,
+        int maxRequestsPerConnection = 64,
+        TimeSpan? maxConnectionLifetime = null)
     {
         var dataDirectory = Path.Combine(Path.GetTempPath(), $"pfmonitor-https-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dataDirectory);
@@ -315,7 +477,15 @@ public class HttpsApiServerTests
             },
             tokenStore.Read,
             message => logs.Add(message));
-        var server = new HttpsApiServer(IPAddress.Loopback, 0, certificate, api, message => logs.Add(message));
+        var server = new HttpsApiServer(
+            IPAddress.Loopback,
+            0,
+            certificate,
+            api,
+            message => logs.Add(message),
+            keepAliveIdleTimeout: keepAliveIdleTimeout,
+            maxRequestsPerConnection: maxRequestsPerConnection,
+            maxConnectionLifetime: maxConnectionLifetime);
         await server.StartAsync();
 
         var handler = new SocketsHttpHandler

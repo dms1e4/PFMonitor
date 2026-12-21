@@ -7,11 +7,15 @@ Standard library only. Serves the same endpoints as the real Windows host:
     GET /v1/stats  -> schema 1 payload (see docs/api.md)
 
 Usage:
-    python3 tools/fake_host.py [--host 127.0.0.1] [--port 8765]
+    python3 tools/fake_host.py [--host <private IPv4>] [--port 8765]
                                [--cert CERT.pem --key KEY.pem]
                                [--scenario ok|cpu-missing|nulls|invalid-json|unknown-schema|server-error]
                                [--token TOKEN] [--delay SECONDS]
                                [--request-log FILE] [--once]
+
+The default host is the first active RFC 1918 private IPv4 address of this
+machine (10/8, 172.16/12, 192.168/16); loopback (127.0.0.1) is not accepted by
+the widget's production address validation (#61). Pass --host to override it.
 
 If --cert/--key are omitted, a temporary self-signed leaf certificate with
 SAN IP:<host> is generated with OpenSSL. The printed `fingerprint=<hex>` is
@@ -26,7 +30,9 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -36,8 +42,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "0.1.0-fake"
-DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
+RFC1918_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
 SCENARIOS = ("ok", "cpu-missing", "nulls", "invalid-json", "unknown-schema", "server-error")
 ISSUE_CODES = (
     "cpu_usage_unavailable",
@@ -192,6 +201,85 @@ class FakeHostServer(ThreadingHTTPServer):
         self.request_lock = threading.Lock()
 
 
+def is_rfc1918_ipv4(value):
+    """True only for IPv4 addresses in 10/8, 172.16/12 or 192.168/16."""
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return address.version == 4 and any(address in network for network in RFC1918_NETWORKS)
+
+
+def find_private_ipv4():
+    """Return the first active local RFC 1918 IPv4 address, or None.
+
+    Standard library only. Checks hostname resolution and, where available,
+    the local interface list (Linux/Unix ioctl or `ipconfig` on Windows).
+    Loopback, link-local and public addresses are never returned.
+    """
+    candidates = []
+
+    def add(value):
+        if is_rfc1918_ipv4(value):
+            normalized = str(ipaddress.ip_address(value))
+            if normalized not in candidates:
+                candidates.append(normalized)
+
+    try:
+        hostname = socket.gethostname()
+        for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
+            add(info[4][0])
+        for value in socket.gethostbyname_ex(hostname)[2]:
+            add(value)
+    except OSError:
+        pass
+
+    if not candidates and os.name == "nt":
+        try:
+            output = subprocess.run(
+                ["ipconfig"], capture_output=True, text=True, timeout=5
+            ).stdout
+            for line in output.splitlines():
+                if "ipv4" not in line.lower():
+                    continue
+                for match in re.finditer(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", line):
+                    add(match.group(0))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    elif not candidates and sys.platform.startswith("linux"):
+        try:
+            import fcntl
+            import struct
+
+            siocgifaddr = 0x8915
+            for _, name in socket.if_nameindex():
+                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                try:
+                    packed = fcntl.ioctl(
+                        sock.fileno(),
+                        siocgifaddr,
+                        struct.pack("256s", name[:15].encode("utf-8")),
+                    )
+                    add(socket.inet_ntoa(packed[20:24]))
+                except OSError:
+                    pass
+                finally:
+                    sock.close()
+        except (ImportError, OSError, AttributeError):
+            pass
+    elif not candidates:
+        try:
+            output = subprocess.run(
+                ["ifconfig"], capture_output=True, text=True, timeout=5
+            ).stdout
+            for match in re.finditer(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", output):
+                add(match.group(0))
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    return candidates[0] if candidates else None
+
+
 def _run_openssl(args):
     result = subprocess.run(args, capture_output=True, text=True)
     if result.returncode != 0:
@@ -206,8 +294,12 @@ def certificate_fingerprint(cert_path):
     return hashlib.sha256(der).hexdigest()
 
 
-def generate_test_certs(directory, host=DEFAULT_HOST):
+def generate_test_certs(directory, host=None):
     """Create a throwaway self-signed leaf certificate for IP:<host>.
+
+    When [host] is None the first active RFC 1918 IPv4 address of this machine
+    is used. Only RFC 1918 IPv4 addresses are accepted for generated test
+    certificates (loopback is not accepted by the widget, #61).
 
     Returns a dict with `cert`, `key` and `fingerprint` (lowercase hex
     SHA-256 of the DER certificate).
@@ -215,10 +307,16 @@ def generate_test_certs(directory, host=DEFAULT_HOST):
     openssl = shutil.which("openssl")
     if not openssl:
         raise RuntimeError("openssl not found on PATH: pass --cert/--key or install OpenSSL")
-    try:
-        ipaddress.ip_address(host)
-    except ValueError as exc:
-        raise ValueError(f"host must be an IP address for SAN IP:<host>: {host}") from exc
+    if host is None:
+        host = find_private_ipv4()
+        if host is None:
+            raise RuntimeError(
+                "no RFC 1918 IPv4 address found on this machine: pass host=<private IPv4>"
+            )
+    if not is_rfc1918_ipv4(host):
+        raise ValueError(
+            f"host must be an RFC 1918 IPv4 address (10/8, 172.16/12, 192.168/16) for SAN IP:<host>: {host}"
+        )
     os.makedirs(directory, exist_ok=True)
     server_key = os.path.join(directory, "server.key")
     server_crt = os.path.join(directory, "server.crt")
@@ -253,7 +351,12 @@ def build_server(host, port, cert, key, scenario, token, delay, request_log=None
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="PFMonitor fake HTTPS host (schema 1)")
-    parser.add_argument("--host", default=DEFAULT_HOST)
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="IPv4 address to bind and use in the generated certificate SAN "
+        "(default: first active RFC 1918 private IPv4 address of this machine)",
+    )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--cert", help="server certificate PEM (with --key)")
     parser.add_argument("--key", help="server private key PEM (with --cert)")
@@ -273,6 +376,15 @@ def main(argv=None):
 
     if bool(args.cert) != bool(args.key):
         parser.error("--cert and --key must be given together")
+
+    if args.host is None:
+        args.host = find_private_ipv4()
+        if args.host is None:
+            print(
+                "no RFC 1918 IPv4 address found on this machine: pass --host <private IPv4>",
+                file=sys.stderr,
+            )
+            return 2
 
     tempdir = None
     try:

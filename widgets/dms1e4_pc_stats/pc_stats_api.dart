@@ -1,7 +1,10 @@
-/// Parser for the PFMonitor JSON schema 1 contract (see `docs/api.md`).
+/// Pure Dart parser for the PFMonitor JSON schema 1 contract (see
+/// `docs/api.md`).
 ///
-/// Pure Dart file without Flutter dependencies: shared by the widget parser
-/// and the initial Phase 1 tests.
+/// Contains no HTTP, Flutter, Dio or HomeCanvas imports: it only parses and
+/// validates `/v1/health` and `/v1/stats` JSON bodies. The HTTP client (Dio,
+/// 2/4 s timeouts, redirects disabled), TLS leaf-certificate pinning and
+/// optional Bearer token are implemented in `dms1e4_pc_stats.dart`.
 library;
 
 import 'dart:convert';
