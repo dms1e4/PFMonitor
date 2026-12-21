@@ -17,13 +17,15 @@ Structure after extraction (root `PFMonitor-0.1.0/`):
 PFMonitor-0.1.0/
   VERSION                         # 0.1.0
   SHA256SUMS.txt                  # SHA-256 of all package files
-  README.md
+  README.md                       # overview, real proof, install and first use
   THIRD-PARTY-NOTICES.md          # third-party notices and licenses, PawnIO references
   licenses/                       # full MPL-2.0, MIT, Apache/HidSharp, Mono, HomeCanvas-Widgets texts
+  assets/readme/hero.svg          # README hero (pure SVG)
   docs/
     install.md                    # step-by-step multi-device user guide
     api.md                        # schema 1 API contract
     package.md                    # this document
+    development.md                # developer notes: layout, internals, local checks, evidence
     fase-*.md                    # phase reports and sanitized evidence
   host/
     install.ps1, uninstall.ps1

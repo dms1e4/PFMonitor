@@ -754,7 +754,8 @@ If the PC was formatted, the host was removed accidentally or you want to start 
 
 ## 13. References
 
-- [`README.md`](../README.md) — project status, development commands and local verification.
+- [`README.md`](../README.md) — overview, real proof and quick-start path.
+- [`docs/development.md`](development.md) — repository layout, implementation details, local checks and project evidence.
 - [`docs/package.md`](package.md) — private package `PFMonitor-0.1.0-private.zip`: contents, creation, verification, installation and restore.
 - [`docs/fase-6-package-report.md`](fase-6-package-report.md) — evidence of the preparation and verification of the private package (#27).
 - [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) — third-party notices/licenses and PawnIO references (not included in the package).
