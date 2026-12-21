@@ -176,15 +176,21 @@ jobs:
         shell: pwsh
         run: |
           $root = Join-Path $env:RUNNER_TEMP "package-clean\PFMonitor-0.1.0"
-          $addr = Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
-            $_.AddressState -eq 'Preferred' -and
-            $_.InterfaceAlias -notmatch 'Loopback' -and
-            $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'
-          } | Select-Object -First 1
-          if (-not $addr) { throw "Nessun IP IPv4 privato attivo sul runner" }
-          $profile = Get-NetConnectionProfile -InterfaceIndex $addr.InterfaceIndex
-          if ($profile.NetworkCategory -ne 'Private') {
-            Set-NetConnectionProfile -InterfaceIndex $addr.InterfaceIndex -NetworkCategory Private
+          $netProfile = $null
+          $addr = $null
+          foreach ($candidateProfile in Get-NetConnectionProfile) {
+            $candidateAddress = Get-NetIPAddress -InterfaceIndex $candidateProfile.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+              Where-Object { $_.AddressState -eq 'Preferred' -and $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } |
+              Select-Object -First 1
+            if ($candidateAddress) {
+              $netProfile = $candidateProfile
+              $addr = $candidateAddress
+              break
+            }
+          }
+          if (-not $addr) { throw "Nessun IP IPv4 privato attivo su un profilo di rete del runner" }
+          if ($netProfile.NetworkCategory -ne 'Private') {
+            Set-NetConnectionProfile -InterfaceIndex $netProfile.InterfaceIndex -NetworkCategory Private
           }
           $listen = $addr.IPAddress
           $panel = '10.255.255.254'
