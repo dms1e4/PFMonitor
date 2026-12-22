@@ -27,6 +27,7 @@ internal sealed class WizardForm : Form
     private readonly SetupPaths _paths;
     private readonly WindowsSystemProbe _probe;
     private readonly TokenVault _tokenVault = new();
+    private readonly PawnIoDownloadService _pawnIoDownloadService = new();
     private readonly Font _titleFont = new("Segoe UI", 14F, FontStyle.Bold);
     private readonly Font _boldFont = new("Segoe UI", 9.5F, FontStyle.Bold);
     private readonly Font _monoFont = new("Consolas", 9F);
@@ -55,6 +56,8 @@ internal sealed class WizardForm : Form
     private RadioButton _pawnIoSkippedRadio = null!;
     private Panel _pawnIoInstallPanel = null!;
     private Panel _pawnIoSkippedPanel = null!;
+    private Button _downloadPawnIoButton = null!;
+    private Label _pawnIoDownloadStatusLabel = null!;
     private TextBox _pawnIoPathBox = null!;
     private Button _browsePawnIoButton = null!;
     private Button _verifyPawnIoButton = null!;
@@ -121,7 +124,10 @@ internal sealed class WizardForm : Form
     private bool _lastInstallSucceeded;
     private PawnIoArtifactInfo? _pawnIoArtifact;
     private PawnIoValidationResult? _pawnIoValidation;
+    private string? _pawnIoNoticeText;
+    private bool _pawnIoNoticeIsError;
     private bool _pawnIoInstalledByWizard;
+    private string? _pawnIoDownloadedTempPath;
     private string _lastCertificateFingerprint = string.Empty;
     private string _verificationSummaryText = "Nessuna verifica eseguita in questa sessione.";
     private bool _updatingConfig;
@@ -160,6 +166,7 @@ internal sealed class WizardForm : Form
     {
         if (disposing)
         {
+            DiscardDownloadedPawnIoFile();
             _titleFont.Dispose();
             _boldFont.Dispose();
             _monoFont.Dispose();
@@ -346,7 +353,7 @@ internal sealed class WizardForm : Form
             "Percorso consigliato: 1) prerequisiti e rete privata con IP stabile; 2) configurazione (IP del Pi, IP del PC, porta, utente SSH per l'eventuale pulizia CA); 3) scelta esplicita PawnIO oppure continuare senza (cpu.temp n/d); " +
             "4) installazione/aggiornamento host con verifica; 5) impronta SHA-256 del certificato del PC pronta da copiare nel tile; 6) verifica finale e passi HomeCanvas; 7) manutenzione (verifica, rotazione token, rinnovo esplicito certificato, riavvio device PawnIO/servizio, disinstallazione).\n\n" +
             "Sicurezza: solo HTTPS con verifica TLS e pinning dell'impronta SHA-256 del certificato server (nessuna CA sul Pi), firewall ristretto all'IP esatto del Pi e profilo Private, nessuna apertura alla subnet, nessun port forwarding, servizio non amministratore NT SERVICE\\HomeCanvasPcStats, nessuna modifica a HVCI o blocklist driver. " +
-            "Il wizard non scarica programmi e non include PawnIO: l'eventuale installer PawnIO deve essere scelto dall'utente, verificato (hash SHA-256, versione, firma Authenticode) e confermato prima dell'esecuzione.",
+            "Il wizard non include PawnIO nel pacchetto e non scarica nulla senza consenso: l'installer ufficiale 2.2.0 può essere scaricato dal wizard solo dopo un'azione e una conferma esplicita, oppure scelto manualmente; in ogni caso hash SHA-256, versione e firma Authenticode vengono verificati e l'esecuzione richiede una conferma separata (predefinita No).",
             x: 20, y: 512, w: ContentWidth, h: 174);
         hint.ForeColor = Color.FromArgb(65, 75, 90);
         AddTo(page, hint, 20, 512, ContentWidth, 174, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
@@ -425,12 +432,12 @@ internal sealed class WizardForm : Form
         var page = NewPage();
         AddTo(page, MakeLabel("Scegliere come gestire la temperatura CPU (PawnIO)", true, 20, 10, ContentWidth, 24), 20, 10, ContentWidth, 24);
         AddTo(page, MakeLabel(
-            "La temperatura CPU richiede il driver di terze parti PawnIO. La scelta è esplicita e non blocca il wizard: è possibile installarlo ora dopo la verifica dell'artefatto, oppure continuare senza e accettare cpu.temp: n/d (codice cpu_temp_unavailable).",
+            "La temperatura CPU richiede il driver di terze parti PawnIO. La scelta è esplicita e non blocca il wizard: è possibile scaricarlo dal wizard solo con consenso esplicito oppure scegliere un installer già scaricato, verificarlo e installarlo dopo conferma separata; oppure continuare senza e accettare cpu.temp: n/d (codice cpu_temp_unavailable).",
             false, 20, 40, ContentWidth, 38), 20, 40, ContentWidth, 38);
 
         _pawnIoInstallRadio = new RadioButton
         {
-            Text = "Installa PawnIO (per la temperatura CPU) — richiede consenso esplicito e verifica dell'installer",
+            Text = "Installa PawnIO (per la temperatura CPU) — download o file locale, verifica obbligatoria e consenso esplicito",
             AutoSize = false,
             Location = new Point(20, 84),
             Size = new Size(ContentWidth, 24),
@@ -442,18 +449,18 @@ internal sealed class WizardForm : Form
         _pawnIoInstallPanel = new Panel
         {
             Location = new Point(20, 112),
-            Size = new Size(ContentWidth, 348),
+            Size = new Size(ContentWidth, 374),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             BackColor = Color.White,
             BorderStyle = BorderStyle.FixedSingle,
         };
-        AddTo(_pawnIoInstallPanel, MakeLabel(PawnIoPolicy.BuildExplanationText(), false, 12, 8, ContentWidth - 48, 58), 12, 8, ContentWidth - 48, 58);
+        AddTo(_pawnIoInstallPanel, MakeLabel(PawnIoPolicy.BuildExplanationText(), false, 12, 8, ContentWidth - 48, 70), 12, 8, ContentWidth - 48, 70);
 
         var repoLink = new LinkLabel
         {
             Text = "Repository ufficiale PawnIO (GitHub)",
             AutoSize = true,
-            Location = new Point(12, 70),
+            Location = new Point(12, 80),
         };
         repoLink.LinkClicked += (_, _) => OpenUrlSafe(PawnIoPolicy.OfficialRepositoryUrl);
         _pawnIoInstallPanel.Controls.Add(repoLink);
@@ -462,41 +469,48 @@ internal sealed class WizardForm : Form
         {
             Text = "Wiki LibreHardwareMonitor — PawnIO",
             AutoSize = true,
-            Location = new Point(270, 70),
+            Location = new Point(270, 80),
         };
         wikiLink.LinkClicked += (_, _) => OpenUrlSafe(PawnIoPolicy.OfficialWikiUrl);
         _pawnIoInstallPanel.Controls.Add(wikiLink);
 
-        AddTo(_pawnIoInstallPanel, MakeLabel(PawnIoPolicy.BuildVerifiedDataText(), false, 12, 94, ContentWidth - 48, 42), 12, 94, ContentWidth - 48, 42);
+        AddTo(_pawnIoInstallPanel, MakeLabel(PawnIoPolicy.BuildVerifiedDataText(), false, 12, 100, ContentWidth - 48, 54), 12, 100, ContentWidth - 48, 54);
 
-        AddTo(_pawnIoInstallPanel, MakeLabel("Installer ufficiale PawnIO_setup.exe 2.2.0 scelto dall'utente:", true, 12, 142, 500, 20), 12, 142, 500, 20);
+        _downloadPawnIoButton = new Button { Text = "Scarica installer ufficiale 2.2.0..." };
+        AddTo(_pawnIoInstallPanel, _downloadPawnIoButton, 12, 160, 300, 29);
+        _downloadPawnIoButton.Click += (_, _) => _ = SafeAsync(DownloadPawnIoAsync);
+        _pawnIoDownloadStatusLabel = MakeLabel("Download facoltativo: nessun download parte senza azione e conferma esplicita.", false, 324, 162, ContentWidth - 360, 32);
+        _pawnIoDownloadStatusLabel.ForeColor = Color.FromArgb(70, 80, 95);
+        AddTo(_pawnIoInstallPanel, _pawnIoDownloadStatusLabel, 324, 162, ContentWidth - 360, 32);
+
+        AddTo(_pawnIoInstallPanel, MakeLabel("Oppure selezionare un installer PawnIO_setup.exe 2.2.0 già scaricato dalla fonte ufficiale:", false, 12, 194, ContentWidth - 48, 18), 12, 194, ContentWidth - 48, 18);
         _pawnIoPathBox = MakeReadOnlyBox();
-        AddTo(_pawnIoInstallPanel, _pawnIoPathBox, 12, 164, 790, 26);
+        AddTo(_pawnIoInstallPanel, _pawnIoPathBox, 12, 216, 790, 26);
         _browsePawnIoButton = new Button { Text = "Sfoglia..." };
-        AddTo(_pawnIoInstallPanel, _browsePawnIoButton, 810, 162, 90, 29);
+        AddTo(_pawnIoInstallPanel, _browsePawnIoButton, 810, 214, 90, 29);
         _browsePawnIoButton.Click += (_, _) => BrowsePawnIo();
         _verifyPawnIoButton = new Button { Text = "Verifica artefatto" };
-        AddTo(_pawnIoInstallPanel, _verifyPawnIoButton, 908, 162, 120, 29);
+        AddTo(_pawnIoInstallPanel, _verifyPawnIoButton, 908, 214, 120, 29);
         _verifyPawnIoButton.Click += (_, _) => _ = SafeAsync(VerifyPawnIoAsync);
 
-        _pawnIoVerifyLabel = MakeLabel("Selezionare il file PawnIO_setup.exe 2.2.0 dalla fonte ufficiale e premere 'Verifica artefatto'. Il file non viene mai scaricato dal wizard.", false, 12, 202, ContentWidth - 48, 100);
+        _pawnIoVerifyLabel = MakeLabel("Scaricare l'installer ufficiale PawnIO_setup.exe 2.2.0 con 'Scarica installer ufficiale 2.2.0...' (solo dopo consenso esplicito) oppure selezionare un file già scaricato dalla fonte ufficiale e premere 'Verifica artefatto'. Il download non parte e il file non viene eseguito senza conferma.", false, 12, 248, ContentWidth - 48, 78);
         _pawnIoVerifyLabel.BorderStyle = BorderStyle.FixedSingle;
         _pawnIoVerifyLabel.Padding = new Padding(5);
         _pawnIoVerifyLabel.BackColor = Color.FromArgb(248, 248, 250);
-        AddTo(_pawnIoInstallPanel, _pawnIoVerifyLabel, 12, 202, ContentWidth - 48, 100);
+        AddTo(_pawnIoInstallPanel, _pawnIoVerifyLabel, 12, 248, ContentWidth - 48, 78);
 
         _installPawnIoButton = new Button { Text = "Installa PawnIO (con conferma)..." };
-        AddTo(_pawnIoInstallPanel, _installPawnIoButton, 12, 310, 260, 30);
+        AddTo(_pawnIoInstallPanel, _installPawnIoButton, 12, 332, 260, 30);
         _installPawnIoButton.Click += (_, _) => _ = SafeAsync(InstallPawnIoAsync);
-        _pawnIoInstallStatusLabel = MakeLabel("Nessuna installazione PawnIO eseguita dal wizard.", false, 284, 312, ContentWidth - 310, 30);
-        AddTo(_pawnIoInstallPanel, _pawnIoInstallStatusLabel, 284, 312, ContentWidth - 310, 30);
+        _pawnIoInstallStatusLabel = MakeLabel("Nessuna installazione PawnIO eseguita dal wizard.", false, 284, 334, ContentWidth - 310, 30);
+        AddTo(_pawnIoInstallPanel, _pawnIoInstallStatusLabel, 284, 334, ContentWidth - 310, 30);
         page.Controls.Add(_pawnIoInstallPanel);
 
         _pawnIoSkippedRadio = new RadioButton
         {
             Text = "Continua senza PawnIO (cpu.temp resterà n/d con cpu_temp_unavailable finché non verrà installato)",
             AutoSize = false,
-            Location = new Point(20, 470),
+            Location = new Point(20, 494),
             Size = new Size(ContentWidth, 24),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Checked = true,
@@ -506,7 +520,7 @@ internal sealed class WizardForm : Form
 
         _pawnIoSkippedPanel = new Panel
         {
-            Location = new Point(34, 496),
+            Location = new Point(34, 520),
             Size = new Size(ContentWidth - 14, 102),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             BackColor = Color.White,
@@ -516,11 +530,11 @@ internal sealed class WizardForm : Form
         AddTo(_pawnIoSkippedPanel, _pawnIoSkippedInfoLabel, 10, 6, ContentWidth - 50, 90);
         page.Controls.Add(_pawnIoSkippedPanel);
 
-        _pawnIoDeviceStatusLabel = MakeLabel("", false, 20, 604, ContentWidth, 80);
+        _pawnIoDeviceStatusLabel = MakeLabel("", false, 20, 628, ContentWidth, 68);
         _pawnIoDeviceStatusLabel.BorderStyle = BorderStyle.FixedSingle;
         _pawnIoDeviceStatusLabel.BackColor = Color.FromArgb(248, 248, 250);
         _pawnIoDeviceStatusLabel.Padding = new Padding(6);
-        AddTo(page, _pawnIoDeviceStatusLabel, 20, 604, ContentWidth, 80, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
+        AddTo(page, _pawnIoDeviceStatusLabel, 20, 628, ContentWidth, 68, AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right);
         return page;
     }
 
@@ -1014,7 +1028,7 @@ internal sealed class WizardForm : Form
         builder.AppendLine("Rete: " + (_networkSnapshot.Addresses.Count(a => a.AdapterUp && SetupInputRules.IsPrivateIPv4(a.IpAddress)) is var count && count > 0
             ? $"{count} indirizzi IPv4 privati attivi rilevati (se il profilo è Public, il wizard indica il comando per impostarlo Private)."
             : "nessun indirizzo IPv4 privato attivo rilevato."));
-        builder.AppendLine("Sicurezza: solo HTTPS con verifica TLS e pinning dell'impronta SHA-256 del certificato server; firewall TCP/porta/programma/profilo Private/IP esatto del Pi; nessun port forwarding; nessuna apertura alla subnet; servizio non amministratore; nessuna modifica a HVCI o blocklist driver; il wizard non scarica PawnIO né include l'artefatto.");
+        builder.AppendLine("Sicurezza: solo HTTPS con verifica TLS e pinning dell'impronta SHA-256 del certificato server; firewall TCP/porta/programma/profilo Private/IP esatto del Pi; nessun port forwarding; nessuna apertura alla subnet; servizio non amministratore; nessuna modifica a HVCI o blocklist driver; il wizard non include PawnIO nel pacchetto e non scarica nulla senza consenso esplicito (l'eventuale download guidato ufficiale 2.2.0 richiede verifica obbligatoria di hash, versione e firma e una conferma separata prima dell'esecuzione).");
         builder.AppendLine("Segreti: il token generato/ruotato resta solo in memoria, viene mostrato mascherato con pulsante di copia e non viene scritto in log, file o riepiloghi. L'impronta SHA-256 del certificato pubblico è un dato non segreto da incollare nel tile.");
 
         _prereqBox.Text = builder.ToString();
@@ -1038,9 +1052,10 @@ internal sealed class WizardForm : Form
         var skippedChosen = _pawnIoSkippedRadio.Checked;
         _pawnIoInstallPanel.Enabled = installChosen;
         _pawnIoSkippedPanel.Enabled = skippedChosen;
+        _downloadPawnIoButton.Enabled = installChosen && !_busy;
         _browsePawnIoButton.Enabled = installChosen && !_busy;
         _verifyPawnIoButton.Enabled = installChosen && !_busy && !string.IsNullOrWhiteSpace(_pawnIoPathBox.Text);
-        _installPawnIoButton.Enabled = installChosen && !_busy && _pawnIoValidation?.IsValid == true;
+        _installPawnIoButton.Enabled = installChosen && !_busy && _pawnIoValidation?.IsValid == true && !_pawnIoInstalledByWizard;
 
         var devicePresent = _probe.IsPawnIoDevicePresent();
         if (devicePresent != _inspection.PawnIoDevicePresent)
@@ -1068,10 +1083,15 @@ internal sealed class WizardForm : Form
                 _pawnIoVerifyLabel.Text = "Verifica non riuscita: il file NON verrà eseguito." + Environment.NewLine + "- " + string.Join(Environment.NewLine + "- ", _pawnIoValidation.Problems);
             }
         }
+        else if (!string.IsNullOrWhiteSpace(_pawnIoNoticeText))
+        {
+            _pawnIoVerifyLabel.ForeColor = _pawnIoNoticeIsError ? ErrorColor : Color.FromArgb(70, 80, 95);
+            _pawnIoVerifyLabel.Text = _pawnIoNoticeText;
+        }
         else
         {
             _pawnIoVerifyLabel.ForeColor = Color.FromArgb(70, 80, 95);
-            _pawnIoVerifyLabel.Text = "Selezionare il file PawnIO_setup.exe 2.2.0 dalla fonte ufficiale e premere 'Verifica artefatto'. Il file non viene mai scaricato dal wizard.";
+            _pawnIoVerifyLabel.Text = "Scaricare l'installer ufficiale PawnIO_setup.exe 2.2.0 con 'Scarica installer ufficiale 2.2.0...' (solo dopo consenso esplicito) oppure selezionare un file già scaricato dalla fonte ufficiale e premere 'Verifica artefatto'. Il download non parte e il file non viene eseguito senza conferma.";
         }
 
         if (_pawnIoInstalledByWizard)
@@ -1091,10 +1111,15 @@ internal sealed class WizardForm : Form
             _pawnIoInstallStatusLabel.ForeColor = ErrorColor;
             _pawnIoInstallStatusLabel.Text = "Verifica non riuscita: nessuna installazione eseguita.";
         }
+        else if (_pawnIoNoticeIsError)
+        {
+            _pawnIoInstallStatusLabel.ForeColor = ErrorColor;
+            _pawnIoInstallStatusLabel.Text = "Download o verifica non riuscita: nessuna installazione eseguita.";
+        }
         else if (installChosen)
         {
             _pawnIoInstallStatusLabel.ForeColor = Color.FromArgb(70, 80, 95);
-            _pawnIoInstallStatusLabel.Text = "Selezionare e verificare l'installer PawnIO ufficiale 2.2.0, poi confermare l'installazione.";
+            _pawnIoInstallStatusLabel.Text = "Scaricare o selezionare e verificare l'installer PawnIO ufficiale 2.2.0, poi confermare l'installazione.";
         }
         else
         {
@@ -1117,9 +1142,14 @@ internal sealed class WizardForm : Form
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
         _pawnIoPathBox.Text = dialog.FileName;
+        DiscardDownloadedPawnIoFile();
         _pawnIoArtifact = null;
         _pawnIoValidation = null;
+        _pawnIoNoticeText = null;
+        _pawnIoNoticeIsError = false;
         _pawnIoInstalledByWizard = false;
+        _pawnIoDownloadStatusLabel.ForeColor = Color.FromArgb(70, 80, 95);
+        _pawnIoDownloadStatusLabel.Text = "File locale selezionato: premere 'Verifica artefatto'.";
         UpdatePawnIoUi();
         UpdateNavigation();
     }
@@ -1131,15 +1161,23 @@ internal sealed class WizardForm : Form
         var path = _pawnIoPathBox.Text.Trim();
         if (string.IsNullOrEmpty(path))
         {
-            MessageBox.Show(this, "Selezionare prima il file ufficiale PawnIO_setup.exe 2.2.0 con 'Sfoglia...'.", "PawnIO", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "Selezionare prima il file ufficiale PawnIO_setup.exe 2.2.0 con 'Sfoglia...' oppure usare 'Scarica installer ufficiale 2.2.0...' con consenso esplicito.", "PawnIO", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         SetBusy(true, "Verifica hash, versione e firma dell'installer PawnIO...");
         try
         {
+            _pawnIoNoticeText = null;
+            _pawnIoNoticeIsError = false;
             var info = await Task.Run(() => _probe.InspectPawnIoArtifact(path));
             _pawnIoArtifact = info;
             _pawnIoValidation = PawnIoPolicy.Validate(info);
+            if (!_pawnIoValidation.IsValid && string.Equals(path, _pawnIoDownloadedTempPath, StringComparison.OrdinalIgnoreCase))
+            {
+                DiscardDownloadedPawnIoFile();
+                _pawnIoArtifact = null;
+                _pawnIoPathBox.Text = string.Empty;
+            }
             _footerStatusLabel.Text = _pawnIoValidation.IsValid
                 ? "Artefatto PawnIO verificato: hash, versione e firma corrispondono."
                 : "Verifica PawnIO non riuscita: il file non deve essere eseguito.";
@@ -1149,6 +1187,112 @@ internal sealed class WizardForm : Form
             SetBusy(false);
             UpdatePawnIoUi();
             UpdateNavigation();
+        }
+    }
+
+    private async Task DownloadPawnIoAsync()
+    {
+        if (_busy || !_pawnIoInstallRadio.Checked)
+            return;
+        var destinationPath = PawnIoDownloadPolicy.BuildTempDestinationPath();
+        var consentText = PawnIoDownloadPolicy.BuildConsentText(destinationPath);
+        if (MessageBox.Show(this, consentText, "Conferma download ufficiale PawnIO 2.2.0", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        {
+            _footerStatusLabel.Text = "Download PawnIO annullato: nessun download eseguito.";
+            return;
+        }
+
+        DiscardDownloadedPawnIoFile();
+        _pawnIoArtifact = null;
+        _pawnIoValidation = null;
+        _pawnIoNoticeText = null;
+        _pawnIoNoticeIsError = false;
+        _pawnIoInstalledByWizard = false;
+        _pawnIoPathBox.Text = string.Empty;
+        _pawnIoDownloadStatusLabel.ForeColor = Color.FromArgb(70, 80, 95);
+        _pawnIoDownloadStatusLabel.Text = "Download in corso...";
+        _pawnIoVerifyLabel.ForeColor = Color.FromArgb(70, 80, 95);
+        _pawnIoVerifyLabel.Text = "Download dell'installer ufficiale PawnIO 2.2.0 in corso dall'URL ufficiale fisso...";
+        SetBusy(true, "Download installer ufficiale PawnIO 2.2.0...");
+        try
+        {
+            var progress = new Progress<PawnIoDownloadProgress>(p =>
+            {
+                var total = p.TotalBytes is > 0 ? $" / {p.TotalBytes.Value / 1024} KB" : string.Empty;
+                _pawnIoDownloadStatusLabel.Text = $"Download in corso: {p.BytesReceived / 1024} KB{total}";
+            });
+            var result = await _pawnIoDownloadService.DownloadAsync(destinationPath, progress);
+            if (!result.Success)
+            {
+                _pawnIoNoticeText = "Download non riuscito: il file NON verrà eseguito." + Environment.NewLine + "- " + result.ProblemText;
+                _pawnIoNoticeIsError = true;
+                _pawnIoDownloadStatusLabel.ForeColor = ErrorColor;
+                _pawnIoDownloadStatusLabel.Text = "Download non riuscito: nessun file eseguito.";
+                _footerStatusLabel.Text = "Download PawnIO non riuscito.";
+                return;
+            }
+
+            _pawnIoDownloadedTempPath = destinationPath;
+            _pawnIoPathBox.Text = destinationPath;
+            var info = await Task.Run(() => _probe.InspectPawnIoArtifact(destinationPath));
+            _pawnIoArtifact = info;
+            _pawnIoValidation = PawnIoPolicy.Validate(info);
+            if (!_pawnIoValidation.IsValid)
+            {
+                var problems = string.Join(Environment.NewLine + "- ", _pawnIoValidation.Problems);
+                DiscardDownloadedPawnIoFile();
+                _pawnIoArtifact = null;
+                _pawnIoValidation = null;
+                _pawnIoPathBox.Text = string.Empty;
+                _pawnIoNoticeText = "Verifica non riuscita: il file scaricato è stato eliminato e NON verrà eseguito." + Environment.NewLine + "- " + problems;
+                _pawnIoNoticeIsError = true;
+                _pawnIoDownloadStatusLabel.ForeColor = ErrorColor;
+                _pawnIoDownloadStatusLabel.Text = "Download completato ma verifica non riuscita: file eliminato.";
+                _footerStatusLabel.Text = "Verifica PawnIO non riuscita.";
+                return;
+            }
+
+            _pawnIoNoticeText = null;
+            _pawnIoNoticeIsError = false;
+            _pawnIoDownloadStatusLabel.ForeColor = OkColor;
+            _pawnIoDownloadStatusLabel.Text = "Download completato: SHA-256, versione e firma verificati; pronto per la conferma di installazione.";
+            _footerStatusLabel.Text = "Installer PawnIO 2.2.0 scaricato e verificato.";
+        }
+        catch (Exception ex)
+        {
+            DiscardDownloadedPawnIoFile();
+            _pawnIoArtifact = null;
+            _pawnIoValidation = null;
+            _pawnIoPathBox.Text = string.Empty;
+            var message = _tokenVault.Redact(ex.Message);
+            _pawnIoNoticeText = "Errore imprevisto durante il download: " + message + Environment.NewLine + "Riprovare oppure scaricare manualmente PawnIO 2.2.0 dalla fonte ufficiale e usare Sfoglia... / Verifica artefatto.";
+            _pawnIoNoticeIsError = true;
+            _pawnIoDownloadStatusLabel.ForeColor = ErrorColor;
+            _pawnIoDownloadStatusLabel.Text = "Download non riuscito: nessun file eseguito.";
+            _footerStatusLabel.Text = "Download PawnIO non riuscito.";
+        }
+        finally
+        {
+            SetBusy(false);
+            UpdatePawnIoUi();
+            UpdateNavigation();
+        }
+    }
+
+    private void DiscardDownloadedPawnIoFile()
+    {
+        var path = _pawnIoDownloadedTempPath;
+        _pawnIoDownloadedTempPath = null;
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+            // Pulizia best effort del file temporaneo scaricato dal wizard.
         }
     }
 
@@ -1183,6 +1327,8 @@ internal sealed class WizardForm : Form
             if (exitCode == 0)
             {
                 _pawnIoInstalledByWizard = true;
+                if (string.Equals(path, _pawnIoDownloadedTempPath, StringComparison.OrdinalIgnoreCase))
+                    DiscardDownloadedPawnIoFile();
                 _footerStatusLabel.Text = "Installer PawnIO completato.";
                 if (!devicePresent)
                     MessageBox.Show(this, "L'installer PawnIO è terminato con codice 0 ma il device ROOT\\PAWNIO\\0000 non è ancora rilevato. Riavviare il PC e verificare; install.ps1 segnalerà il device assente se manca.", "PawnIO", MessageBoxButtons.OK, MessageBoxIcon.Warning);

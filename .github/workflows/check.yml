@@ -7,7 +7,8 @@
 #                  add-on contains.
 #   compatibility  builds every add-on into the pinned HomeCanvas app-ref,
 #                  has the analyser read it and runs the add-on tests.
-#   core           builds and tests HomeCanvasPcStats.Core (net10.0) on Ubuntu.
+#   core           builds and tests HomeCanvasPcStats.Core and PFMonitor.Setup.Core
+#                  (including the offline PawnIO downloader tests) on Ubuntu.
 #   host           builds the Windows host (net10.0-windows) and runs its
 #                  tests on Windows.
 #   publish        on main only, after every check passed: writes the index
@@ -119,7 +120,7 @@ jobs:
           dotnet-version: 10.0.x
       - name: Test Core (net10.0)
         run: dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Release --nologo
-      - name: Test Setup Core (net10.0)
+      - name: Test Setup Core (net10.0, offline PawnIO downloader tests)
         run: dotnet test host/PFMonitor.Setup.Core.Tests/PFMonitor.Setup.Core.Tests.csproj -c Release --nologo
 
   host:
@@ -141,7 +142,7 @@ jobs:
         run: dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Release --nologo
       - name: Test installer script functions
         run: powershell -NoProfile -ExecutionPolicy Bypass -File host/tests/installer-scripts.tests.ps1
-      - name: Test Setup Core on Windows
+      - name: Test Setup Core on Windows (offline PawnIO downloader tests)
         run: dotnet test host/PFMonitor.Setup.Core.Tests/PFMonitor.Setup.Core.Tests.csproj -c Release --nologo
       - name: Test wizard Windows probe
         run: dotnet test host/PFMonitor.Setup.Tests/PFMonitor.Setup.Tests.csproj -c Release --nologo
