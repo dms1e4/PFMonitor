@@ -25,7 +25,7 @@ Example values, no token. On your panel, the tile displays readings from your PC
 
 > **Release note:** The badge shows the latest published GitHub tag, and the release-page link opens that release. The repository may contain newer features—such as the tray indicator and guided PawnIO download—not yet included in that package. Check the release notes for its exact contents.
 
-1. **Download the complete Windows package** from the [latest GitHub release](https://github.com/dms1e4/PFMonitor/releases/latest). Download its matching `SHA256SUMS.txt` asset and verify the archive against it before extracting. The release page is the source of truth for the current version, asset names and checksum.
+1. **Download the complete Windows package** from the [latest GitHub release](https://github.com/dms1e4/PFMonitor/releases/latest). Get the versioned `PFMonitor-<version>-windows-x64.zip` and matching `PFMonitor-<version>-SHA256SUMS.txt`; verify the archive against the checksum asset before extracting. The release page is the source of truth for the current version, asset names and checksum.
 2. **Extract the whole archive** to a new folder and run `PFMonitor.Setup.exe` from inside it. Follow the wizard to install the host and copy the displayed **Certificate fingerprint (SHA-256)**. CPU temperature is optional: choose to install PawnIO with explicit consent and verification, or continue without it.
 3. **Enable Dart widgets** on the physical panel: Settings → Display → Dashboard → **Widgets written in Dart**. In the HomeCanvas editor, add **PC stats** from the official widget catalogue.
 4. **Configure the tile:** set **Address** to `https://<PC_IP>:8765`, paste the certificate fingerprint and, if you enabled one, the token. Select **Save to panel**.

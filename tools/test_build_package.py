@@ -486,6 +486,23 @@ class RepositoryMetadataTests(unittest.TestCase):
             self.assertTrue(path.is_file(), license_file)
             self.assertGreater(path.stat().st_size, 100, license_file)
 
+    def test_readme_links_to_latest_release_without_a_fixed_version(self):
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "https://img.shields.io/github/v/release/dms1e4/PFMonitor",
+            readme,
+        )
+        self.assertIn(
+            "https://github.com/dms1e4/PFMonitor/releases/latest",
+            readme,
+        )
+        self.assertIn("PFMonitor-<version>-windows-x64.zip", readme)
+        self.assertIn("PFMonitor-<version>-SHA256SUMS.txt", readme)
+        self.assertNotRegex(
+            readme,
+            r"PFMonitor-0\.\d+\.\d+-(?:windows-x64|SHA256SUMS)",
+        )
+
     def test_package_excludes_legacy_ca_script_and_verify_script_is_documented(self):
         verify_script = (REPO_ROOT / "tools/verify-package.ps1").read_text(encoding="utf-8")
         for needle in (
@@ -533,7 +550,6 @@ class RepositoryMetadataTests(unittest.TestCase):
             "PFMONITOR_PACKAGE_TEST_ROOT",
         ):
             self.assertIn(needle, release_script)
-        self.assertIn("PFMonitor-0.2.0-windows-x64.zip", (REPO_ROOT / "README.md").read_text(encoding="utf-8"))
         self.assertIn("PFMonitor-0.2.0-SHA256SUMS.txt", (REPO_ROOT / "docs/install.md").read_text(encoding="utf-8"))
         self.assertIn("tools/build_release.ps1", (REPO_ROOT / "tools/verify-package.ps1").read_text(encoding="utf-8"))
 
