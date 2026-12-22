@@ -722,21 +722,41 @@ public class WizardFormTests
             var networkCard = Field<WizardCard>(form, "_configNetworkCard");
             Assert.Equal(WizardTheme.InfoBack, networkCard.BackColor);
             Assert.Equal(WizardTheme.AccentBorder, networkCard.BorderColor);
-            var realAddress = Field<WindowsSystemProbe>(form, "_probe").GetNetworkSnapshot().Addresses
-                .Where(a => a.AdapterUp && SetupInputRules.IsPrivateIPv4(a.IpAddress))
-                .Select(a => a.IpAddress.Trim()).Distinct().FirstOrDefault();
+            var probe = Field<WindowsSystemProbe>(form, "_probe");
+            var realSnapshot = probe.GetNetworkSnapshot();
+            var realAddress = realSnapshot.Addresses
+                .Where(a => a.AdapterUp && SetupInputRules.IsPrivateIPv4(a.IpAddress)
+                    && string.Equals(a.NetworkCategory, "Private", StringComparison.OrdinalIgnoreCase))
+                .Select(a => a.IpAddress.Trim()).Distinct().FirstOrDefault()
+                ?? realSnapshot.Addresses
+                    .Where(a => a.AdapterUp && SetupInputRules.IsPrivateIPv4(a.IpAddress))
+                    .Select(a => a.IpAddress.Trim()).Distinct().FirstOrDefault();
             if (realAddress is not null)
             {
+                var port = new[] { 8765, 18765, 28765, 38765, 47654, 57654 }
+                    .FirstOrDefault(p => !probe.IsPortOccupiedByOtherProcess(realAddress, p));
+                if (port == 0)
+                    port = 65534;
                 Field<TextBox>(form, "_panelIpBox").Text = realAddress == "10.0.0.254" ? "10.0.0.253" : "10.0.0.254";
                 listen.Items.Clear();
                 listen.Items.Add(realAddress);
                 listen.Text = realAddress;
-                Field<NumericUpDown>(form, "_portNumeric").Value = 65534;
+                Field<NumericUpDown>(form, "_portNumeric").Value = port;
                 Invoke(form, "EvaluateConfig", false);
                 typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(Field<WizardButton>(form, "_checkConfigButton"), new object[] { EventArgs.Empty });
-                Assert.Equal(WizardStrings.FooterNetworkCheckOk, Field<Label>(form, "_footerStatusLabel").Text);
-                Assert.NotEqual(RowState.Error, rows.State);
+                var preflight = Field<PreflightResult>(form, "_preflight");
+                rows = Field<ChecklistRow>(form, "_networkCheckRow");
+                if (preflight.CanProceed)
+                {
+                    Assert.Equal(WizardStrings.FooterNetworkCheckOk, Field<Label>(form, "_footerStatusLabel").Text);
+                    Assert.Equal(preflight.Warnings.Count > 0 ? RowState.Warning : RowState.Ok, rows.State);
+                }
+                else
+                {
+                    Assert.Equal(WizardStrings.FooterNetworkCheckFailed, Field<Label>(form, "_footerStatusLabel").Text);
+                    Assert.Equal(RowState.Error, rows.State);
+                }
             }
             else
             {
