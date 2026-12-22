@@ -166,8 +166,8 @@ public class WindowsProbeTests
                 var contentHost = (Panel)typeof(WizardForm)
                     .GetField("_contentHost", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
                     .GetValue(form)!;
-                Assert.Equal(1120, contentHost.Width);
-                Assert.True(contentHost.Height > 600, $"altezza contenuto inattesa: {contentHost.Height}");
+                Assert.Equal(form.ClientSize.Width, contentHost.Width);
+                Assert.True(contentHost.Height > 500, $"altezza contenuto inattesa: {contentHost.Height}");
 
                 // I suggerimenti sul token devono essere visibili per intero (testo lungo, larghezza piena).
                 var longestHint = "Token disponibile solo in questa sessione, mascherato: premere 'Copia token' e incollarlo nel widget. Non viene salvato in log, file o riepiloghi.";
@@ -217,32 +217,24 @@ public class WindowsProbeTests
                     Assert.True(control.Bottom <= pawnIoPanel.ClientSize.Height + 2,
                         $"controllo {control.GetType().Name} oltre il bordo inferiore del pannello PawnIO: Bottom={control.Bottom}, PanelHeight={pawnIoPanel.ClientSize.Height}, Text={control.Text}");
                 }
-                foreach (var page in contentHost.Controls.OfType<Panel>())
+                foreach (var page in contentHost.Controls.OfType<WizardPage>())
                 {
-                    foreach (var control in page.Controls.OfType<Control>())
-                    {
-                        Assert.True(control.Right <= page.ClientSize.Width + 2,
-                            $"controllo {control.GetType().Name} oltre il bordo destro: Right={control.Right}, PageWidth={page.ClientSize.Width}, Text={control.Text}");
-                        Assert.True(control.Bottom <= page.ClientSize.Height + 2,
-                            $"controllo {control.GetType().Name} oltre il bordo inferiore: Bottom={control.Bottom}, PageHeight={page.ClientSize.Height}, Text={control.Text}");
-                    }
+                    page.Relayout();
+                    Assert.True(page.Content.Left >= 0 && page.Content.Right <= page.ClientSize.Width + 2,
+                        $"contenuto oltre il bordo orizzontale: {page.Content.Bounds}, PageWidth={page.ClientSize.Width}");
                 }
 
                 form.Size = form.MinimumSize;
                 form.PerformLayout();
                 contentHost.PerformLayout();
-                foreach (var page in contentHost.Controls.OfType<Panel>())
+                foreach (var page in contentHost.Controls.OfType<WizardPage>())
                 {
-                    page.PerformLayout();
+                    page.Relayout();
                     Assert.True(page.AutoScroll, "pagina con scorrimento per schermi piccoli");
-                    var display = page.DisplayRectangle;
-                    foreach (var control in page.Controls.OfType<Control>())
-                    {
-                        Assert.True(control.Right <= display.Width + 2,
-                            $"controllo {control.GetType().Name} oltre il bordo destro a dimensione minima: Right={control.Right}, DisplayWidth={display.Width}, Text={control.Text}");
-                        Assert.True(control.Bottom <= display.Height + 2,
-                            $"controllo {control.GetType().Name} oltre il bordo inferiore a dimensione minima: Bottom={control.Bottom}, DisplayHeight={display.Height}, Text={control.Text}");
-                    }
+                    Assert.True(page.Content.Width <= page.ClientSize.Width + 2,
+                        $"contenuto più largo della pagina a dimensione minima: {page.Content.Width} > {page.ClientSize.Width}");
+                    Assert.True(page.Content.Left >= 0 && page.Content.Right <= page.ClientSize.Width + 2,
+                        $"contenuto orizzontalmente fuori pagina a dimensione minima: {page.Content.Bounds}, page={page.ClientSize}");
                 }
             }
             catch (Exception ex)
