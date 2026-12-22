@@ -37,7 +37,8 @@ public static class TrayArguments
 /// <summary>Percorsi del pacchetto e del wizard di manutenzione.</summary>
 public static class TrayPaths
 {
-    public const string WizardExeRelativePath = @"host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe";
+    public static string WizardExeRelativePath =>
+        Path.Combine("host", "artifacts", "publish", "wizard-win-x64", "PFMonitor.Setup.exe");
     public const string InstalledDirectoryName = "PFMonitor";
     public const string TrayExeFileName = "PFMonitor.Tray.exe";
 
