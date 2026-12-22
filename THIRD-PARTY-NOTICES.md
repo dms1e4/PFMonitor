@@ -45,11 +45,13 @@ Notes:
 - The .NET runtime and Windows Forms support are also included in the `PFMonitor.Setup.exe`
   wizard under the MIT license (`licenses/MIT.txt`).
 
-## 2. Components included in the Windows wizard (`PFMonitor.Setup.exe`)
+## 2. Components included in the Windows wizard (`PFMonitor.Setup.exe`) and tray indicator (`PFMonitor.Tray.exe`)
 
-`PFMonitor.Setup.exe` is a self-contained single-file `win-x64` executable based on .NET 10
-and Windows Forms. It does not reference additional NuGet packages beyond the .NET runtime shared
-with the host; `licenses/MIT.txt` applies to the .NET runtime.
+`PFMonitor.Setup.exe` and `PFMonitor.Tray.exe` (current source only, #44; not in the published
+v0.1.0 archive) are self-contained single-file `win-x64` executables based on .NET 10 and Windows
+Forms. They do not reference additional NuGet packages beyond the .NET runtime shared with the
+host; `licenses/MIT.txt` applies to the .NET runtime. The tray indicator uses only local Windows
+service-status APIs and contains no PawnIO artifact or secret.
 
 ## 3. Components derived from HomeCanvas-Widgets
 

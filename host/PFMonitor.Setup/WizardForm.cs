@@ -134,7 +134,7 @@ internal sealed class WizardForm : Form
     private bool _busy;
     private int _currentPage = PageWelcome;
 
-    public WizardForm(string packageRoot)
+    public WizardForm(string packageRoot, bool startOnMaintenance = false)
     {
         _paths = new SetupPaths(packageRoot);
         _probe = new WindowsSystemProbe(_paths);
@@ -159,8 +159,10 @@ internal sealed class WizardForm : Form
         InitializeFieldsFromInspectionAndMetadata();
         SetVerificationSummary(_verificationSummaryText);
 
-        ShowPage(PageWelcome);
+        ShowPage(startOnMaintenance ? PageMaintenance : PageWelcome);
     }
+
+    internal int CurrentPage => _currentPage;
 
     protected override void Dispose(bool disposing)
     {
@@ -1830,8 +1832,9 @@ internal sealed class WizardForm : Form
         _maintInfoLabel.ForeColor = Color.FromArgb(55, 65, 80);
         var maintFingerprint = CertificateFingerprint.Normalize(_metadata.CertificateFingerprint)
             ?? CertificateFingerprint.Normalize(_lastCertificateFingerprint);
+        var trayInstalled = File.Exists(SetupPaths.InstalledTrayExe);
         _maintInfoLabel.Text =
-            $"Host configurato: https://{_metadata.ListenAddress}:{_metadata.Port} — IP pannello {_metadata.PanelIp}, utente SSH {_metadata.PanelUser}, certificato: {(_metadata.ExternalCertificate ? "esterno" : "self-signed")}, impronta SHA-256: {(maintFingerprint ?? "n/d")}, servizio: {_inspection.ServiceState ?? "n/d"}.\n" +
+            $"Host configurato: https://{_metadata.ListenAddress}:{_metadata.Port} — IP pannello {_metadata.PanelIp}, utente SSH {_metadata.PanelUser}, certificato: {(_metadata.ExternalCertificate ? "esterno" : "self-signed")}, impronta SHA-256: {(maintFingerprint ?? "n/d")}, servizio: {_inspection.ServiceState ?? "n/d"}, indicatore tray: {(trayInstalled ? "installato (avvio al logon)" : "non trovato")}.\n" +
             "Le azioni riusano host\\install.ps1, -Verify, host\\uninstall.ps1 e HomeCanvasPcStats.exe --rotate-token. Il token resta sempre mascherato e non viene scritto in log o file. Il rinnovo esplicito del certificato cambia l'impronta SHA-256 da aggiornare nel tile.";
         foreach (var button in new[]
                  {

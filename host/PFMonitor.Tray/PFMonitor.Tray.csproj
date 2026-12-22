@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>PFMonitor.Tray</RootNamespace>
+    <AssemblyName>PFMonitor.Tray</AssemblyName>
+    <Version>0.1.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>PFMonitor Tray</AssemblyTitle>
+    <Product>PFMonitor Tray Indicator</Product>
+    <Description>Indicatore non amministratore dello stato del servizio HomeCanvasPcStats.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PFMonitor.Tray.Core\PFMonitor.Tray.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PFMonitor.Tray.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -252,8 +252,35 @@ Run-Test 'Write-Utf8FileAtomic crea e sostituisce senza BOM ne residui' {
     }
 }
 
+Run-Test 'Indicatore tray: comando avvio, registro e pulizia selettiva' {
+    $trayExe = 'C:\Program Files\PFMonitor\PFMonitor.Tray.exe'
+    $packageRoot = 'C:\PFMonitor\PFMonitor-0.1.0'
+    $command = Get-TrayStartupCommand -TrayExePath $trayExe -PackageRoot $packageRoot
+    Assert-Equal ('"{0}" --package-root "{1}"' -f $trayExe, $packageRoot) $command 'comando Run quotato'
+    Assert-True ($command -notmatch 'token|server\.key|server\.crt') 'nessun segreto nel comando Run'
+    $badCommand = $false
+    try { [void](Get-TrayStartupCommand -TrayExePath 'C:\bad"exe' -PackageRoot $packageRoot) } catch { $badCommand = $true }
+    Assert-True $badCommand 'virgolette rifiutate nel percorso tray'
+    $badNewline = $false
+    try { [void](Get-TrayStartupCommand -TrayExePath $trayExe -PackageRoot "C:\bad`nroot") } catch { $badNewline = $true }
+    Assert-True $badNewline 'newline rifiutata nella radice'
+
+    $testRoot = 'HKCU:\Software\PFMonitorTrayTest-' + [guid]::NewGuid().ToString('N')
+    New-Item -Path $testRoot -Force | Out-Null
+    try {
+        Set-TrayStartupEntry -Command $command -RegistryPath $testRoot
+        $stored = (Get-ItemProperty -Path $testRoot -Name 'PFMonitor.Tray').'PFMonitor.Tray'
+        Assert-Equal $command $stored 'voce Run salvata'
+        Assert-True (Remove-TrayStartupEntry -RegistryPath $testRoot) 'voce Run rimossa'
+        Assert-True (-not (Remove-TrayStartupEntry -RegistryPath $testRoot)) 'rimozione idempotente'
+    }
+    finally {
+        Remove-Item -Path $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Run-Test 'Sintassi script PowerShell e vincoli statici' {
-    foreach ($name in @('install.ps1', 'uninstall.ps1', 'build.ps1', 'build-wizard.ps1', 'InstallerCommon.ps1', 'InstallerCertificates.ps1', 'InstallerPawnio.ps1', 'InstallerVerify.ps1')) {
+    foreach ($name in @('install.ps1', 'uninstall.ps1', 'build.ps1', 'build-wizard.ps1', 'build-tray.ps1', 'InstallerCommon.ps1', 'InstallerCertificates.ps1', 'InstallerPawnio.ps1', 'InstallerVerify.ps1')) {
         $path = Join-Path $hostDir $name
         $tokens = $null
         $errors = $null
@@ -305,9 +332,17 @@ Run-Test 'Sintassi script PowerShell e vincoli statici' {
     Assert-True ($uninstallText -match 'sc\.exe delete') 'uninstaller rimuove il servizio'
     Assert-True ($uninstallText -match 'Get-NetFirewallRule -Name \$script:FirewallRuleName') 'uninstaller rimuove solo la regola propria'
     Assert-True ($uninstallText -match 'Restore-PawnIoAcl') 'uninstaller ripristina ACL device PawnIO'
+    Assert-True ($uninstallText -match 'Remove-TrayStartupEntry') 'uninstaller rimuove solo la voce Run dell''indicatore tray'
+    Assert-True ($uninstallText -match 'Stop-TrayIndicatorProcess') 'uninstaller chiude solo il processo tray installato'
+    Assert-True ($uninstallText -match 'PFMonitor\.Tray\.exe') 'uninstaller rimuove l''eseguibile tray'
     Assert-True ($uninstallText -notmatch 'Remove-NetFirewallRule.*-All|Get-NetFirewallRule\s*\|\s*Remove') 'nessuna rimozione indiscriminata di regole'
     Assert-Equal 'NT SERVICE\HomeCanvasPcStats' $script:ServiceAccount 'service account virtuale dedicato'
     Assert-True ($script:ServiceAccount -notmatch 'LocalSystem|Administrators|SYSTEM') 'service account non amministratore'
+    Assert-True ($installText -match 'Get-TrayStartupCommand') 'installer registra l''avvio automatico del tray'
+    Assert-True ($installText -match 'Set-TrayStartupEntry') 'installer scrive la voce Run del tray'
+    Assert-True ($installText -notmatch 'Set-RestrictedAcl[^\n]*tray|Set-RestrictedAcl[^\n]*PFMonitor\.Tray') 'l''eseguibile tray non riceve l''ACL ristretta del servizio'
+    Assert-True ($installText -match 'Remove-TrayStartupEntry') 'installer rimuove la voce Run se il tray non e nel sorgente'
+    Assert-True ($installText -match 'Stop-TrayIndicatorProcess') 'installer aggiorna il tray solo dopo aver chiuso il processo installato'
 }
 
 Run-Test 'Parametri rimossi RotateCa ed ExportCaTo restituiscono errore chiaro' {
@@ -772,6 +807,39 @@ Run-Test 'Wizard statico: build self-contained, UAC, impronta, nessun flusso CA/
     Assert-True ($wizardProject -match 'ApplicationManifest') 'manifest applicazione'
     $manifest = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup\app.manifest'), [Text.Encoding]::UTF8)
     Assert-True ($manifest -match 'requireAdministrator') 'elevazione UAC richiesta'
+
+    $wizardProgram = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup\Program.cs'), [Text.Encoding]::UTF8)
+    Assert-True ($wizardProgram -match '--maintenance') 'wizard accetta --maintenance per il tray'
+    Assert-True ($wizardProgram -match 'new WizardForm\(packageRoot, startOnMaintenance\)') 'wizard apre direttamente Manutenzione'
+
+    $buildTray = [IO.File]::ReadAllText((Join-Path $hostDir 'build-tray.ps1'), [Text.Encoding]::UTF8)
+    Assert-True ($buildTray -match 'PFMonitor\.Tray\.csproj') 'pubblica il progetto indicatore tray'
+    Assert-True ($buildTray -match 'PublishSingleFile=true') 'tray single-file'
+    Assert-True ($buildTray -match 'PublishReadyToRun=true') 'tray ReadyToRun'
+    Assert-True ($buildTray -match 'PublishTrimmed=false') 'tray senza trimming'
+    Assert-True ($buildTray -match 'PublishAot=false') 'tray senza NativeAOT'
+    Assert-True ($buildTray -match 'Get-FileHash -Algorithm SHA256') 'stampa SHA-256 del tray'
+
+    $trayProject = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Tray\PFMonitor.Tray.csproj'), [Text.Encoding]::UTF8)
+    Assert-True ($trayProject -match 'PFMonitor\.Tray\.Core') 'riferimento al core testabile del tray'
+    Assert-True ($trayProject -match 'ApplicationManifest') 'manifest applicazione tray'
+    $trayManifest = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Tray\app.manifest'), [Text.Encoding]::UTF8)
+    Assert-True ($trayManifest -match 'level="asInvoker"') 'tray senza elevazione UAC'
+    Assert-True ($trayManifest -notmatch 'requireAdministrator') 'tray non richiede amministratore'
+    $traySources = @()
+    foreach ($trayFolder in @('PFMonitor.Tray', 'PFMonitor.Tray.Core')) {
+        foreach ($sourceFile in @(Get-ChildItem -LiteralPath (Join-Path $hostDir $trayFolder) -File | Where-Object { $_.Extension -in '.cs', '.manifest' })) {
+            $traySources += [IO.File]::ReadAllText($sourceFile.FullName, [Text.Encoding]::UTF8)
+        }
+    }
+    $trayText = $traySources -join "`n"
+    Assert-True ($trayText -notmatch 'HttpClient|WebClient|WebRequest|Socket|TcpClient|Dns\.') 'tray senza rete'
+    Assert-True ($trayText -notmatch 'token\.json|server\.key|server\.crt|install\.json|config\.json|ProgramData') 'tray senza accesso a token, chiavi o dati sensibili'
+    Assert-True ($trayText -notmatch 'Start-Service|Stop-Service|Restart-Service|sc\.exe|Set-Service|ServiceController|ChangeServiceConfig|ControlService') 'tray non modifica il servizio'
+    Assert-True ($trayText -match 'OpenSCManager') 'tray legge lo stato via gestore servizi'
+    Assert-True ($trayText -match 'SERVICE_QUERY_STATUS|ServiceQueryStatus') 'tray apre il servizio in sola lettura'
+    Assert-True ($trayText -notmatch 'LocalSystem') 'nessun uso di LocalSystem nel tray'
+    Assert-True ($trayText -match 'HomeCanvasPcStats') 'tray indica il nome del servizio'
 
     $wizard = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup\WizardForm.cs'), [Text.Encoding]::UTF8)
     Assert-True ($wizard -match 'TokenVault') 'token gestito da TokenVault in memoria'

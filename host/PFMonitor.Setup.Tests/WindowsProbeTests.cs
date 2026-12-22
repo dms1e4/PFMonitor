@@ -256,6 +256,40 @@ public class WindowsProbeTests
         Assert.Null(error);
     }
 
+    [Fact]
+    public void WizardForm_PuoAprireDirettamenteLaPaginaManutenzione()
+    {
+        var root = FindRepositoryRoot();
+        Assert.NotNull(root);
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var form = new WizardForm(root!, startOnMaintenance: true);
+                Assert.Equal(6, form.CurrentPage);
+                form.CreateControl();
+                form.PerformLayout();
+                var backButton = (Button)typeof(WizardForm)
+                    .GetField("_backButton", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .GetValue(form)!;
+                var nextButton = (Button)typeof(WizardForm)
+                    .GetField("_nextButton", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .GetValue(form)!;
+                Assert.Equal("Chiudi", nextButton.Text);
+                Assert.True(backButton.Enabled);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "costruzione del form bloccata");
+        Assert.Null(error);
+    }
+
     private static string? FindRepositoryRoot()
     {
         var current = AppContext.BaseDirectory;

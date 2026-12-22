@@ -59,6 +59,9 @@ param(
     [Parameter(ParameterSetName = 'Install')]
     [string]$SourceDirectory,
 
+    [Parameter(ParameterSetName = 'Install')]
+    [string]$TraySourceDirectory,
+
     [Parameter(ParameterSetName = 'Verify', Mandatory = $true)]
     [switch]$Verify
 )
@@ -77,6 +80,8 @@ if ($PSBoundParameters.ContainsKey('ExportCaTo')) {
 $installDir = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'HomeCanvasPcStats')
 $dataDir = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'HomeCanvasPcStats')
 $exeDest = [IO.Path]::Combine($installDir, 'HomeCanvasPcStats.exe')
+$trayDir = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'PFMonitor')
+$trayExeDest = [IO.Path]::Combine($trayDir, 'PFMonitor.Tray.exe')
 $configDest = [IO.Path]::Combine($dataDir, 'config.json')
 $certDest = [IO.Path]::Combine($dataDir, 'server.crt')
 $keyDest = [IO.Path]::Combine($dataDir, 'server.key')
@@ -148,6 +153,9 @@ function Install-FileAtomic {
 
 if ([string]::IsNullOrWhiteSpace($SourceDirectory)) {
     $SourceDirectory = Join-Path $PSScriptRoot 'artifacts\publish\win-x64'
+}
+if ([string]::IsNullOrWhiteSpace($TraySourceDirectory)) {
+    $TraySourceDirectory = Join-Path $PSScriptRoot 'artifacts\publish\tray-win-x64'
 }
 
 if ([string]::IsNullOrWhiteSpace($PanelIp)) {
@@ -272,6 +280,40 @@ if (-not [IO.Directory]::Exists($bundleDir)) {
 Set-RestrictedAcl -Path $bundleDir -ServiceSid $serviceSid -Directory -AllowServiceWrite
 
 Install-FileAtomic -SourcePath $sourceExe -DestinationPath $exeDest -ServiceSid $serviceSid
+
+$sourceTrayExe = Join-Path $TraySourceDirectory 'PFMonitor.Tray.exe'
+if ([IO.File]::Exists($sourceTrayExe)) {
+    if (-not [IO.Directory]::Exists($trayDir)) {
+        [IO.Directory]::CreateDirectory($trayDir) | Out-Null
+    }
+    $null = Stop-TrayIndicatorProcess -TrayExePath $trayExeDest
+    $tempTray = [IO.Path]::Combine($trayDir, '.PFMonitor.Tray.exe.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    [IO.File]::Copy($sourceTrayExe, $tempTray, $true)
+    try {
+        if ([IO.File]::Exists($trayExeDest)) {
+            $backupTray = $tempTray + '.bak'
+            [IO.File]::Replace($tempTray, $trayExeDest, $backupTray)
+            if ([IO.File]::Exists($backupTray)) { [IO.File]::Delete($backupTray) }
+        }
+        else {
+            [IO.File]::Move($tempTray, $trayExeDest)
+        }
+    }
+    finally {
+        if ([IO.File]::Exists($tempTray)) {
+            try { [IO.File]::Delete($tempTray) } catch { }
+        }
+    }
+    $packageRoot = Split-Path -Parent $PSScriptRoot
+    $trayCommand = Get-TrayStartupCommand -TrayExePath $trayExeDest -PackageRoot $packageRoot
+    Set-TrayStartupEntry -Command $trayCommand
+    Write-Output ("Indicatore tray installato: {0} (avvio automatico al logon per tutti gli utenti; nessun privilegio di amministratore richiesto dall'indicatore)." -f $trayExeDest)
+    Write-Output "L'indicatore tray si attiva al prossimo accesso oppure avviando PFMonitor.Tray.exe manualmente da un account utente standard (senza privilegi di amministratore)."
+}
+else {
+    $null = Remove-TrayStartupEntry
+    Write-Output ("ATTENZIONE: PFMonitor.Tray.exe non trovato in {0}; indicatore tray non installato. Verifica manuale: Servizi Windows, Get-Service HomeCanvasPcStats o wizard Manutenzione -> Verifica." -f $TraySourceDirectory)
+}
 
 $managedCertificate = -not $externalCertificate
 $certificatePlan = $null

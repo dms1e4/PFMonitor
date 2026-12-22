@@ -38,6 +38,7 @@ WIDGET_VERSION = "0.5.2"
 
 HOST_EXE_REL = "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe"
 WIZARD_EXE_REL = "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe"
+TRAY_EXE_REL = "host/artifacts/publish/tray-win-x64/PFMonitor.Tray.exe"
 CUSTOM_EXPORT_REL = "exports/dms1e4_pc_stats_custom.dart"
 WIDGET_DIR_REL = f"widgets/{WIDGET_ID}"
 
@@ -65,10 +66,14 @@ VERSIONED_FILES = (
     "host/InstallerVerify.ps1",
     "host/build.ps1",
     "host/build-wizard.ps1",
+    "host/build-tray.ps1",
     "host/HomeCanvasPcStats/HomeCanvasPcStats.csproj",
     "host/PFMonitor.Setup/PFMonitor.Setup.csproj",
+    "host/PFMonitor.Tray/PFMonitor.Tray.csproj",
+    "host/PFMonitor.Tray.Core/PFMonitor.Tray.Core.csproj",
     HOST_EXE_REL,
     WIZARD_EXE_REL,
+    TRAY_EXE_REL,
     "tools/build_package.py",
     "tools/verify-package.ps1",
     "tools/export_custom_widget.py",
@@ -132,6 +137,7 @@ FORBIDDEN_SUFFIXES = (
 ALLOWED_ARTIFACT_PREFIXES = (
     "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe",
     "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe",
+    "host/artifacts/publish/tray-win-x64/PFMonitor.Tray.exe",
 )
 PRIVATE_KEY_RE = re.compile(
     rb"-----BEGIN [A-Z ]*PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=]{40,}"
@@ -191,6 +197,8 @@ def check_csproj_versions(package_root, version):
     for relative in (
         "host/HomeCanvasPcStats/HomeCanvasPcStats.csproj",
         "host/PFMonitor.Setup/PFMonitor.Setup.csproj",
+        "host/PFMonitor.Tray/PFMonitor.Tray.csproj",
+        "host/PFMonitor.Tray.Core/PFMonitor.Tray.Core.csproj",
     ):
         path = Path(package_root) / relative
         if not path.is_file():
@@ -424,6 +432,7 @@ def write_release_sums(sums_path, version, archive_name, archive_hash, package_r
         (archive_hash, archive_name),
         (sha256_file(package_root / HOST_EXE_REL), f"{package_dir_name}/{HOST_EXE_REL}"),
         (sha256_file(package_root / WIZARD_EXE_REL), f"{package_dir_name}/{WIZARD_EXE_REL}"),
+        (sha256_file(package_root / TRAY_EXE_REL), f"{package_dir_name}/{TRAY_EXE_REL}"),
         (
             sha256_file(package_root / CUSTOM_EXPORT_REL),
             f"{package_dir_name}/{CUSTOM_EXPORT_REL}",
@@ -442,7 +451,7 @@ def verify_release_sums(sums_path, archive_name, archive_hash, package_root, ver
         raise PackageError(f"File checksum di release mancante: {sums_path}")
     package_root = Path(package_root).resolve()
     package_dir_name = f"PFMonitor-{version}"
-    required_package_relatives = (HOST_EXE_REL, WIZARD_EXE_REL, CUSTOM_EXPORT_REL)
+    required_package_relatives = (HOST_EXE_REL, WIZARD_EXE_REL, TRAY_EXE_REL, CUSTOM_EXPORT_REL)
     seen = {}
     archive_line_seen = False
     for number, raw_line in enumerate(
@@ -499,7 +508,7 @@ def verify_release_sums(sums_path, archive_name, archive_hash, package_root, ver
     return seen
 
 
-def build_package(root, out_dir, host_exe=None, wizard_exe=None):
+def build_package(root, out_dir, host_exe=None, wizard_exe=None, tray_exe=None):
     root = Path(root).resolve()
     out_dir = Path(out_dir).resolve()
     version = read_version_from_file(root / "VERSION")
@@ -508,18 +517,19 @@ def build_package(root, out_dir, host_exe=None, wizard_exe=None):
 
     host_exe = Path(host_exe).resolve() if host_exe else root / HOST_EXE_REL
     wizard_exe = Path(wizard_exe).resolve() if wizard_exe else root / WIZARD_EXE_REL
-    for label, path in (("host", host_exe), ("wizard", wizard_exe)):
+    tray_exe = Path(tray_exe).resolve() if tray_exe else root / TRAY_EXE_REL
+    for label, path in (("host", host_exe), ("wizard", wizard_exe), ("tray", tray_exe)):
         if not path.is_file() or path.stat().st_size == 0:
             raise PackageError(
                 f"Eseguibile {label} mancante o vuoto: {path}. "
-                "Eseguire host/build.ps1 e host/build-wizard.ps1."
+                "Eseguire host/build.ps1, host/build-wizard.ps1 e host/build-tray.ps1."
             )
 
     tracked = git_tracked_files(root)
     if not tracked:
         raise PackageError("Nessun file tracciato da git: impossibile creare il pacchetto.")
     for required in VERSIONED_FILES:
-        if required in (HOST_EXE_REL, WIZARD_EXE_REL):
+        if required in (HOST_EXE_REL, WIZARD_EXE_REL, TRAY_EXE_REL):
             continue
         if required not in tracked:
             raise PackageError(
@@ -548,7 +558,7 @@ def build_package(root, out_dir, host_exe=None, wizard_exe=None):
         # Verifica che i file obbligatori siano davvero presenti nella copia
         # (gli eseguibili host/wizard vengono aggiunti subito sotto).
         for required in VERSIONED_FILES:
-            if required in (HOST_EXE_REL, WIZARD_EXE_REL):
+            if required in (HOST_EXE_REL, WIZARD_EXE_REL, TRAY_EXE_REL):
                 continue
             if not (staging_root / required).is_file():
                 raise PackageError(f"File obbligatorio mancante nel pacchetto: {required}")
@@ -559,6 +569,9 @@ def build_package(root, out_dir, host_exe=None, wizard_exe=None):
         wizard_dest = staging_root / WIZARD_EXE_REL
         wizard_dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wizard_exe, wizard_dest)
+        tray_dest = staging_root / TRAY_EXE_REL
+        tray_dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(tray_exe, tray_dest)
 
         host_zip_path = staging_root / host_zip_rel(version)
         deterministic_zip(
@@ -594,6 +607,7 @@ def build_package(root, out_dir, host_exe=None, wizard_exe=None):
         "release_sums": sums_path,
         "host_sha256": summary["host_sha256"],
         "wizard_sha256": summary["wizard_sha256"],
+        "tray_sha256": summary["tray_sha256"],
         "host_zip_sha256": summary["host_zip_sha256"],
         "host_zip": host_zip_rel(version),
         "export_sha256": summary["export_sha256"],
@@ -706,6 +720,7 @@ def verify_package_dir(package_root):
         "files": len(expected) + 1,
         "host_sha256": sha256_file(package_root / HOST_EXE_REL),
         "wizard_sha256": sha256_file(package_root / WIZARD_EXE_REL),
+        "tray_sha256": sha256_file(package_root / TRAY_EXE_REL),
         "host_zip_sha256": sha256_file(package_root / host_zip_rel(version)),
         "export_sha256": sha256_file(package_root / CUSTOM_EXPORT_REL),
     }
@@ -776,6 +791,7 @@ def print_summary(summary, archive=None):
         print(f"SHA-256 pacchetto: {summary.get('archive_sha256') or sha256_file(archive)}")
     print(f"Host HomeCanvasPcStats.exe SHA-256: {summary['host_sha256']}")
     print(f"Wizard PFMonitor.Setup.exe SHA-256: {summary['wizard_sha256']}")
+    print(f"Tray PFMonitor.Tray.exe SHA-256: {summary['tray_sha256']}")
     print(f"ZIP self-contained host SHA-256: {summary['host_zip_sha256']}")
     print(f"Export Custom widget SHA-256: {summary['export_sha256']}")
     print(f"File verificati: {summary['files']}")
@@ -789,6 +805,7 @@ def main(argv=None):
                         help="verifica una cartella estratta o lo ZIP del pacchetto")
     parser.add_argument("--host-exe", help="eseguibile host alternativo (solo per test)")
     parser.add_argument("--wizard-exe", help="eseguibile wizard alternativo (solo per test)")
+    parser.add_argument("--tray-exe", help="eseguibile indicatore tray alternativo (solo per test)")
     args = parser.parse_args(argv)
     try:
         if args.verify:
@@ -801,6 +818,7 @@ def main(argv=None):
             Path(args.out),
             host_exe=args.host_exe,
             wizard_exe=args.wizard_exe,
+            tray_exe=args.tray_exe,
         )
         print(f"Pacchetto creato: {result['archive']}")
         print(f"File checksum di release: {result['release_sums']}")
@@ -810,6 +828,7 @@ def main(argv=None):
                 "archive_sha256": result["archive_sha256"],
                 "host_sha256": result["host_sha256"],
                 "wizard_sha256": result["wizard_sha256"],
+                "tray_sha256": result["tray_sha256"],
                 "host_zip_sha256": result["host_zip_sha256"],
                 "export_sha256": result["export_sha256"],
                 "files": result["files"],
