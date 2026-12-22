@@ -790,7 +790,13 @@ Run-Test 'Wizard statico: build self-contained, UAC, impronta, nessun flusso CA/
     Assert-True ($wizard -notmatch 'CaCertificateGuard|BuildRotateCa|RotateCaAsync|PagePanelCa|RefreshCaPage|_activePanelCaCommands') 'nessun flusso CA nel wizard'
     Assert-True ($wizard -notmatch 'ProcessRunner\.RunVisibleConsole|install-panel-ca\.sh|OpenSSH') 'nessun flusso OpenSSH/scp/ssh CA nel wizard'
     Assert-True ($wizard -notmatch 'LocalSystem') 'nessun uso di LocalSystem'
-    Assert-True ($wizard -notmatch 'Invoke-WebRequest|DownloadFile|WebClient|Start-BITSTransfer') 'nessun download automatico'
+    Assert-True ($wizard -notmatch 'Invoke-WebRequest|DownloadFile|WebClient|Start-BITSTransfer') 'nessun download PowerShell o silenzioso'
+    Assert-True ($wizard -match 'PawnIoDownloadPolicy\.BuildConsentText') 'consenso esplicito prima del download PawnIO'
+    Assert-True ($wizard -match 'DownloadPawnIoAsync') 'azione esplicita di download PawnIO nel wizard'
+    Assert-True ($wizard -match 'PawnIoDownloadService') 'download tramite servizio dedicato con TLS standard'
+    Assert-True ($wizard -match 'DiscardDownloadedPawnIoFile') 'pulizia del file temporaneo scaricato'
+    Assert-True ($wizard -match 'PawnIoPolicy\.Validate') 'verifica sempre hash/versione/firma prima dell''esecuzione'
+    Assert-True ($wizard -match 'MessageBoxDefaultButton\.Button2') 'conferme predefinite su No'
     Assert-True ($wizard -notmatch 'Start-Transcript') 'nessuna trascrizione su file'
     Assert-True ($wizard -notmatch 'WriteAllText\([^\)]*[Tt]oken|AppendAllText\([^\)]*[Tt]oken') 'token mai scritto su file'
     Assert-True ($wizard -notmatch 'Console\.WriteLine[^\n]*[Tt]oken') 'token mai stampato su console'
@@ -812,7 +818,17 @@ Run-Test 'Wizard statico: build self-contained, UAC, impronta, nessun flusso CA/
     Assert-True ($corePolicy -match 'https://github\.com/namazso/PawnIO') 'riferimento ufficiale PawnIO'
     Assert-True ($corePolicy -match 'LibreHardwareMonitor/wiki/PawnIO') 'riferimento wiki LibreHardwareMonitor'
     Assert-True ($corePolicy -match 'cpu_temp_unavailable') 'percorso senza PawnIO documentato'
-    Assert-True ($corePolicy -notmatch 'HttpClient|WebClient|WebRequest|Invoke-WebRequest|DownloadFile') 'nessun download nel core del wizard'
+    Assert-True ($corePolicy -notmatch 'HttpClient|WebClient|WebRequest|Invoke-WebRequest|DownloadFile') 'nessun download nel file policy'
+    $coreDownload = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup.Core\PawnIoDownload.cs'), [Text.Encoding]::UTF8)
+    Assert-True ($coreDownload -match 'https://github\.com/namazso/PawnIO\.Setup/releases/download/2\.2\.0/PawnIO_setup\.exe') 'URL ufficiale fisso 2.2.0 nel downloader'
+    Assert-True ($coreDownload -notmatch 'releases/latest|latest/download') 'nessun URL latest nel downloader'
+    Assert-True ($coreDownload -match 'AllowAutoRedirect|IsAllowedRedirectUri') 'redirect gestiti con allowlist'
+    Assert-True ($coreDownload -match '1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032|PawnIoPolicy\.ExpectedSha256') 'hash atteso usato dal downloader'
+    Assert-True ($coreDownload -notmatch 'ServerCertificateCustomValidationCallback|DangerousAcceptAnyServerCertificateValidator') 'nessun bypass TLS nel downloader'
+    $downloadService = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup\PawnIoDownloadService.cs'), [Text.Encoding]::UTF8)
+    Assert-True ($downloadService -match 'AllowAutoRedirect = false') 'redirect automatici disabilitati'
+    Assert-True ($downloadService -match 'PawnIoDownloader') 'servizio wizard usa il downloader verificato'
+    Assert-True ($downloadService -notmatch 'ServerCertificateCustomValidationCallback|DangerousAcceptAnyServerCertificateValidator') 'nessun bypass TLS nel servizio di download'
 
     foreach ($scanRoot in @((Join-Path $root 'host'), (Join-Path $root 'tools'), (Join-Path $root 'exports'))) {
         $pawnArtifacts = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File -Filter 'PawnIO_setup.exe' -ErrorAction SilentlyContinue)

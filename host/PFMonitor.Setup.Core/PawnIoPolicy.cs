@@ -19,7 +19,8 @@ public sealed record PawnIoValidationResult(bool IsValid, IReadOnlyList<string> 
 
 /// <summary>
 /// Regole della scelta PawnIO: versione 2.2.0 verificata in Fase 0, hash SHA-256 e firma Authenticode namazso.eu.
-/// Il wizard non scarica né include l'artefatto e non modifica HVCI o blocklist dei driver.
+/// Il wizard può scaricare l'installer ufficiale solo dopo consenso esplicito (#43), verifica sempre
+/// hash/versione/firma prima dell'esecuzione e non include l'artefatto; non modifica HVCI o blocklist dei driver.
 /// </summary>
 public static class PawnIoPolicy
 {
@@ -28,6 +29,7 @@ public static class PawnIoPolicy
     public const string ExpectedSha256 = "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032";
     public const string ExpectedSigner = "namazso.eu";
     public const string OfficialRepositoryUrl = "https://github.com/namazso/PawnIO";
+    public const string OfficialDownloadUrl = PawnIoDownloadPolicy.OfficialDownloadUrl;
     public const string OfficialWikiUrl = "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/wiki/PawnIO";
     public const string EvidenceReportPath = "docs/fase-0-report.md";
     public const string AclEvidenceReportPath = "docs/fase-3-pawnio-acl-report.md";
@@ -42,7 +44,7 @@ public static class PawnIoPolicy
         }
 
         if (string.IsNullOrWhiteSpace(info.FilePath) || !File.Exists(info.FilePath))
-            problems.Add("File installer PawnIO non trovato. Selezionare il file ufficiale PawnIO_setup.exe scaricato dalla fonte ufficiale.");
+            problems.Add("File installer PawnIO non trovato. Selezionare il file ufficiale PawnIO_setup.exe scaricato dalla fonte ufficiale oppure usare il download guidato con consenso.");
 
         var sha = (info.Sha256 ?? string.Empty).Trim();
         if (!string.Equals(sha, ExpectedSha256, StringComparison.OrdinalIgnoreCase))
@@ -100,10 +102,10 @@ public static class PawnIoPolicy
     }
 
     public static string BuildExplanationText()
-        => "PawnIO è un driver di terze parti open source e firmato digitalmente, usato da LibreHardwareMonitor per leggere i sensori della CPU. Non è un programma malevolo, ma è un driver di terze parti: richiede consenso esplicito, privilegi di amministratore e verifica dell'artefatto. Il wizard non scarica nulla, non include l'artefatto nel pacchetto e non disabilita HVCI né la blocklist dei driver.";
+        => "PawnIO è un driver di terze parti open source e firmato digitalmente, usato da LibreHardwareMonitor per leggere i sensori della CPU. Non è un programma malevolo, ma è un driver di terze parti: richiede consenso esplicito, privilegi di amministratore e verifica dell'artefatto. Il wizard può scaricare l'installer ufficiale 2.2.0 solo dopo un'azione e un consenso esplicito dell'utente (nessun download automatico o silenzioso), verifica sempre SHA-256, versione file e firma Authenticode prima di eseguirlo e non include l'artefatto nel pacchetto; non disabilita HVCI né la blocklist dei driver.";
 
     public static string BuildVerifiedDataText()
-        => $"Dati verificati in Fase 0: PawnIO {ExpectedVersionDisplay}, SHA-256 {ExpectedSha256}, firma Authenticode {ExpectedSigner}, versione file {ExpectedFileVersion} (evidenze: {EvidenceReportPath}, {AclEvidenceReportPath}). Per una versione diversa serve nuova verifica/approvazione.";
+        => $"Dati verificati in Fase 0: PawnIO {ExpectedVersionDisplay}, SHA-256 {ExpectedSha256}, firma Authenticode {ExpectedSigner}, versione file {ExpectedFileVersion} (evidenze: {EvidenceReportPath}, {AclEvidenceReportPath}). Per una versione diversa serve nuova verifica/approvazione. Fonte ufficiale del download guidato: {OfficialDownloadUrl} (URL fisso 2.2.0; nessun URL latest).";
 
     public static string BuildWithoutPawnIoText()
         => "Senza PawnIO il widget funziona regolarmente per CPU %, GPU % e temperatura GPU; la temperatura CPU resterà n/d con codice cpu_temp_unavailable finché PawnIO non viene installato. Non è un errore bloccante: è possibile cambiare scelta in seguito dal wizard (Manutenzione) oppure installando PawnIO separatamente con consenso e rieseguendo l'installazione/verifica.";

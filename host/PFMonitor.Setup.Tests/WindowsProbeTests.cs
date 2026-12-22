@@ -192,6 +192,31 @@ public class WindowsProbeTests
                     .GetValue(form)!;
                 Assert.Equal("Copia impronta", copyFingerprintButton.Text);
                 Assert.False(copyFingerprintButton.Enabled);
+
+                var downloadButton = (Button)typeof(WizardForm)
+                    .GetField("_downloadPawnIoButton", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .GetValue(form)!;
+                Assert.Equal("Scarica installer ufficiale 2.2.0...", downloadButton.Text);
+                Assert.False(downloadButton.Enabled);
+                var installRadio = (RadioButton)typeof(WizardForm)
+                    .GetField("_pawnIoInstallRadio", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .GetValue(form)!;
+                installRadio.Checked = true;
+                Assert.True(downloadButton.Enabled, "pulsante download abilitato solo scegliendo Installa PawnIO");
+                var downloadStatus = (Label)typeof(WizardForm)
+                    .GetField("_pawnIoDownloadStatusLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .GetValue(form)!;
+                Assert.Contains("senza azione e conferma esplicita", downloadStatus.Text);
+                var pawnIoPanel = (Panel)typeof(WizardForm)
+                    .GetField("_pawnIoInstallPanel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .GetValue(form)!;
+                foreach (var control in pawnIoPanel.Controls.OfType<Control>())
+                {
+                    Assert.True(control.Right <= pawnIoPanel.ClientSize.Width + 2,
+                        $"controllo {control.GetType().Name} oltre il bordo destro del pannello PawnIO: Right={control.Right}, PanelWidth={pawnIoPanel.ClientSize.Width}, Text={control.Text}");
+                    Assert.True(control.Bottom <= pawnIoPanel.ClientSize.Height + 2,
+                        $"controllo {control.GetType().Name} oltre il bordo inferiore del pannello PawnIO: Bottom={control.Bottom}, PanelHeight={pawnIoPanel.ClientSize.Height}, Text={control.Text}");
+                }
                 foreach (var page in contentHost.Controls.OfType<Panel>())
                 {
                     foreach (var control in page.Controls.OfType<Control>())

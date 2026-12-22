@@ -74,7 +74,11 @@ official links.
   a new verification is required.
 
 PawnIO installation is separate, requires explicit user consent and
-hash/version/signature verification (wizard #39). Without PawnIO the service runs with least
+hash/version/signature verification (wizard #39/#43). The wizard can optionally download the
+official installer 2.2.0 only after explicit user action and consent from the fixed URL
+<https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe> (the official
+releases repository `namazso/PawnIO.Setup` is linked from <https://pawnio.eu>); the artifact is
+still never included in the package. Without PawnIO the service runs with least
 privilege and returns `cpu.temp: null` with `cpu_temp_unavailable`; the widget shows `n/d`
 for CPU temperature. The ACL exception for the `ROOT\PAWNIO\0000` device only for the virtual
 service account is applied by `install.ps1` and restored by `uninstall.ps1`; the
