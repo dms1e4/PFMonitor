@@ -169,35 +169,36 @@ jobs:
       - name: Build and verify the release package from a clean extraction
         shell: pwsh
         run: |
+          $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
           python tools/build_package.py --out "$env:RUNNER_TEMP\dist"
-          $zip = Join-Path $env:RUNNER_TEMP "dist\PFMonitor-0.1.0-windows-x64.zip"
-          $releaseSums = Join-Path $env:RUNNER_TEMP "dist\PFMonitor-0.1.0-SHA256SUMS.txt"
+          $zip = Join-Path $env:RUNNER_TEMP "dist\PFMonitor-$version-windows-x64.zip"
+          $releaseSums = Join-Path $env:RUNNER_TEMP "dist\PFMonitor-$version-SHA256SUMS.txt"
           $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
           $lines = @(Get-Content -LiteralPath $releaseSums)
-          if ($lines.Count -lt 4) { throw "PFMonitor-0.1.0-SHA256SUMS.txt incompleto" }
-          if ($lines[0] -ne "$sha  PFMonitor-0.1.0-windows-x64.zip") {
-            throw "SHA-256 dell'archivio non corrispondente a PFMonitor-0.1.0-SHA256SUMS.txt"
+          if ($lines.Count -lt 5) { throw "PFMonitor-$version-SHA256SUMS.txt incompleto" }
+          if ($lines[0] -ne "$sha  PFMonitor-$version-windows-x64.zip") {
+            throw "SHA-256 dell'archivio non corrispondente a PFMonitor-$version-SHA256SUMS.txt"
           }
           $clean = Join-Path $env:RUNNER_TEMP "package-clean"
           if (Test-Path -LiteralPath $clean) { Remove-Item -LiteralPath $clean -Recurse -Force }
           Expand-Archive -LiteralPath $zip -DestinationPath $clean
-          $root = Join-Path $clean "PFMonitor-0.1.0"
+          $root = Join-Path $clean "PFMonitor-$version"
           $hostSha = (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe").Hash.ToLowerInvariant()
           $wizardSha = (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe").Hash.ToLowerInvariant()
           $traySha = (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\host\artifacts\publish\tray-win-x64\PFMonitor.Tray.exe").Hash.ToLowerInvariant()
           $exportSha = (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\exports\dms1e4_pc_stats_custom.dart").Hash.ToLowerInvariant()
           $expectedLines = @(
-            "$sha  PFMonitor-0.1.0-windows-x64.zip",
-            "$hostSha  PFMonitor-0.1.0/host/artifacts/publish/win-x64/HomeCanvasPcStats.exe",
-            "$wizardSha  PFMonitor-0.1.0/host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe",
-            "$traySha  PFMonitor-0.1.0/host/artifacts/publish/tray-win-x64/PFMonitor.Tray.exe",
-            "$exportSha  PFMonitor-0.1.0/exports/dms1e4_pc_stats_custom.dart"
+            "$sha  PFMonitor-$version-windows-x64.zip",
+            "$hostSha  PFMonitor-$version/host/artifacts/publish/win-x64/HomeCanvasPcStats.exe",
+            "$wizardSha  PFMonitor-$version/host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe",
+            "$traySha  PFMonitor-$version/host/artifacts/publish/tray-win-x64/PFMonitor.Tray.exe",
+            "$exportSha  PFMonitor-$version/exports/dms1e4_pc_stats_custom.dart"
           )
           foreach ($line in $expectedLines) {
-            if ($lines -notcontains $line) { throw "Riga mancante o errata in PFMonitor-0.1.0-SHA256SUMS.txt: $line" }
+            if ($lines -notcontains $line) { throw "Riga mancante o errata in PFMonitor-$version-SHA256SUMS.txt: $line" }
           }
           $legacy = @($lines | Where-Object { $_ -match 'private\.zip|install-panel-ca\.sh|PawnIO' })
-          if ($legacy.Count -ne 0) { throw "Riferimenti vietati in PFMonitor-0.1.0-SHA256SUMS.txt" }
+          if ($legacy.Count -ne 0) { throw "Riferimenti vietati in PFMonitor-$version-SHA256SUMS.txt" }
           powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\verify-package.ps1" -PackageRoot $root
           if ($LASTEXITCODE -ne 0) { throw "verify-package.ps1 non riuscito (exit $LASTEXITCODE)" }
           python tools/build_package.py --verify $zip
@@ -208,7 +209,8 @@ jobs:
       - name: Install, verify and uninstall the host from the clean package
         shell: pwsh
         run: |
-          $root = Join-Path $env:RUNNER_TEMP "package-clean\PFMonitor-0.1.0"
+          $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          $root = Join-Path $env:RUNNER_TEMP "package-clean\PFMonitor-$version"
           $netProfile = $null
           $addr = $null
           foreach ($candidateProfile in Get-NetConnectionProfile) {

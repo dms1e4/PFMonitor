@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 <#
-Builds and verifies the complete PFMonitor 0.1.0 release package (#27, #42).
+Builds and verifies the complete PFMonitor 0.2.0 release package (#27, #42).
 
 Run on Windows from a clean checkout of the commit to tag (git working tree
 without changes; build outputs are ignored). The script:
@@ -11,7 +11,7 @@ without changes; build outputs are ignored). The script:
   the installer script tests and the widget compatibility is checked by CI on
   the pinned app-ref;
 - runs host/build.ps1, host/build-wizard.ps1 and host/build-tray.ps1 and checks the built versions;
-- builds PFMonitor-0.1.0-windows-x64.zip and PFMonitor-0.1.0-SHA256SUMS.txt
+- builds PFMonitor-0.2.0-windows-x64.zip and PFMonitor-0.2.0-SHA256SUMS.txt
   with tools/build_package.py (forbidden files, secrets, PawnIO, legacy CA
   scripts, links and SHA-256 rules are enforced);
 - extracts the archive into a new temporary folder, verifies it with

@@ -9,8 +9,8 @@ public class HostSkeletonTests
     public void HostInfoExposesSemanticVersion()
     {
         Assert.Equal("HomeCanvasPcStats", HostInfo.Product);
-        Assert.Equal("0.1.0", HostInfo.Version);
-        Assert.Equal("HomeCanvasPcStats 0.1.0", HostInfo.Banner);
+        Assert.Equal("0.2.0", HostInfo.Version);
+        Assert.Equal("HomeCanvasPcStats 0.2.0", HostInfo.Banner);
     }
 
     [Fact]
@@ -28,7 +28,7 @@ public class HostSkeletonTests
             Console.SetOut(original);
         }
 
-        Assert.Equal("HomeCanvasPcStats 0.1.0", stdout.ToString().Trim());
+        Assert.Equal("HomeCanvasPcStats 0.2.0", stdout.ToString().Trim());
     }
 
     [Fact]

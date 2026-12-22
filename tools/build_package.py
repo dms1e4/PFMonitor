@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and verify the public PFMonitor 0.1.0 release package (#27, #42).
+"""Build and verify the public PFMonitor 0.2.0 release package (#27, #42).
 
 The release package contains the monorepo sources (tracked files only), the
 prebuilt self-contained `win-x64` host executable, the guided Windows wizard
@@ -9,7 +9,7 @@ generated certificates. Next to the archive it writes the release checksum
 asset `PFMonitor-<version>-SHA256SUMS.txt` in `sha256sum` format.
 
     python3 tools/build_package.py [--out dist]
-    python3 tools/build_package.py --verify dist/PFMonitor-0.1.0-windows-x64.zip
+    python3 tools/build_package.py --verify dist/PFMonitor-0.2.0-windows-x64.zip
 
 Exit code 0 only when the package (or the verification) succeeds. Only
 Python's standard library, git and the prebuilt Windows executables built by

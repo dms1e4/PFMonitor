@@ -161,7 +161,7 @@ public sealed class PawnIoDownloader
         {
             Timeout = _timeout,
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("PFMonitor-Setup/0.1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("PFMonitor-Setup/0.2.0");
 
         var currentUri = new Uri(PawnIoDownloadPolicy.OfficialDownloadUrl, UriKind.Absolute);
         var moved = false;

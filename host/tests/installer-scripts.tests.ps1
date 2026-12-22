@@ -254,7 +254,7 @@ Run-Test 'Write-Utf8FileAtomic crea e sostituisce senza BOM ne residui' {
 
 Run-Test 'Indicatore tray: comando avvio, registro e pulizia selettiva' {
     $trayExe = 'C:\Program Files\PFMonitor\PFMonitor.Tray.exe'
-    $packageRoot = 'C:\PFMonitor\PFMonitor-0.1.0'
+    $packageRoot = 'C:\PFMonitor\PFMonitor-0.2.0'
     $command = Get-TrayStartupCommand -TrayExePath $trayExe -PackageRoot $packageRoot
     Assert-Equal ('"{0}" --package-root "{1}"' -f $trayExe, $packageRoot) $command 'comando Run quotato'
     Assert-True ($command -notmatch 'token|server\.key|server\.crt') 'nessun segreto nel comando Run'

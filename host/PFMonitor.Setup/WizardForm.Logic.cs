@@ -275,7 +275,7 @@ internal sealed partial class WizardForm
     {
         var builder = new StringBuilder();
         builder.AppendLine("Percorso pacchetto: " + _paths.PackageRoot);
-        builder.AppendLine("Wizard: PFMonitor.Setup 0.1.0 (richiede privilegi di amministratore/UAC). Script riusati: host\\install.ps1, host\\Installer*.ps1, host\\InstallerVerify.ps1, host\\uninstall.ps1.");
+        builder.AppendLine("Wizard: PFMonitor.Setup 0.2.0 (richiede privilegi di amministratore/UAC). Script riusati: host\\install.ps1, host\\Installer*.ps1, host\\InstallerVerify.ps1, host\\uninstall.ps1.");
         builder.AppendLine();
         if (_inspection.MissingRequiredFiles.Count > 0)
         {

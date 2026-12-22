@@ -1,10 +1,10 @@
 #Requires -Version 5.1
 <#
-Verifica il pacchetto di release PFMonitor 0.1.0 estratto (Fase 6, issue #27/#42).
+Verifica il pacchetto di release PFMonitor 0.2.0 estratto (Fase 6, issue #27/#42).
 
 Controlla:
 - VERSION e coerenza delle versioni dei progetti host, wizard, indicatore tray e core tray;
-- versione e metadati del widget dms1e4_pc_stats 0.5.2 (corrente; 0.5.1 nel pacchetto v0.1.0 pubblicato) e export Custom single-file;
+- versione e metadati del widget dms1e4_pc_stats 0.5.2 e export Custom single-file;
 - SHA256SUMS.txt: impronte di tutti i file, assenza di file mancanti o aggiunti;
 - presenza di host, wizard, indicatore tray, ZIP self-contained dell'host, script, widget, README, licenze e documentazione;
 - assenza di PawnIO, token, chiavi private, certificati, script CA obsoleti e file di build vietati;
@@ -14,7 +14,7 @@ Controlla:
 Uso (dalla cartella estratta del pacchetto):
   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-package.ps1
 oppure:
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-package.ps1 -PackageRoot C:\PFMonitor\PFMonitor-0.1.0
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-package.ps1 -PackageRoot C:\PFMonitor\PFMonitor-0.2.0
 
 Non modifica nulla e non richiede privilegi di amministratore.
 #>
