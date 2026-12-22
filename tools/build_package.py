@@ -34,7 +34,7 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 SHA_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})  (.+)$")
 FIXED_ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 WIDGET_ID = "dms1e4_pc_stats"
-WIDGET_VERSION = "0.5.1"
+WIDGET_VERSION = "0.5.2"
 
 HOST_EXE_REL = "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe"
 WIZARD_EXE_REL = "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe"

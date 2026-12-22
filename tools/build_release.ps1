@@ -4,7 +4,7 @@ Builds and verifies the complete PFMonitor 0.1.0 release package (#27, #42).
 
 Run on Windows from a clean checkout of the commit to tag (git working tree
 without changes; build outputs are ignored). The script:
-- checks the clean git checkout, VERSION and widget metadata (0.5.1);
+- checks the clean git checkout, VERSION and widget metadata (0.5.2);
 - runs export_custom_widget.py --check, catalogue.py check and
   catalogue.py check --app against the HomeCanvas checkout (-AppDir or .app);
 - runs the Python tool tests, the .NET tests (Core, Host, Setup.Core, Setup),

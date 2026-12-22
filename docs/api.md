@@ -104,7 +104,7 @@ All keys marked as required must be present; nullable numeric values may be `nul
 | Code | Meaning |
 |---|---|
 | `cpu_usage_unavailable` | CPU usage cannot be computed (baseline not ready or read error). |
-| `cpu_temp_unavailable` | CPU temperature unavailable: missing sensor or PawnIO device not installed, not accessible or with ACL not configured for the service account. |
+| `cpu_temp_unavailable` | CPU temperature unavailable: missing sensor or PawnIO device not installed, not accessible or with ACL not configured for the service account. The widget shows `n/a` with the simple British English `CPU temperature unavailable` note and keeps the code and technical detail in its tooltip; the code remains in `issues` in the API payload. |
 | `gpu_usage_unavailable` | GPU usage unavailable: no LHM sensor and PDH fallback failed or adapter not identified. |
 | `gpu_temp_unavailable` | GPU temperature unavailable: no usable LHM sensor. |
 

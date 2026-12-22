@@ -48,6 +48,9 @@ class ExportTests(unittest.TestCase):
             "pcStatsTlsErrorMessage",
             "pcStatsUnauthorizedMessage",
             "pcStatsCpuTempUnavailableNote",
+            "CPU temperature unavailable",
+            "cpu_temp_unavailable",
+            "install.ps1 -Verify",
             "fetchPcStatsHealth",
             "/v1/health",
             "Check connection",
@@ -78,11 +81,37 @@ class ExportTests(unittest.TestCase):
             re.match(r"^[a-z][a-z0-9_]*\.dart$", "dms1e4_pc_stats_custom.dart")
         )
 
+    def test_no_bare_pfmonitor_issue_references_in_widget_or_export(self):
+        self.assertIn("dms1e4/PFMonitor#24", self.text)
+        self.assertIsNone(export.BARE_ISSUE_REF.search(self.text))
+        self.assertIsNone(export.BARE_ISSUE_REF.search(export.HEADER))
+        widget_root = export.WIDGET_DIR
+        text_files = []
+        for base, _dirs, files in os.walk(widget_root):
+            for name in files:
+                if name.endswith((".dart", ".json")):
+                    text_files.append(os.path.join(base, name))
+        self.assertTrue(text_files)
+        for path in sorted(text_files):
+            text = export._read(path)
+            match = export.BARE_ISSUE_REF.search(text)
+            self.assertIsNone(
+                match,
+                f"{os.path.relpath(path, export.ROOT)} contains bare issue "
+                f"reference {match.group(0) if match else ''}",
+            )
+
     def test_validation_refuses_own_import_missing_widget_type_and_oversize(self):
         good = self.text
         self.assertEqual(export.validate_export(good), [])
         self.assertTrue(
             export.validate_export("import 'pc_stats_api.dart';\n" + good)
+        )
+        self.assertTrue(
+            any(
+                "unqualified PFMonitor issue" in e
+                for e in export.validate_export(good + "\n// #61\n")
+            )
         )
         self.assertTrue(
             export.validate_export(

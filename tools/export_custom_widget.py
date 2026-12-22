@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate and check the single-file HomeCanvas Custom widget export (#24).
+"""Generate and check the single-file HomeCanvas Custom widget export (dms1e4/PFMonitor#24).
 
 The add-on in `widgets/dms1e4_pc_stats/` stays the multi-file canonical
 source. This tool bundles it with the pure Dart schema 1 parser
@@ -43,6 +43,7 @@ WIDGET_TYPES_DECL = re.compile(
     r"\n(?:///[^\n]*\n)*final\s+widgetTypes\s*=\s*<DashboardWidgetType>\[[^\]]*\]\s*;\s*$"
 )
 OWN_IMPORT = "pc_stats_api.dart"
+BARE_ISSUE_REF = re.compile(r"(?<!dms1e4/PFMonitor)#[0-9]+\b")
 ALLOWED_DART_LIBS = {
     "dart:async",
     "dart:collection",
@@ -56,7 +57,8 @@ ALLOWED_DART_LIBS = {
 
 HEADER = """// GENERATED FILE — do not edit by hand.
 // Single-file export of the HomeCanvas "PC stats" add-on for upload from the
-// editor's Custom widgets page on the pinned app-ref (see README.md, #24).
+// editor's Custom widgets page on the pinned app-ref (see README.md,
+// dms1e4/PFMonitor#24).
 // Canonical multi-file sources: widgets/dms1e4_pc_stats/.
 // Regenerate with: python3 tools/export_custom_widget.py
 """
@@ -198,6 +200,11 @@ def validate_export(text):
             errors.append(f"export contains forbidden legacy/Italian text: {term}")
     if "1.0.0-fake" in text or "test-only-fake-token" in text:
         errors.append("export contains test-only token or host fixture data")
+    for match in BARE_ISSUE_REF.finditer(text):
+        errors.append(
+            "export contains unqualified PFMonitor issue reference "
+            f"'{match.group(0)}'; use dms1e4/PFMonitor#N"
+        )
     return errors
 
 
