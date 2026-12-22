@@ -841,7 +841,9 @@ Run-Test 'Wizard statico: build self-contained, UAC, impronta, nessun flusso CA/
     Assert-True ($trayText -notmatch 'LocalSystem') 'nessun uso di LocalSystem nel tray'
     Assert-True ($trayText -match 'HomeCanvasPcStats') 'tray indica il nome del servizio'
 
-    $wizard = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup\WizardForm.cs'), [Text.Encoding]::UTF8)
+    $wizardSources = @(Get-ChildItem -LiteralPath (Join-Path $hostDir 'PFMonitor.Setup') -File -Filter '*.cs')
+    $wizard = ($wizardSources | ForEach-Object { [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8) }) -join "`n"
+    $wizardDialog = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup\WizardDialog.cs'), [Text.Encoding]::UTF8)
     Assert-True ($wizard -match 'TokenVault') 'token gestito da TokenVault in memoria'
     Assert-True ($wizard -match '_tokenVault\.Redact') 'output/log sanitizzati con redazione token'
     Assert-True ($wizard -match 'TokenPlaceholder|MaskedDisplay|TryCopyTo') 'token mascherato con copia senza scrittura'
@@ -864,10 +866,27 @@ Run-Test 'Wizard statico: build self-contained, UAC, impronta, nessun flusso CA/
     Assert-True ($wizard -match 'PawnIoDownloadService') 'download tramite servizio dedicato con TLS standard'
     Assert-True ($wizard -match 'DiscardDownloadedPawnIoFile') 'pulizia del file temporaneo scaricato'
     Assert-True ($wizard -match 'PawnIoPolicy\.Validate') 'verifica sempre hash/versione/firma prima dell''esecuzione'
-    Assert-True ($wizard -match 'MessageBoxDefaultButton\.Button2') 'conferme predefinite su No'
+    Assert-True ($wizard -match 'WizardDialog\.Confirm') 'conferme azioni delicate con dialogo applicativo coerente'
+    Assert-True ($wizard -match 'WizardDialog\.ShowMessage') 'messaggi informativi/errore con dialogo applicativo'
+    Assert-True ($wizardDialog -match 'AcceptButton = _cancelButton') 'dialogo: Invio attiva Annulla/Chiudi'
+    Assert-True ($wizardDialog -match 'CancelButton = _cancelButton') 'dialogo: Esc attiva Annulla/Chiudi'
+    Assert-True ($wizardDialog -match [regex]::Escape('Shown += (_, _) => _cancelButton.Focus();')) 'dialogo: focus iniziale su Annulla/Chiudi'
+    Assert-True ($wizardDialog -notmatch 'AcceptButton\s*=\s*_confirmButton|MessageBoxDefaultButton\.Button1') 'nessuna conferma predefinita su azione delicata'
+    Assert-True ($wizard -match 'WizardTheme\.Accent') 'tema grafico centralizzato (palette Blu Fluent/HomeCanvas)'
+    Assert-True ($wizard -match 'WizardStrings\.') 'testi UI centralizzati per la traduzione (#28)'
+    Assert-True ($wizard -match 'WizardTheme\.CreateAppIcon') 'icona vettoriale locale senza asset esterni'
+    Assert-True ($wizard -match 'SetTestScale') 'test layout DPI 200% nel wizard'
+    foreach ($sourceFile in $wizardSources) {
+        if ($sourceFile.Name -ne 'Program.cs') {
+            $sourceText = [IO.File]::ReadAllText($sourceFile.FullName, [Text.Encoding]::UTF8)
+            Assert-True ($sourceText -notmatch 'MessageBox\.Show') "nessun MessageBox.Show in $($sourceFile.Name) (dialoghi applicativi coerenti)"
+        }
+    }
     Assert-True ($wizard -notmatch 'Start-Transcript') 'nessuna trascrizione su file'
     Assert-True ($wizard -notmatch 'WriteAllText\([^\)]*[Tt]oken|AppendAllText\([^\)]*[Tt]oken') 'token mai scritto su file'
     Assert-True ($wizard -notmatch 'Console\.WriteLine[^\n]*[Tt]oken') 'token mai stampato su console'
+    Assert-True ($wizard -notmatch 'PackageReference|packages\.config') 'nessuna nuova dipendenza NuGet nel wizard'
+    Assert-True ($wizard -notmatch 'http://[^"'']*\.(png|jpg|ico|svg)|https://[^"'']*\.(png|jpg|ico|svg)') 'nessun asset remoto nel wizard'
 
     $coreCommand = [IO.File]::ReadAllText((Join-Path $hostDir 'PFMonitor.Setup.Core\CommandBuilder.cs'), [Text.Encoding]::UTF8)
     Assert-True ($coreCommand -notmatch 'install-panel-ca\.sh|BuildPanelCaCommands|BuildRotateCa|ssh -t|scp ') 'nessun comando CA/SSH nel core'
