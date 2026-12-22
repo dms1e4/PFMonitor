@@ -99,6 +99,24 @@ internal static class WizardIcons
         }
     }
 
+    public static Size MeasureBadge(string text, Font font, float scale)
+    {
+        var measured = TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        return new Size(measured.Width + (int)Math.Round(14 * scale), measured.Height + (int)Math.Round(6 * scale));
+    }
+
+    public static Size DrawBadge(Graphics graphics, int x, int y, string text, Font font, BadgeKind kind, float scale)
+    {
+        var size = MeasureBadge(text, font, scale);
+        var (back, fore, _) = WizardTheme.BannerColors(kind);
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = WizardTheme.RoundedRect(new RectangleF(x, y, size.Width, size.Height), size.Height / 2f))
+        using (var fill = new SolidBrush(back))
+            graphics.FillPath(fill, path);
+        TextRenderer.DrawText(graphics, text, font, new Rectangle(x, y, size.Width, size.Height), fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        return size;
+    }
+
     public static void DrawChevron(Graphics graphics, RectangleF rect, Color color, bool down, float stroke)
     {
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -254,14 +272,38 @@ internal sealed class WizardCheckBox : CheckBox
 /// <summary>Pagina scorrevole con contenuto centrato, margini scalati e layout verticale calcolato.</summary>
 internal sealed class WizardPage : Panel
 {
+    private readonly VScrollBar _scrollBar;
+    private readonly HashSet<Control> _wheelHooked = new();
     private bool _layingOut;
+    private bool _updatingScroll;
+    private int _offset;
+    private int _contentX;
+    private int _contentTop = 16;
+    private int _contentBottom = 24;
+    private int _contentWidth = 220;
+    private int _contentHeight = 1;
 
     public WizardPage()
     {
-        Content = new Panel { BackColor = WizardTheme.WindowBack };
         BackColor = WizardTheme.WindowBack;
+        Content = new Panel { BackColor = WizardTheme.WindowBack, TabIndex = 0 };
         Controls.Add(Content);
-        AutoScroll = true;
+        _scrollBar = new VScrollBar
+        {
+            Visible = false,
+            TabIndex = 1,
+            TabStop = true,
+            AccessibleName = "Scorrimento verticale della pagina",
+            AccessibleDescription = "Scorre il contenuto della pagina corrente.",
+        };
+        _scrollBar.ValueChanged += (_, _) =>
+        {
+            if (_updatingScroll)
+                return;
+            _offset = _scrollBar.Value;
+            PositionContent();
+        };
+        Controls.Add(_scrollBar);
     }
 
     public Panel Content { get; }
@@ -271,33 +313,146 @@ internal sealed class WizardPage : Panel
     public int HorizontalMargin { get; set; } = 24;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int MaxContentWidth { get; set; } = 1120;
+    public int ScrollOffset => _offset;
+    public bool HasVerticalScroll => _scrollBar.Visible;
+    internal VScrollBar ScrollBar => _scrollBar;
 
     public void Relayout() => PerformLayout();
+
+    public void ScrollToTop() => ScrollTo(0);
+
+    public void ScrollTo(int offset)
+    {
+        var viewport = Math.Max(1, ClientSize.Height);
+        var maxOffset = Math.Max(0, _contentTop + _contentHeight + _contentBottom - viewport);
+        _offset = Math.Clamp(offset, 0, maxOffset);
+        if (_scrollBar.Visible)
+        {
+            _updatingScroll = true;
+            try
+            {
+                var maxValue = Math.Max(_scrollBar.Minimum, _scrollBar.Maximum - _scrollBar.LargeChange + 1);
+                _scrollBar.Value = Math.Clamp(_offset, _scrollBar.Minimum, maxValue);
+                _offset = _scrollBar.Value;
+            }
+            finally
+            {
+                _updatingScroll = false;
+            }
+        }
+        PositionContent();
+    }
+
+    private void PositionContent()
+    {
+        var target = new Rectangle(_contentX, _contentTop - _offset, _contentWidth, _contentHeight);
+        if (Content.Bounds != target)
+            Content.Bounds = target;
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        ScrollFromWheel(e);
+        base.OnMouseWheel(e);
+    }
+
+    private void ScrollFromWheel(MouseEventArgs e)
+    {
+        if (!_scrollBar.Visible)
+            return;
+        var notches = e.Delta / 120f;
+        var step = Math.Max(WizardTheme.S(this, 72), _scrollBar.SmallChange * 2);
+        var amount = (int)Math.Round(-notches * step);
+        if (amount != 0)
+            ScrollTo(_offset + amount);
+        if (e is HandledMouseEventArgs handled)
+            handled.Handled = true;
+    }
+
+    private void HookWheel(Control root)
+    {
+        if (!_wheelHooked.Add(root))
+            return;
+        root.MouseWheel += OnDescendantMouseWheel;
+        foreach (Control child in root.Controls)
+            HookWheel(child);
+    }
+
+    private void OnDescendantMouseWheel(object? sender, MouseEventArgs e)
+    {
+        if (e is HandledMouseEventArgs { Handled: true })
+            return;
+        // Le caselle di testo multiriga con barra propria (log, istruzioni, riepilogo) gestiscono il proprio scorrimento.
+        if (sender is TextBox { Multiline: true, ScrollBars: not ScrollBars.None })
+            return;
+        ScrollFromWheel(e);
+    }
 
     protected override void OnLayout(LayoutEventArgs levent)
     {
         base.OnLayout(levent);
-        if (_layingOut)
+        if (_layingOut || _scrollBar is null)
             return;
         _layingOut = true;
         try
         {
             var scale = WizardTheme.ScaleOf(this);
             int S(int px) => (int)Math.Round(px * scale, MidpointRounding.AwayFromZero);
-            var scrollbar = VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
-            var available = Math.Max(S(200), ClientSize.Width - scrollbar);
-            var margin = S(HorizontalMargin);
-            var width = Math.Min(S(MaxContentWidth), Math.Max(S(220), available - margin * 2));
-            var x = Math.Max(margin, (available - width) / 2);
-            var height = LayoutPageContent?.Invoke(width) ?? 0;
             var top = S(16);
-            var contentBounds = new Rectangle(x, top, width, Math.Max(1, height));
-            if (Content.Bounds != contentBounds)
-                Content.Bounds = contentBounds;
-            var scrollSize = new Size(0, top + Math.Max(1, height) + S(24));
-            if (AutoScrollMinSize != scrollSize)
-                AutoScrollMinSize = scrollSize;
+            var bottom = S(24);
+            var margin = S(HorizontalMargin);
+            var viewportHeight = Math.Max(1, ClientSize.Height);
+            var scrollBarWidth = Math.Max(S(16), SystemInformation.VerticalScrollBarWidth);
+
+            var available = Math.Max(S(160), ClientSize.Width);
+            var width = Math.Min(S(MaxContentWidth), Math.Max(S(180), available - margin * 2));
+            var height = LayoutPageContent?.Invoke(width) ?? 0;
+            var needsScroll = top + height + bottom > viewportHeight;
+            if (needsScroll && ClientSize.Width > scrollBarWidth + S(160))
+            {
+                available = Math.Max(S(160), ClientSize.Width - scrollBarWidth);
+                width = Math.Min(S(MaxContentWidth), Math.Max(S(180), available - margin * 2));
+                height = LayoutPageContent?.Invoke(width) ?? 0;
+                needsScroll = top + height + bottom > viewportHeight;
+            }
+
+            _contentX = Math.Max(margin, (available - width) / 2);
+            _contentTop = top;
+            _contentBottom = bottom;
+            _contentWidth = width;
+            _contentHeight = Math.Max(1, height);
+
+            var totalHeight = _contentTop + _contentHeight + _contentBottom;
+            _scrollBar.Visible = needsScroll;
+            if (needsScroll)
+            {
+                var maxOffset = Math.Max(0, totalHeight - viewportHeight);
+                _updatingScroll = true;
+                try
+                {
+                    _scrollBar.Bounds = new Rectangle(ClientSize.Width - scrollBarWidth, 0, scrollBarWidth, viewportHeight);
+                    _scrollBar.Minimum = 0;
+                    _scrollBar.Maximum = Math.Max(1, totalHeight - 1);
+                    _scrollBar.LargeChange = Math.Max(1, Math.Min(viewportHeight, Math.Max(1, totalHeight - 1)));
+                    _scrollBar.SmallChange = Math.Max(1, S(40));
+                    var maxValue = Math.Max(_scrollBar.Minimum, _scrollBar.Maximum - _scrollBar.LargeChange + 1);
+                    _offset = Math.Clamp(_offset, 0, Math.Min(maxOffset, maxValue));
+                    _scrollBar.Value = Math.Clamp(_offset, _scrollBar.Minimum, maxValue);
+                    _offset = _scrollBar.Value;
+                }
+                finally
+                {
+                    _updatingScroll = false;
+                }
+            }
+            else
+            {
+                _offset = 0;
+            }
+
+            PositionContent();
             ApplyTabOrder(Content);
+            HookWheel(Content);
         }
         finally
         {
@@ -690,8 +845,11 @@ internal sealed class StatusBanner : Control
     private BannerKind _kind = BannerKind.Info;
     private string _headline = EmptyText;
     private string _body = EmptyText;
+    private string _badge = EmptyText;
+    private BadgeKind _badgeKind = BadgeKind.None;
     private Font? _headlineFont;
     private Font? _bodyFont;
+    private Font? _badgeFont;
 
     public StatusBanner()
     {
@@ -706,21 +864,32 @@ internal sealed class StatusBanner : Control
     {
         _headlineFont?.Dispose();
         _bodyFont?.Dispose();
+        _badgeFont?.Dispose();
         _headlineFont = new Font(Font, FontStyle.Bold);
         _bodyFont = new Font(Font.FontFamily, Math.Max(8f, Font.Size - 1f), FontStyle.Regular, GraphicsUnit.Point);
+        _badgeFont = new Font(Font.FontFamily, Math.Max(8f, Font.Size - 1.5f), FontStyle.Bold, GraphicsUnit.Point);
     }
 
     public BannerKind Kind => _kind;
     public string Headline => _headline;
     public string Body => _body;
-    public bool HasContent => !string.IsNullOrEmpty(_headline) || !string.IsNullOrEmpty(_body);
+    public string BadgeText => _badge;
+    public BadgeKind BadgeStyle => _badgeKind;
+    public bool HasContent => !string.IsNullOrEmpty(_headline) || !string.IsNullOrEmpty(_body) || !string.IsNullOrEmpty(_badge);
 
-    public void Set(BannerKind kind, string headline, string body = "")
+    public void Set(BannerKind kind, string headline, string body = "", BadgeKind badgeKind = BadgeKind.None, string? badge = null)
     {
         _kind = kind;
         _headline = headline ?? EmptyText;
         _body = body ?? EmptyText;
-        AccessibleName = _body.Length == 0 ? _headline : $"{_headline}. {_body}";
+        _badge = badge ?? EmptyText;
+        _badgeKind = _badge.Length == 0 ? BadgeKind.None : badgeKind == BadgeKind.None ? BadgeKind.Recommended : badgeKind;
+        var name = _headline;
+        if (_badge.Length > 0)
+            name = name.Length == 0 ? _badge : $"{_badge}: {name}";
+        if (_body.Length > 0)
+            name = name.Length == 0 ? _body : $"{name}. {_body}";
+        AccessibleName = name;
         AccessibleDescription = _kind switch
         {
             BannerKind.Success => "Esito positivo",
@@ -735,6 +904,8 @@ internal sealed class StatusBanner : Control
     {
         _headline = EmptyText;
         _body = EmptyText;
+        _badge = EmptyText;
+        _badgeKind = BadgeKind.None;
         AccessibleName = EmptyText;
         Invalidate();
     }
@@ -746,6 +917,52 @@ internal sealed class StatusBanner : Control
         Invalidate();
     }
 
+    private sealed record BannerTextLayout(bool BadgeInline, Size BadgeSize, int HeaderHeight, int HeadlineX, int HeadlineY, int HeadlineWidth, int HeadlineHeight, int BodyY, int BodyHeight);
+
+    private BannerTextLayout ComputeTextLayout(int textWidth)
+    {
+        var scale = WizardTheme.ScaleOf(this);
+        var badgeSize = _badge.Length > 0 ? WizardIcons.MeasureBadge(_badge, _badgeFont!, scale) : Size.Empty;
+        var badgeGap = WizardTheme.S(this, 8);
+        var lineGap = WizardTheme.S(this, 4);
+        var hasHeadline = _headline.Length > 0;
+        var inline = _badge.Length > 0 && hasHeadline &&
+                     badgeSize.Width + badgeGap + SingleLineWidth(_headline, _headlineFont!) <= textWidth;
+        var headerHeight = 0;
+        var headlineX = 0;
+        var headlineY = 0;
+        var headlineWidth = textWidth;
+        var headlineHeight = 0;
+        if (inline)
+        {
+            headlineWidth = Math.Max(1, textWidth - badgeSize.Width - badgeGap);
+            headlineHeight = Measure(_headline, _headlineFont!, headlineWidth);
+            headlineX = badgeSize.Width + badgeGap;
+            headlineY = Math.Max(0, (Math.Max(badgeSize.Height, headlineHeight) - headlineHeight) / 2);
+            headerHeight = Math.Max(badgeSize.Height, headlineHeight);
+        }
+        else
+        {
+            var y = 0;
+            if (_badge.Length > 0)
+            {
+                y += badgeSize.Height;
+                if (hasHeadline)
+                    y += lineGap;
+            }
+            if (hasHeadline)
+            {
+                headlineHeight = Measure(_headline, _headlineFont!, textWidth);
+                headlineY = y;
+                y += headlineHeight;
+            }
+            headerHeight = y;
+        }
+        var bodyHeight = _body.Length > 0 ? Measure(_body, _bodyFont!, textWidth) : 0;
+        var bodyY = headerHeight + (bodyHeight > 0 && headerHeight > 0 ? lineGap : 0);
+        return new BannerTextLayout(inline, badgeSize, headerHeight, headlineX, headlineY, headlineWidth, headlineHeight, bodyY, bodyHeight);
+    }
+
     public int MeasureHeight(int width)
     {
         if (!HasContent)
@@ -754,20 +971,15 @@ internal sealed class StatusBanner : Control
         var icon = WizardTheme.S(this, 22);
         var gap = WizardTheme.S(this, 10);
         var textWidth = Math.Max(WizardTheme.S(this, 40), width - pad * 2 - icon - gap);
-        var textHeight = 0;
-        if (_headline.Length > 0)
-            textHeight += Measure(_headline, _headlineFont!, textWidth);
-        if (_body.Length > 0)
-        {
-            if (textHeight > 0)
-                textHeight += WizardTheme.S(this, 4);
-            textHeight += Measure(_body, _bodyFont!, textWidth);
-        }
-        return pad * 2 + Math.Max(icon, textHeight);
+        var layout = ComputeTextLayout(textWidth);
+        return pad * 2 + Math.Max(icon, layout.HeaderHeight + layout.BodyHeight);
     }
 
     private static int Measure(string text, Font font, int width)
         => TextRenderer.MeasureText(text, font, new Size(Math.Max(1, width), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+
+    private static int SingleLineWidth(string text, Font font)
+        => TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -799,17 +1011,23 @@ internal sealed class StatusBanner : Control
 
         var textX = pad + icon + gap;
         var textWidth = Math.Max(1, Width - textX - pad);
-        var y = pad;
+        var layout = ComputeTextLayout(textWidth);
+        if (_badge.Length > 0)
+        {
+            var badgeY = layout.BadgeInline ? pad + (layout.HeaderHeight - layout.BadgeSize.Height) / 2 : pad;
+            WizardIcons.DrawBadge(graphics, textX, badgeY, _badge, _badgeFont!, _badgeKind, scale);
+        }
         if (_headline.Length > 0)
         {
-            var measured = TextRenderer.MeasureText(_headline, _headlineFont!, new Size(textWidth, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(graphics, _headline, _headlineFont!, new Rectangle(textX, y, textWidth, measured.Height + 2), textColor, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-            y += measured.Height + WizardTheme.S(this, 2);
+            TextRenderer.DrawText(graphics, _headline, _headlineFont!,
+                new Rectangle(textX + layout.HeadlineX, pad + layout.HeadlineY, layout.HeadlineWidth, layout.HeadlineHeight + 2),
+                textColor, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
         if (_body.Length > 0)
         {
-            var measured = TextRenderer.MeasureText(_body, _bodyFont!, new Size(textWidth, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(graphics, _body, _bodyFont!, new Rectangle(textX, y, textWidth, measured.Height + 2), WizardTheme.TextPrimary, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(graphics, _body, _bodyFont!,
+                new Rectangle(textX, pad + layout.BodyY, textWidth, layout.BodyHeight + 2),
+                WizardTheme.TextPrimary, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
     }
 
@@ -819,6 +1037,300 @@ internal sealed class StatusBanner : Control
         {
             _headlineFont?.Dispose();
             _bodyFont?.Dispose();
+            _badgeFont?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
+
+/// <summary>Pillola colorata per badge di importanza (obbligatorio, scelta richiesta, azione richiesta, opzionale).</summary>
+internal sealed class WizardBadge : Control
+{
+    private BadgeKind _kind = BadgeKind.Required;
+    private string _text = string.Empty;
+
+    public WizardBadge()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        Font = WizardTheme.SmallBoldFont;
+        BackColor = Color.Transparent;
+        TabStop = false;
+        AccessibleRole = AccessibleRole.StaticText;
+    }
+
+    public BadgeKind Kind => _kind;
+    public string BadgeText => _text;
+
+    public void Set(BadgeKind kind, string text)
+    {
+        _kind = kind;
+        _text = text ?? string.Empty;
+        AccessibleName = _text;
+        Invalidate();
+    }
+
+    public int MeasureWidth()
+        => _text.Length == 0 ? 0 : WizardIcons.MeasureBadge(_text, Font, WizardTheme.ScaleOf(this)).Width;
+
+    public int MeasureHeight()
+        => _text.Length == 0 ? 0 : WizardIcons.MeasureBadge(_text, Font, WizardTheme.ScaleOf(this)).Height;
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (_text.Length == 0 || Width <= 0 || Height <= 0)
+            return;
+        var graphics = e.Graphics;
+        var background = Parent?.BackColor ?? WizardTheme.Surface;
+        if (background.A == 255)
+        {
+            using var fill = new SolidBrush(background);
+            graphics.FillRectangle(fill, ClientRectangle);
+        }
+        WizardIcons.DrawBadge(graphics, 0, 0, _text, Font, _kind, WizardTheme.ScaleOf(this));
+    }
+}
+
+internal enum StepImportance
+{
+    Required,
+    Recommended,
+    Optional,
+}
+
+/// <summary>Passo della checklist HomeCanvas: casella cliccabile, badge di importanza e testo con stile/colore dedicato.</summary>
+internal sealed class WizardStepItem : CheckBox
+{
+    private StepImportance _importance = StepImportance.Required;
+    private string _badgeText = string.Empty;
+    private string _titleText = string.Empty;
+    private string _detailText = string.Empty;
+    private Font? _titleFont;
+    private Font? _detailFont;
+    private Font? _badgeFont;
+
+    public WizardStepItem()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        AutoSize = false;
+        Font = WizardTheme.BodyFont;
+        BackColor = WizardTheme.Surface;
+        UseMnemonic = false;
+        AccessibleRole = AccessibleRole.CheckButton;
+        Cursor = Cursors.Hand;
+    }
+
+    public StepImportance Importance => _importance;
+    public string BadgeText => _badgeText;
+    public string TitleText => _titleText;
+    public string DetailText => _detailText;
+
+    public void Configure(StepImportance importance, string badgeText, string titleText, string detailText)
+    {
+        _importance = importance;
+        _badgeText = badgeText ?? string.Empty;
+        _titleText = titleText ?? string.Empty;
+        _detailText = detailText ?? string.Empty;
+        AccessibleName = $"{_badgeText}: {_titleText}. {_detailText}";
+        AccessibleDescription = importance switch
+        {
+            StepImportance.Required => "Passo obbligatorio",
+            StepImportance.Recommended => "Passo consigliato",
+            _ => "Passo opzionale",
+        };
+        RebuildFonts();
+        Invalidate();
+    }
+
+    private void RebuildFonts()
+    {
+        _badgeFont?.Dispose();
+        _titleFont?.Dispose();
+        _detailFont?.Dispose();
+        _badgeFont = new Font(Font.FontFamily, Math.Max(8f, Font.Size - 1.5f), FontStyle.Bold, GraphicsUnit.Point);
+        _titleFont = _importance == StepImportance.Optional
+            ? new Font(Font, FontStyle.Italic)
+            : new Font(Font, FontStyle.Bold);
+        _detailFont = _importance == StepImportance.Optional
+            ? new Font(Font.FontFamily, Math.Max(8f, Font.Size - 1f), FontStyle.Italic, GraphicsUnit.Point)
+            : new Font(Font.FontFamily, Math.Max(8f, Font.Size - 1f), FontStyle.Regular, GraphicsUnit.Point);
+    }
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        RebuildFonts();
+        Invalidate();
+    }
+
+    protected override void OnCheckedChanged(EventArgs e)
+    {
+        base.OnCheckedChanged(e);
+        Invalidate();
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        Invalidate();
+        base.OnGotFocus(e);
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        Invalidate();
+        base.OnLostFocus(e);
+    }
+
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        base.OnEnabledChanged(e);
+        Invalidate();
+    }
+
+    private sealed record StepLayout(
+        int Padding,
+        int Box,
+        int Gap,
+        int ContentX,
+        Size BadgeSize,
+        bool BadgeInline,
+        int TitleWidth,
+        int TitleX,
+        int TitleY,
+        int TitleHeight,
+        int HeaderHeight,
+        int DetailY,
+        int DetailHeight);
+
+    private static int MeasureWrapped(string text, Font font, int width)
+        => string.IsNullOrEmpty(text)
+            ? 0
+            : TextRenderer.MeasureText(text, font, new Size(Math.Max(1, width), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+
+    private static int MeasureSingleLine(string text, Font font)
+        => string.IsNullOrEmpty(text)
+            ? 0
+            : TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
+
+    private StepLayout ComputeLayout(int width)
+    {
+        var scale = WizardTheme.ScaleOf(this);
+        int S(int px) => (int)Math.Round(px * scale, MidpointRounding.AwayFromZero);
+        var padding = S(8);
+        var box = S(20);
+        var gap = S(12);
+        var contentX = box + gap;
+        var contentWidth = Math.Max(S(80), width - contentX);
+        var badgeSize = _badgeText.Length == 0 ? Size.Empty : WizardIcons.MeasureBadge(_badgeText, _badgeFont!, scale);
+        var inline = _badgeText.Length > 0 && badgeSize.Width + S(8) + MeasureSingleLine(_titleText, _titleFont!) <= contentWidth;
+        int headerHeight;
+        int titleX;
+        int titleY;
+        int titleWidth;
+        int titleHeight;
+        if (inline)
+        {
+            titleX = badgeSize.Width + S(8);
+            titleWidth = Math.Max(S(80), contentWidth - titleX);
+            titleHeight = MeasureWrapped(_titleText, _titleFont!, titleWidth);
+            titleY = Math.Max(0, (Math.Max(badgeSize.Height, titleHeight) - titleHeight) / 2);
+            headerHeight = Math.Max(badgeSize.Height, titleHeight);
+        }
+        else
+        {
+            var y = _badgeText.Length > 0 ? badgeSize.Height + S(4) : 0;
+            titleX = 0;
+            titleWidth = contentWidth;
+            titleHeight = MeasureWrapped(_titleText, _titleFont!, titleWidth);
+            titleY = y;
+            headerHeight = y + titleHeight;
+        }
+        var detailHeight = MeasureWrapped(_detailText, _detailFont!, contentWidth);
+        var detailY = headerHeight + (detailHeight > 0 ? S(6) : 0);
+        return new StepLayout(padding, box, gap, contentX, badgeSize, inline, titleWidth, titleX, titleY, titleHeight, headerHeight, detailY, detailHeight);
+    }
+
+    public int MeasureHeight(int width)
+    {
+        var layout = ComputeLayout(width);
+        return layout.Padding * 2 + Math.Max(layout.Box, layout.HeaderHeight + (layout.DetailHeight > 0 ? WizardTheme.S(this, 6) + layout.DetailHeight : 0));
+    }
+
+    private BadgeKind BadgeKindForImportance => _importance switch
+    {
+        StepImportance.Required => BadgeKind.Required,
+        StepImportance.Recommended => BadgeKind.Recommended,
+        _ => BadgeKind.Optional,
+    };
+
+    protected override void OnPaint(PaintEventArgs pevent)
+    {
+        var graphics = pevent.Graphics;
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var scale = WizardTheme.ScaleOf(this);
+        var background = Parent?.BackColor ?? WizardTheme.Surface;
+        if (background.A == 255)
+        {
+            using var fill = new SolidBrush(background);
+            graphics.FillRectangle(fill, ClientRectangle);
+        }
+        var layout = ComputeLayout(Width);
+        var layoutHeight = layout.Padding * 2 + Math.Max(layout.Box, layout.HeaderHeight + (layout.DetailHeight > 0 ? WizardTheme.S(this, 6) + layout.DetailHeight : 0));
+        if (Height > layoutHeight)
+            layout = layout with { Padding = layout.Padding + (Height - layoutHeight) / 2 };
+
+        var boxRect = new RectangleF(1.5f, layout.Padding + 0.5f, layout.Box - 2f, layout.Box - 2f);
+        using (var path = WizardTheme.RoundedRect(boxRect, WizardTheme.S(this, 4)))
+        {
+            var boxBack = Checked ? (Enabled ? WizardTheme.Accent : WizardTheme.ControlBorder) : (Enabled ? WizardTheme.Surface : WizardTheme.SurfaceSubtle);
+            using var fill = new SolidBrush(boxBack);
+            graphics.FillPath(fill, path);
+            using var pen = new Pen(Checked ? WizardTheme.Accent : Enabled ? WizardTheme.ControlBorder : WizardTheme.CardBorder, Math.Max(1f, scale));
+            graphics.DrawPath(pen, path);
+        }
+        if (Checked)
+            WizardIcons.DrawCheck(graphics, boxRect, Color.White, Math.Max(1.8f, WizardTheme.SF(this, 2.2f)));
+        if (Focused && TabStop)
+        {
+            var ring = new RectangleF(0f, layout.Padding - 1f, layout.Box + 1f, layout.Box + 1f);
+            using var path = WizardTheme.RoundedRect(ring, WizardTheme.S(this, 6));
+            using var pen = new Pen(WizardTheme.Accent, Math.Max(2f, WizardTheme.SF(this, 1.8f)));
+            graphics.DrawPath(pen, path);
+        }
+
+        var badgeTop = layout.Padding + (layout.BadgeInline ? (layout.HeaderHeight - layout.BadgeSize.Height) / 2 : 0);
+        if (_badgeText.Length > 0)
+            WizardIcons.DrawBadge(graphics, layout.ContentX, badgeTop, _badgeText, _badgeFont!, BadgeKindForImportance, scale);
+
+        var titleColor = !Enabled ? WizardTheme.TextMuted : _importance switch
+        {
+            StepImportance.Required => WizardTheme.TextPrimary,
+            StepImportance.Recommended => WizardTheme.InfoText,
+            _ => WizardTheme.TextSecondary,
+        };
+        var titleRect = new Rectangle(layout.ContentX + layout.TitleX, layout.Padding + layout.TitleY, layout.TitleWidth, layout.TitleHeight + 2);
+        TextRenderer.DrawText(graphics, _titleText, _titleFont!, titleRect, titleColor, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+
+        if (_detailText.Length > 0)
+        {
+            var detailColor = !Enabled ? WizardTheme.TextMuted : _importance == StepImportance.Optional ? WizardTheme.TextMuted : WizardTheme.TextSecondary;
+            var detailRect = new Rectangle(layout.ContentX, layout.Padding + layout.DetailY, Math.Max(WizardTheme.S(this, 80), Width - layout.ContentX), layout.DetailHeight + 2);
+            TextRenderer.DrawText(graphics, _detailText, _detailFont!, detailRect, detailColor, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _badgeFont?.Dispose();
+            _titleFont?.Dispose();
+            _detailFont?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -932,7 +1444,7 @@ internal sealed class ChecklistRow : Control
     }
 }
 
-/// <summary>Indicatore di avanzamento a 7 passi con modalità compatta per finestre strette.</summary>
+/// <summary>Indicatore di avanzamento a 8 passi con modalità compatta per finestre strette.</summary>
 internal sealed class WizardStepper : Control
 {
     private readonly string[] _labels;

@@ -12,8 +12,9 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
     private const int PageInstall = 3;
     private const int PageFingerprint = 4;
     private const int PageNext = 5;
-    private const int PageMaintenance = 6;
-    private const int PageCount = 7;
+    private const int PageSteps = 6;
+    private const int PageMaintenance = 7;
+    private const int PageCount = 8;
     private const int ContentWidth = 1120;
 
     private readonly SetupPaths _paths;
@@ -46,9 +47,7 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
 
     // Pagina 1: prerequisiti.
     private Label _welcomeIntroLabel = null!;
-    private WizardCard _welcomeActionCard = null!;
-    private Label _welcomeActionTitleLabel = null!;
-    private Label _welcomeActionBodyLabel = null!;
+    private StatusBanner _welcomeActionBanner = null!;
     private WizardCard _prereqChecklistCard = null!;
     private Label _prereqChecklistTitleLabel = null!;
     private ChecklistRow _prereqPackageRow = null!;
@@ -60,15 +59,12 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
     private WizardButton _refreshPrereqButton = null!;
     private CollapsibleSection _prereqLogSection = null!;
     private TextBox _prereqBox = null!;
-    private WizardCard _securityCard = null!;
-    private Label _securityTitleLabel = null!;
-    private Label _securityBodyLabel = null!;
 
     // Pagina 2: configurazione.
     private StatusBanner _configActionBanner = null!;
     private WizardCard _configFormCard = null!;
     private Label _configFormTitleLabel = null!;
-    private Label _configRequiredLegendLabel = null!;
+    private WizardBadge _configRequiredBadge = null!;
     private Label _panelIpLabel = null!;
     private Label _panelIpHintLabel = null!;
     private FieldFrame _panelIpFrame = null!;
@@ -91,11 +87,10 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
     private Label _tokenChoiceHintLabel = null!;
     private WizardCard _configNetworkCard = null!;
     private Label _configNetworkTitleLabel = null!;
+    private Label _configNetworkHelpLabel = null!;
     private Label _networkSummaryLabel = null!;
+    private ChecklistRow _networkCheckRow = null!;
     private WizardButton _checkConfigButton = null!;
-    private WizardCard _configStatusCard = null!;
-    private Label _configStatusTitleLabel = null!;
-    private StatusBanner _configBanner = null!;
 
     // Pagina 3: PawnIO.
     private StatusBanner _pawnIoActionBanner = null!;
@@ -124,6 +119,7 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
     private Label _pawnIoSkippedSubtitleLabel = null!;
     private Panel _pawnIoSkippedPanel = null!;
     private Label _pawnIoSkippedInfoLabel = null!;
+    private StatusBanner _pawnIoDeviceNoticeBanner = null!;
     private WizardCard _pawnIoDeviceCard = null!;
     private Label _pawnIoDeviceTitleLabel = null!;
     private Label _pawnIoDeviceStatusLabel = null!;
@@ -132,7 +128,10 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
     private StatusBanner _installActionBanner = null!;
     private WizardCard _installSummaryCard = null!;
     private Label _installSummaryTitleLabel = null!;
-    private Label _installSummaryLabel = null!;
+    private ChecklistRow _installSummaryOperationRow = null!;
+    private ChecklistRow _installSummaryTokenRow = null!;
+    private ChecklistRow _installSummaryPawnIoRow = null!;
+    private ChecklistRow _installSummaryChecksRow = null!;
     private WizardButton _runInstallButton = null!;
     private WizardButton _runVerifyButton = null!;
     private ProgressBar _installProgressBar = null!;
@@ -158,18 +157,25 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
     // Pagina 5: impronta.
     private StatusBanner _fingerprintActionBanner = null!;
     private WizardCard _fingerprintInfoCard = null!;
+    private Label _fingerprintWhyTitleLabel = null!;
     private Label _fingerprintInfoLabel = null!;
     private WizardCard _fingerprintCard = null!;
     private Label _fingerprintTitleLabel = null!;
+    private Label _fingerprintSubtitleLabel = null!;
     private FieldFrame _fingerprintFrame = null!;
     private TextBox _fingerprintBox = null!;
+    private Label _fingerprintValidityLabel = null!;
     private WizardButton _copyFingerprintButton = null!;
     private WizardButton _refreshFingerprintButton = null!;
-    private WizardCard _fingerprintInstructionsCard = null!;
-    private Label _fingerprintInstructionsTitleLabel = null!;
-    private FieldFrame _fingerprintInstructionsFrame = null!;
-    private TextBox _fingerprintInstructionsBox = null!;
+    private WizardCard _fingerprintStepsCard = null!;
+    private Label _fingerprintStepsTitleLabel = null!;
+    private ChecklistRow _fingerprintStep1Row = null!;
+    private ChecklistRow _fingerprintStep2Row = null!;
+    private ChecklistRow _fingerprintStep3Row = null!;
+    private Label _fingerprintRenewLabel = null!;
     private WizardButton _openPanelButtonFingerprint = null!;
+    private CollapsibleSection _fingerprintLegacySection = null!;
+    private TextBox _fingerprintLegacyBox = null!;
 
     // Pagina 6: verifica finale / HomeCanvas.
     private StatusBanner _nextActionBanner = null!;
@@ -188,20 +194,29 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
     private FieldFrame _nextFingerprintFrame = null!;
     private TextBox _nextFingerprintBox = null!;
     private WizardButton _copyNextFingerprintButton = null!;
-    private WizardCard _nextStepsCard = null!;
-    private Label _nextStepsTitleLabel = null!;
-    private FieldFrame _nextStepsFrame = null!;
-    private TextBox _nextStepsBox = null!;
-    private WizardButton _finalVerifyButton = null!;
-    private WizardButton _openPanelButtonNext = null!;
-    private WizardButton _copySummaryButton = null!;
-    private WizardButton _goMaintenanceButton = null!;
     private WizardCard _finalVerifyCard = null!;
     private Label _finalVerifyTitleLabel = null!;
+    private Label _finalVerifyDescriptionLabel = null!;
+    private WizardButton _finalVerifyButton = null!;
+    private WizardButton _openPanelButtonNext = null!;
     private FieldFrame _finalVerifyFrame = null!;
     private TextBox _finalVerifyBox = null!;
 
-    // Pagina 7: manutenzione.
+    // Pagina 7: passi HomeCanvas e riepilogo.
+    private StatusBanner _stepsActionBanner = null!;
+    private WizardCard _stepsChecklistCard = null!;
+    private Label _stepsChecklistTitleLabel = null!;
+    private Label _stepsProgressLabel = null!;
+    private WizardStepItem[] _stepItems = Array.Empty<WizardStepItem>();
+    private WizardCard _stepsSummaryCard = null!;
+    private Label _stepsSummaryTitleLabel = null!;
+    private CollapsibleSection _stepsSummarySection = null!;
+    private TextBox _nextStepsBox = null!;
+    private WizardButton _copySummaryButton = null!;
+    private WizardButton _openPanelButtonSteps = null!;
+    private WizardButton _goMaintenanceButton = null!;
+
+    // Pagina 8: manutenzione.
     private StatusBanner _maintActionBanner = null!;
     private WizardCard _maintInfoCard = null!;
     private Label _maintInfoLabel = null!;
@@ -539,6 +554,7 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         _pages[PageInstall] = BuildInstallPage();
         _pages[PageFingerprint] = BuildFingerprintPage();
         _pages[PageNext] = BuildNextStepsPage();
+        _pages[PageSteps] = BuildStepsPage();
         _pages[PageMaintenance] = BuildMaintenancePage();
 
         for (var i = 0; i < PageCount; i++)
@@ -556,12 +572,9 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         _welcomeIntroLabel = MakeLabel(WizardStrings.WelcomeIntro, WizardTheme.BodyFont, WizardTheme.TextSecondary);
         content.Controls.Add(_welcomeIntroLabel);
 
-        _welcomeActionCard = MakeCard();
-        _welcomeActionTitleLabel = MakeLabel(WizardStrings.WhatToDoNowRequired, WizardTheme.SectionFont, WizardTheme.TextPrimary);
-        _welcomeActionBodyLabel = MakeLabel(WizardStrings.WelcomeAction, WizardTheme.BodyFont, WizardTheme.TextPrimary);
-        _welcomeActionCard.Controls.Add(_welcomeActionTitleLabel);
-        _welcomeActionCard.Controls.Add(_welcomeActionBodyLabel);
-        content.Controls.Add(_welcomeActionCard);
+        _welcomeActionBanner = new StatusBanner { Font = WizardTheme.BodyFont };
+        _welcomeActionBanner.Set(BannerKind.Info, WizardStrings.WhatToDoNow, WizardStrings.WelcomeAction, BadgeKind.Required, WizardStrings.BadgeRequired);
+        content.Controls.Add(_welcomeActionBanner);
 
         _prereqChecklistCard = MakeCard();
         _prereqChecklistTitleLabel = MakeLabel(WizardStrings.PrereqChecklistTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
@@ -590,13 +603,6 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         _prereqLogSection.ExpandedChanged += (_, _) => _pages[PageWelcome].Relayout();
         content.Controls.Add(_prereqLogSection);
 
-        _securityCard = MakeCard();
-        _securityTitleLabel = MakeLabel(WizardStrings.SecurityAndLimits, WizardTheme.SectionFont, WizardTheme.TextPrimary);
-        _securityBodyLabel = MakeLabel(WizardStrings.SecuritySummary, WizardTheme.SmallFont, WizardTheme.TextSecondary);
-        _securityCard.Controls.Add(_securityTitleLabel);
-        _securityCard.Controls.Add(_securityBodyLabel);
-        content.Controls.Add(_securityCard);
-
         page.LayoutPageContent = LayoutWelcomePage;
         return page;
     }
@@ -607,14 +613,33 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         var content = page.Content;
 
         _configActionBanner = new StatusBanner { Font = WizardTheme.BodyFont };
-        _configActionBanner.Set(BannerKind.Info, WizardStrings.ActionHeadline(WizardStrings.BadgeRequired), WizardStrings.ConfigAction);
+        _configActionBanner.Set(BannerKind.Info, WizardStrings.WhatToDoNow, WizardStrings.ConfigAction, BadgeKind.Required, WizardStrings.BadgeRequired);
         content.Controls.Add(_configActionBanner);
+
+        // Card reti private in evidenza.
+        _configNetworkCard = MakeCard();
+        _configNetworkCard.BackColor = WizardTheme.InfoBack;
+        _configNetworkCard.BorderColor = WizardTheme.AccentBorder;
+        _configNetworkTitleLabel = MakeLabel(WizardStrings.ConfigNetworkTitle, WizardTheme.SectionFont, WizardTheme.InfoText);
+        _configNetworkHelpLabel = MakeLabel(WizardStrings.ConfigNetworkHelp, WizardTheme.SmallFont, WizardTheme.TextSecondary);
+        _networkSummaryLabel = MakeLabel("", WizardTheme.SmallFont, WizardTheme.TextPrimary);
+        _networkCheckRow = new ChecklistRow { Font = WizardTheme.BodyFont };
+        _checkConfigButton = MakeButton(WizardStrings.RecheckNetwork, WizardButtonKind.Secondary);
+        _checkConfigButton.BackColor = WizardTheme.InfoBack;
+        _checkConfigButton.Click += (_, _) => RefreshNetworkAndEvaluate();
+        _configNetworkCard.Controls.Add(_configNetworkTitleLabel);
+        _configNetworkCard.Controls.Add(_configNetworkHelpLabel);
+        _configNetworkCard.Controls.Add(_networkSummaryLabel);
+        _configNetworkCard.Controls.Add(_networkCheckRow);
+        _configNetworkCard.Controls.Add(_checkConfigButton);
+        content.Controls.Add(_configNetworkCard);
 
         _configFormCard = MakeCard();
         _configFormTitleLabel = MakeLabel(WizardStrings.ConfigFormTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
-        _configRequiredLegendLabel = MakeLabel(WizardStrings.RequiredLegend, WizardTheme.SmallFont, WizardTheme.TextSecondary);
+        _configRequiredBadge = new WizardBadge();
+        _configRequiredBadge.Set(BadgeKind.Required, WizardStrings.RequiredLegend);
         _configFormCard.Controls.Add(_configFormTitleLabel);
-        _configFormCard.Controls.Add(_configRequiredLegendLabel);
+        _configFormCard.Controls.Add(_configRequiredBadge);
 
         _panelIpLabel = MakeLabel(WizardStrings.ConfigPanelIpLabel, WizardTheme.SmallBoldFont, WizardTheme.TextPrimary);
         _panelIpHintLabel = MakeLabel(WizardStrings.ConfigPanelIpHint, WizardTheme.SmallFont, WizardTheme.TextSecondary);
@@ -687,23 +712,6 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         _configTokenCard.Controls.Add(_tokenChoiceHintLabel);
         content.Controls.Add(_configTokenCard);
 
-        _configNetworkCard = MakeCard();
-        _configNetworkTitleLabel = MakeLabel(WizardStrings.ConfigNetworkTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
-        _networkSummaryLabel = MakeLabel("", WizardTheme.SmallFont, WizardTheme.TextPrimary);
-        _checkConfigButton = MakeButton(WizardStrings.RecheckNetwork, WizardButtonKind.Secondary);
-        _checkConfigButton.Click += (_, _) => RefreshNetworkAndEvaluate();
-        _configNetworkCard.Controls.Add(_configNetworkTitleLabel);
-        _configNetworkCard.Controls.Add(_networkSummaryLabel);
-        _configNetworkCard.Controls.Add(_checkConfigButton);
-        content.Controls.Add(_configNetworkCard);
-
-        _configStatusCard = MakeCard();
-        _configStatusTitleLabel = MakeLabel(WizardStrings.ConfigPreflightTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
-        _configBanner = new StatusBanner { Font = WizardTheme.BodyFont };
-        _configStatusCard.Controls.Add(_configStatusTitleLabel);
-        _configStatusCard.Controls.Add(_configBanner);
-        content.Controls.Add(_configStatusCard);
-
         _panelIpBox.TextChanged += OnConfigChanged;
         _listenCombo.TextChanged += OnConfigChanged;
         _listenCombo.SelectedIndexChanged += OnConfigChanged;
@@ -721,7 +729,7 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         var content = page.Content;
 
         _pawnIoActionBanner = new StatusBanner { Font = WizardTheme.BodyFont };
-        _pawnIoActionBanner.Set(BannerKind.Info, WizardStrings.ActionHeadline(WizardStrings.BadgeChoice), WizardStrings.PawnIoAction);
+        _pawnIoActionBanner.Set(BannerKind.Info, WizardStrings.WhatToDoNow, WizardStrings.PawnIoAction, BadgeKind.Choice, WizardStrings.BadgeChoice);
         content.Controls.Add(_pawnIoActionBanner);
 
         _pawnIoInstallCard = MakeCard();
@@ -809,7 +817,9 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         _pawnIoSkippedPanel = new Panel { BackColor = WizardTheme.Surface };
         _pawnIoSkippedCard.Controls.Add(_pawnIoSkippedPanel);
         _pawnIoSkippedInfoLabel = MakeLabel(PawnIoPolicy.BuildWithoutPawnIoText(), WizardTheme.SmallFont, WizardTheme.TextPrimary);
+        _pawnIoDeviceNoticeBanner = new StatusBanner { Font = WizardTheme.BodyFont };
         _pawnIoSkippedPanel.Controls.Add(_pawnIoSkippedInfoLabel);
+        _pawnIoSkippedPanel.Controls.Add(_pawnIoDeviceNoticeBanner);
         content.Controls.Add(_pawnIoSkippedCard);
 
         _pawnIoSkippedRadio = new RadioButton
@@ -854,12 +864,15 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         var content = page.Content;
 
         _installActionBanner = new StatusBanner { Font = WizardTheme.BodyFont };
-        _installActionBanner.Set(BannerKind.Info, WizardStrings.ActionHeadline(WizardStrings.BadgeRequired), WizardStrings.InstallAction);
+        _installActionBanner.Set(BannerKind.Info, WizardStrings.WhatToDoNow, WizardStrings.InstallAction, BadgeKind.Required, WizardStrings.BadgeRequired);
         content.Controls.Add(_installActionBanner);
 
         _installSummaryCard = MakeCard();
         _installSummaryTitleLabel = MakeLabel(WizardStrings.InstallSummaryTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
-        _installSummaryLabel = MakeLabel("", WizardTheme.SmallFont, WizardTheme.TextPrimary);
+        _installSummaryOperationRow = new ChecklistRow { Font = WizardTheme.BodyFont };
+        _installSummaryTokenRow = new ChecklistRow { Font = WizardTheme.BodyFont };
+        _installSummaryPawnIoRow = new ChecklistRow { Font = WizardTheme.BodyFont };
+        _installSummaryChecksRow = new ChecklistRow { Font = WizardTheme.BodyFont };
         _runInstallButton = MakeButton(WizardStrings.RunInstall, WizardButtonKind.Primary);
         _runInstallButton.Click += (_, _) => _ = SafeAsync(RunHostInstallAsync);
         _runVerifyButton = MakeButton(WizardStrings.RunVerify, WizardButtonKind.Secondary);
@@ -874,7 +887,8 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         _installBanner = new StatusBanner { Font = WizardTheme.BodyFont };
         foreach (var control in new Control[]
                  {
-                     _installSummaryTitleLabel, _installSummaryLabel, _runInstallButton, _runVerifyButton,
+                     _installSummaryTitleLabel, _installSummaryOperationRow, _installSummaryTokenRow,
+                     _installSummaryPawnIoRow, _installSummaryChecksRow, _runInstallButton, _runVerifyButton,
                      _installProgressBar, _installBanner,
                  })
         {
@@ -938,20 +952,26 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         var content = page.Content;
 
         _fingerprintActionBanner = new StatusBanner { Font = WizardTheme.BodyFont };
-        _fingerprintActionBanner.Set(BannerKind.Info, WizardStrings.ActionHeadline(WizardStrings.BadgeAction), WizardStrings.FingerprintAction);
+        _fingerprintActionBanner.Set(BannerKind.Info, WizardStrings.WhatToDoNow, WizardStrings.FingerprintAction, BadgeKind.Action, WizardStrings.BadgeAction);
         content.Controls.Add(_fingerprintActionBanner);
 
         _fingerprintInfoCard = MakeCard();
-        _fingerprintInfoLabel = MakeLabel("", WizardTheme.SmallFont, WizardTheme.TextSecondary);
+        _fingerprintInfoCard.BackColor = WizardTheme.InfoBack;
+        _fingerprintInfoCard.BorderColor = WizardTheme.InfoBorder;
+        _fingerprintWhyTitleLabel = MakeLabel(WizardStrings.FingerprintWhyTitle, WizardTheme.SectionFont, WizardTheme.InfoText);
+        _fingerprintInfoLabel = MakeLabel(WizardStrings.FingerprintWhyText, WizardTheme.BodyFont, WizardTheme.TextPrimary);
+        _fingerprintInfoCard.Controls.Add(_fingerprintWhyTitleLabel);
         _fingerprintInfoCard.Controls.Add(_fingerprintInfoLabel);
         content.Controls.Add(_fingerprintInfoCard);
 
         _fingerprintCard = MakeCard();
-        _fingerprintTitleLabel = MakeLabel(WizardStrings.FingerprintOptionLabel, WizardTheme.SectionFont, WizardTheme.TextPrimary);
-        _fingerprintBox = MakeTextBox(readOnly: true, mono: true);
+        _fingerprintTitleLabel = MakeLabel(WizardStrings.FingerprintCardTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
+        _fingerprintSubtitleLabel = MakeLabel(WizardStrings.FingerprintCardSubtitle, WizardTheme.SmallFont, WizardTheme.TextSecondary);
+        _fingerprintBox = MakeTextBox(readOnly: true, mono: true, font: WizardTheme.MonoFont);
         _fingerprintBox.AccessibleName = WizardStrings.AccessibleFingerprint;
         _fingerprintFrame = new FieldFrame(_fingerprintBox);
-        _copyFingerprintButton = MakeButton(WizardStrings.CopyFingerprint, WizardButtonKind.Secondary, font: WizardTheme.BodyFont);
+        _fingerprintValidityLabel = MakeLabel("", WizardTheme.SmallFont, WizardTheme.TextSecondary);
+        _copyFingerprintButton = MakeButton(WizardStrings.CopyFingerprint, WizardButtonKind.Primary, font: WizardTheme.BodyFont);
         _copyFingerprintButton.Click += (_, _) => CopyToClipboardAndReport(_fingerprintBox.Text, WizardStrings.InstallFingerprintCopied);
         _refreshFingerprintButton = MakeButton(WizardStrings.Refresh, WizardButtonKind.Secondary);
         _refreshFingerprintButton.Click += (_, _) =>
@@ -962,25 +982,48 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
             RefreshFingerprintPage();
             UpdateNavigation();
         };
-        _fingerprintCard.Controls.Add(_fingerprintTitleLabel);
-        _fingerprintCard.Controls.Add(_fingerprintFrame);
-        _fingerprintCard.Controls.Add(_copyFingerprintButton);
-        _fingerprintCard.Controls.Add(_refreshFingerprintButton);
+        foreach (var control in new Control[]
+                 {
+                     _fingerprintTitleLabel, _fingerprintSubtitleLabel, _fingerprintFrame,
+                     _copyFingerprintButton, _refreshFingerprintButton, _fingerprintValidityLabel,
+                 })
+        {
+            _fingerprintCard.Controls.Add(control);
+        }
         content.Controls.Add(_fingerprintCard);
 
-        _fingerprintInstructionsCard = MakeCard();
-        _fingerprintInstructionsTitleLabel = MakeLabel(WizardStrings.FingerprintInstructionsTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
-        _fingerprintInstructionsBox = MakeMultilineBox(WizardTheme.SmallFont);
-        _fingerprintInstructionsBox.AccessibleName = WizardStrings.AccessibleFingerprintInstructions;
-        _fingerprintInstructionsFrame = new FieldFrame(_fingerprintInstructionsBox, multiline: true);
-        _fingerprintInstructionsCard.Controls.Add(_fingerprintInstructionsTitleLabel);
-        _fingerprintInstructionsCard.Controls.Add(_fingerprintInstructionsFrame);
-        content.Controls.Add(_fingerprintInstructionsCard);
-
-        _openPanelButtonFingerprint = MakeButton(WizardStrings.OpenHomeCanvas, WizardButtonKind.Secondary, onCard: false);
+        _fingerprintStepsCard = MakeCard();
+        _fingerprintStepsTitleLabel = MakeLabel(WizardStrings.FingerprintStepsTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
+        _fingerprintStep1Row = new ChecklistRow { Font = WizardTheme.BodyFont };
+        _fingerprintStep1Row.Set(RowState.Info, WizardStrings.FingerprintStep1Title, WizardStrings.FingerprintStep1Detail);
+        _fingerprintStep2Row = new ChecklistRow { Font = WizardTheme.BodyFont };
+        _fingerprintStep2Row.Set(RowState.Info, WizardStrings.FingerprintStep2Title, WizardStrings.FingerprintStep2Detail("http://<IP_PI>:8090"));
+        _fingerprintStep3Row = new ChecklistRow { Font = WizardTheme.BodyFont };
+        _fingerprintStep3Row.Set(RowState.Info, WizardStrings.FingerprintStep3Title, WizardStrings.FingerprintStep3Detail("https://<IP_PC>:<porta>"));
+        _fingerprintRenewLabel = MakeLabel(WizardStrings.FingerprintRenewNote, WizardTheme.SmallFont, WizardTheme.TextSecondary);
+        _openPanelButtonFingerprint = MakeButton(WizardStrings.OpenHomeCanvas, WizardButtonKind.Secondary);
         _openPanelButtonFingerprint.Enabled = false;
         _openPanelButtonFingerprint.Click += (_, _) => OpenPanelEditorFromFingerprint();
-        content.Controls.Add(_openPanelButtonFingerprint);
+        foreach (var control in new Control[]
+                 {
+                     _fingerprintStepsTitleLabel, _fingerprintStep1Row, _fingerprintStep2Row, _fingerprintStep3Row,
+                     _fingerprintRenewLabel, _openPanelButtonFingerprint,
+                 })
+        {
+            _fingerprintStepsCard.Controls.Add(control);
+        }
+        content.Controls.Add(_fingerprintStepsCard);
+
+        _fingerprintLegacyBox = MakeMultilineBox(WizardTheme.MonoSmallFont);
+        _fingerprintLegacyBox.AccessibleName = WizardStrings.FingerprintLegacyShow;
+        _fingerprintLegacySection = new CollapsibleSection(
+            WizardStrings.FingerprintLegacyShow,
+            WizardStrings.FingerprintLegacyHide,
+            WizardStrings.FingerprintLegacyAccessible,
+            _fingerprintLegacyBox,
+            bodyLogicalHeight: 120);
+        _fingerprintLegacySection.ExpandedChanged += (_, _) => _pages[PageFingerprint].Relayout();
+        content.Controls.Add(_fingerprintLegacySection);
 
         page.LayoutPageContent = LayoutFingerprintPage;
         return page;
@@ -992,7 +1035,7 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         var content = page.Content;
 
         _nextActionBanner = new StatusBanner { Font = WizardTheme.BodyFont };
-        _nextActionBanner.Set(BannerKind.Info, WizardStrings.ActionHeadline(WizardStrings.BadgeAction), WizardStrings.NextAction);
+        _nextActionBanner.Set(BannerKind.Info, WizardStrings.WhatToDoNow, WizardStrings.NextAction, BadgeKind.Action, WizardStrings.BadgeAction);
         content.Controls.Add(_nextActionBanner);
 
         _nextWidgetCard = MakeCard();
@@ -1028,41 +1071,97 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         }
         content.Controls.Add(_nextWidgetCard);
 
-        _nextStepsCard = MakeCard();
-        _nextStepsTitleLabel = MakeLabel(WizardStrings.NextSummaryTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
-        _nextStepsBox = MakeMultilineBox(WizardTheme.SmallFont);
-        _nextStepsBox.AccessibleName = WizardStrings.AccessibleNextSteps;
-        _nextStepsFrame = new FieldFrame(_nextStepsBox, multiline: true);
+        _finalVerifyCard = MakeCard();
+        _finalVerifyTitleLabel = MakeLabel(WizardStrings.NextVerifyTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
+        _finalVerifyDescriptionLabel = MakeLabel(WizardStrings.NextFinalVerifyDescription, WizardTheme.SmallFont, WizardTheme.TextSecondary);
         _finalVerifyButton = MakeButton(WizardStrings.RunVerify, WizardButtonKind.Primary);
         _finalVerifyButton.Click += (_, _) => _ = SafeAsync(RunFinalPageVerifyAsync);
         _openPanelButtonNext = MakeButton(WizardStrings.OpenHomeCanvas, WizardButtonKind.Secondary);
         _openPanelButtonNext.Click += (_, _) => OpenPanelEditorFromNext();
-        _copySummaryButton = MakeButton(WizardStrings.CopySummary, WizardButtonKind.Secondary);
-        _copySummaryButton.Click += (_, _) => CopyToClipboardAndReport(_nextStepsBox.Text, WizardStrings.InstallSummaryCopied);
-        _goMaintenanceButton = MakeButton(WizardStrings.GoToMaintenance, WizardButtonKind.Secondary);
-        _goMaintenanceButton.Click += (_, _) => ShowPage(PageMaintenance);
-        foreach (var control in new Control[]
-                 {
-                     _nextStepsTitleLabel, _nextStepsFrame, _finalVerifyButton, _openPanelButtonNext,
-                     _copySummaryButton, _goMaintenanceButton,
-                 })
-        {
-            _nextStepsCard.Controls.Add(control);
-        }
-        content.Controls.Add(_nextStepsCard);
-
-        _finalVerifyCard = MakeCard();
-        _finalVerifyTitleLabel = MakeLabel(WizardStrings.NextVerifyTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
         _finalVerifyBox = MakeMultilineBox(WizardTheme.SmallFont);
         _finalVerifyBox.AccessibleName = WizardStrings.NextVerifyTitle;
         _finalVerifyFrame = new FieldFrame(_finalVerifyBox, multiline: true);
-        _finalVerifyCard.Controls.Add(_finalVerifyTitleLabel);
-        _finalVerifyCard.Controls.Add(_finalVerifyFrame);
+        foreach (var control in new Control[]
+                 {
+                     _finalVerifyTitleLabel, _finalVerifyDescriptionLabel, _finalVerifyButton,
+                     _openPanelButtonNext, _finalVerifyFrame,
+                 })
+        {
+            _finalVerifyCard.Controls.Add(control);
+        }
         content.Controls.Add(_finalVerifyCard);
 
         page.LayoutPageContent = LayoutNextStepsPage;
         return page;
     }
+
+    private WizardPage BuildStepsPage()
+    {
+        var page = NewPage();
+        var content = page.Content;
+
+        _stepsActionBanner = new StatusBanner { Font = WizardTheme.BodyFont };
+        _stepsActionBanner.Set(BannerKind.Info, WizardStrings.WhatToDoNow, WizardStrings.StepsAction, BadgeKind.Action, WizardStrings.BadgeAction);
+        content.Controls.Add(_stepsActionBanner);
+
+        _stepsChecklistCard = MakeCard();
+        _stepsChecklistTitleLabel = MakeLabel(WizardStrings.StepsChecklistTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
+        _stepsProgressLabel = MakeLabel(WizardStrings.StepsProgress(0, 7), WizardTheme.SmallBoldFont, WizardTheme.TextSecondary);
+        _stepsChecklistCard.Controls.Add(_stepsChecklistTitleLabel);
+        _stepsChecklistCard.Controls.Add(_stepsProgressLabel);
+        _stepItems = new[]
+        {
+            CreateStepItem(StepImportance.Required, WizardStrings.BadgeRequired, WizardStrings.StepDartTitle, WizardStrings.StepDartDetail),
+            CreateStepItem(StepImportance.Required, WizardStrings.BadgeRequired, WizardStrings.StepOpenTitle, WizardStrings.StepOpenDetail("http://<IP_PI>:8090")),
+            CreateStepItem(StepImportance.Recommended, WizardStrings.BadgeRecommended, WizardStrings.StepInstallTitle, WizardStrings.StepInstallDetail),
+            CreateStepItem(StepImportance.Required, WizardStrings.BadgeRequired, WizardStrings.StepTileTitle, WizardStrings.StepTileDetail("https://<IP_PC>:<porta>")),
+            CreateStepItem(StepImportance.Recommended, WizardStrings.BadgeRecommended, WizardStrings.StepCheckTitle, WizardStrings.StepCheckDetail),
+            CreateStepItem(StepImportance.Optional, WizardStrings.BadgeOptional, WizardStrings.StepCleanupTitle, WizardStrings.StepCleanupDetail),
+            CreateStepItem(StepImportance.Optional, WizardStrings.BadgeOptional, WizardStrings.StepSummaryTitle, WizardStrings.StepSummaryDetail),
+        };
+        foreach (var item in _stepItems)
+            _stepsChecklistCard.Controls.Add(item);
+        content.Controls.Add(_stepsChecklistCard);
+
+        _stepsSummaryCard = MakeCard();
+        _stepsSummaryTitleLabel = MakeLabel(WizardStrings.StepsSummaryCardTitle, WizardTheme.SectionFont, WizardTheme.TextPrimary);
+        _nextStepsBox = MakeMultilineBox(WizardTheme.SmallFont);
+        _nextStepsBox.AccessibleName = WizardStrings.AccessibleNextSteps;
+        _stepsSummarySection = new CollapsibleSection(
+            WizardStrings.StepsSummaryShow,
+            WizardStrings.StepsSummaryHide,
+            WizardStrings.StepsSummaryAccessible,
+            _nextStepsBox,
+            bodyLogicalHeight: 260);
+        _stepsSummarySection.ExpandedChanged += (_, _) => _pages[PageSteps].Relayout();
+        _copySummaryButton = MakeButton(WizardStrings.CopySummary, WizardButtonKind.Primary);
+        _copySummaryButton.Click += (_, _) => CopyToClipboardAndReport(_nextStepsBox.Text, WizardStrings.InstallSummaryCopied);
+        _openPanelButtonSteps = MakeButton(WizardStrings.OpenHomeCanvas, WizardButtonKind.Secondary);
+        _openPanelButtonSteps.Click += (_, _) => OpenPanelEditorFromNext();
+        _goMaintenanceButton = MakeButton(WizardStrings.GoToMaintenance, WizardButtonKind.Secondary);
+        _goMaintenanceButton.Click += (_, _) => ShowPage(PageMaintenance);
+        foreach (var control in new Control[]
+                 {
+                     _stepsSummaryTitleLabel, _stepsSummarySection, _copySummaryButton,
+                     _openPanelButtonSteps, _goMaintenanceButton,
+                 })
+        {
+            _stepsSummaryCard.Controls.Add(control);
+        }
+        content.Controls.Add(_stepsSummaryCard);
+
+        page.LayoutPageContent = LayoutStepsPage;
+        return page;
+    }
+
+    private WizardStepItem CreateStepItem(StepImportance importance, string badge, string title, string detail)
+    {
+        var item = new WizardStepItem { Font = WizardTheme.BodyFont, BackColor = WizardTheme.Surface };
+        item.Configure(importance, badge, title, detail);
+        item.CheckedChanged += OnStepCheckedChanged;
+        return item;
+    }
+
 
     private WizardPage BuildMaintenancePage()
     {
@@ -1070,7 +1169,7 @@ internal sealed partial class WizardForm : Form, IUiScaleProvider
         var content = page.Content;
 
         _maintActionBanner = new StatusBanner { Font = WizardTheme.BodyFont };
-        _maintActionBanner.Set(BannerKind.Info, WizardStrings.ActionHeadline(WizardStrings.BadgeOptional), WizardStrings.MaintAction);
+        _maintActionBanner.Set(BannerKind.Info, WizardStrings.WhatToDoNow, WizardStrings.MaintAction, BadgeKind.Optional, WizardStrings.BadgeOptional);
         content.Controls.Add(_maintActionBanner);
 
         _maintInfoCard = MakeCard();

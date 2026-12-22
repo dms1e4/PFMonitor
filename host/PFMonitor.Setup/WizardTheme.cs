@@ -11,6 +11,16 @@ internal interface IUiScaleProvider
     float UiScale { get; }
 }
 
+internal enum BadgeKind
+{
+    None,
+    Required,
+    Choice,
+    Action,
+    Optional,
+    Recommended,
+}
+
 /// <summary>
 /// Tema visivo del wizard (#45): palette "Blu Fluent/HomeCanvas" approvata dall'utente,
 /// font di sistema (nessun asset o font esterno) e helper di contrasto e disegno.
@@ -96,6 +106,16 @@ internal static class WizardTheme
 
     public static float SF(Control control, float pixels)
         => pixels * ScaleOf(control);
+
+    public static (Color Back, Color Fore, Color Border) BannerColors(BadgeKind kind) => kind switch
+    {
+        BadgeKind.Required => (Color.FromArgb(0xA3, 0x21, 0x16), Color.White, Color.FromArgb(0x84, 0x1A, 0x11)),
+        BadgeKind.Choice => (Color.FromArgb(0x7A, 0x51, 0x00), Color.White, Color.FromArgb(0x60, 0x3F, 0x00)),
+        BadgeKind.Action => (Color.FromArgb(0x0B, 0x5F, 0x78), Color.White, Color.FromArgb(0x08, 0x4B, 0x5F)),
+        BadgeKind.Optional => (Color.FromArgb(0x4A, 0x55, 0x65), Color.White, Color.FromArgb(0x39, 0x42, 0x50)),
+        BadgeKind.Recommended => (Color.FromArgb(0x0B, 0x5C, 0xAB), Color.White, Color.FromArgb(0x09, 0x4A, 0x8A)),
+        _ => (Color.FromArgb(0x4A, 0x55, 0x65), Color.White, Color.FromArgb(0x39, 0x42, 0x50)),
+    };
 
     public static GraphicsPath RoundedRect(RectangleF rect, float radius)
     {

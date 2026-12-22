@@ -20,6 +20,7 @@ internal static class WizardStrings
         "Installazione",
         "Impronta",
         "HomeCanvas",
+        "Passi",
         "Manutenzione",
     };
 
@@ -31,6 +32,7 @@ internal static class WizardStrings
         "Installa o aggiorna l'host Windows",
         "Impronta SHA-256 del certificato server del PC",
         "Verifica finale e configurazione HomeCanvas",
+        "Passi HomeCanvas e riepilogo",
         "Manutenzione dell'host",
     };
 
@@ -40,8 +42,9 @@ internal static class WizardStrings
         "Inserisci IP del pannello, IP del PC, porta HTTPS e utente SSH; i campi sono validati come in install.ps1.",
         "Scegli in modo esplicito se installare PawnIO con verifica e consenso oppure continuare senza.",
         "Riepilogo senza segreti, installazione/aggiornamento, token monouso e verifica post-installazione.",
-        "Copia l'impronta nel tile HomeCanvas: il pinning TLS non richiede alcuna CA sul Raspberry Pi.",
-        "Controlla Address, token e impronta, esegui la verifica finale e configura il widget dal browser.",
+        "Copia l'impronta e seguici 3 passi semplici: il pinning TLS non richiede alcuna CA sul Raspberry Pi.",
+        "Controlla Address, token e impronta, esegui la verifica finale e apri HomeCanvas.",
+        "Spunta i passi completati, distingui obbligatori, consigliati e opzionali e copia il riepilogo senza token.",
         "Verifica, token, certificato, riavvio PawnIO/servizio e disinstallazione con conferma.",
     };
 
@@ -70,7 +73,6 @@ internal static class WizardStrings
     public const string WhatToDoNow = "Cosa devi fare ora";
     public const string WhatToDoNowRequired = "Cosa devi fare ora — Obbligatorio";
     public const string BadgeAction = "Azione richiesta";
-    public const string SecurityAndLimits = "Sicurezza e limiti";
     public const string RequiredLegend = "* campo obbligatorio";
     public const string BadgeRequired = "Obbligatorio";
     public const string BadgeChoice = "Scelta richiesta";
@@ -97,11 +99,7 @@ internal static class WizardStrings
         "Riusa gli script già verificati del pacchetto (host\\install.ps1, Installer*.ps1, InstallerVerify.ps1, uninstall.ps1) senza allentare le regole di sicurezza. La dashboard HomeCanvas resta lo strumento per installare e configurare il widget.";
     public const string WelcomeAction =
         "Controlla i prerequisiti qui sotto, poi premi Avanti. Se manca un file obbligatorio, Avanti resta disabilitato e il messaggio indica cosa fare. " +
-        "Il percorso è: prerequisiti, configurazione, scelta PawnIO, installazione/verifica, impronta del certificato, verifica finale/HomeCanvas e manutenzione.";
-    public const string SecuritySummary =
-        "Solo HTTPS con verifica TLS e pinning dell'impronta SHA-256 del certificato server (nessuna CA sul Pi), firewall ristretto all'IP esatto del Pi e profilo Private, nessuna apertura alla subnet, nessun port forwarding, servizio non amministratore NT SERVICE\\HomeCanvasPcStats, nessuna modifica a HVCI o blocklist driver. " +
-        "Il wizard non include PawnIO nel pacchetto e non scarica nulla senza consenso: l'installer ufficiale 2.2.0 può essere scaricato solo dopo un'azione e una conferma esplicita (predefinita No), oppure scelto manualmente; hash SHA-256, versione e firma Authenticode vengono sempre verificati e l'esecuzione richiede una conferma separata (predefinita No). " +
-        "Il token resta solo in memoria, mascherato, con copia su azione esplicita; password SSH e segreti non vengono mai scritti in log, file o riepiloghi.";
+        "Il percorso è: prerequisiti, configurazione, scelta PawnIO, installazione/verifica, impronta del certificato, verifica finale/HomeCanvas, passi HomeCanvas e manutenzione.";
 
     public const string PrereqPackageOkTitle = "Pacchetto e script";
     public const string PrereqPackageOkDetail = "File obbligatori del pacchetto presenti (script PowerShell ed eseguibile host).";
@@ -317,27 +315,63 @@ internal static class WizardStrings
         => header + "host\\install.ps1 " + arguments;
 
     // Pagina 5: Impronta.
-    public const string FingerprintInstructionsTitle = "Istruzioni per il tile HomeCanvas e pulizia di una CA installata in precedenza sul Pi";
-    public const string FingerprintNoMetadata = "Eseguire prima l'installazione dell'host (pagina 'Installa o aggiorna l'host Windows'): qui compariranno l'impronta SHA-256 del certificato server del PC e le istruzioni per copiarla nel tile HomeCanvas.";
-    public const string FingerprintMissing = "Impronta SHA-256 non ancora disponibile in install.json: eseguire 'Esegui verifica (-Verify)' oppure reinstallare/aggiornare l'host per calcolarla.";
-    public const string FingerprintAction = "Copia l'impronta SHA-256 nel tile HomeCanvas (opzione Certificate fingerprint (SHA-256)); il widget accetta solo il certificato del PC con questa impronta. Non serve alcuna CA sul Raspberry Pi.";
-    public const string FingerprintInstruction1 = "1. Nel tile HomeCanvas aprire il Widget panel e impostare:";
-    public const string FingerprintInstruction1Address = "   Address = {0}";
-    public const string FingerprintInstruction1Fingerprint = "   Certificate fingerprint (SHA-256) = impronta qui sopra (pulsante 'Copia impronta')";
-    public const string FingerprintInstruction1Token = "   Token = solo se l'host lo richiede; poi 'Save to panel'.";
-    public const string FingerprintInstruction2 = "2. Il widget accetta solo il certificato del PC con questa impronta durante l'handshake TLS: non serve installare alcuna CA sul Raspberry Pi.";
-    public const string FingerprintInstruction3 = "3. Se il certificato viene rigenerato (-RenewCertificate) o cambia l'IP del PC, l'impronta cambia: copiarla di nuovo nel tile.";
+    public const string FingerprintWhyTitle = "Perché serve";
+    public const string FingerprintWhyText = "Il widget accetta solo il certificato del PC che corrisponde a questa impronta (pinning TLS). Così il pannello si collega soltanto al tuo PC e non a un computer sconosciuto sulla stessa rete. L'impronta è pubblica: serve a riconoscere il certificato, non è una password. Non devi installare nessuna CA sul Raspberry Pi.";
+    public const string FingerprintCardTitle = "La tua impronta (SHA-256)";
+    public const string FingerprintCardSubtitle = "Questo è il valore da incollare nell'opzione Certificate fingerprint (SHA-256) del widget.";
+    public const string FingerprintNoMetadata = "Installa prima l'host dalla pagina 'Installa o aggiorna l'host Windows': al termine qui troverai l'impronta del certificato del PC e i 3 passi semplici per usarla nel widget.";
+    public const string FingerprintMissing = "Impronta non ancora disponibile: esegui 'Esegui verifica (-Verify)' oppure reinstalla/aggiorna l'host per calcolarla.";
+    public const string FingerprintAction = "Copia l'impronta qui sotto e incollala nel widget HomeCanvas: è l'impronta del certificato di sicurezza del tuo PC. Non è un segreto e non devi installare nulla sul Raspberry Pi.";
+    public static string FingerprintValidity(string expiresUtc) => $"Certificato self-signed del PC valido fino al {expiresUtc}.";
+    public const string FingerprintValidityUnknown = "Certificato del PC presente; scadenza non disponibile.";
+    public static string FingerprintExternalValidity(string expiresUtc) => $"Certificato server esterno valido fino al {expiresUtc}; sostituzione e rinnovo sono manuali.";
+    public const string FingerprintStepsTitle = "Cosa devi fare (3 passi)";
+    public const string FingerprintStep1Title = "Copia l'impronta";
+    public const string FingerprintStep1Detail = "Premi il pulsante 'Copia impronta' qui sopra: l'impronta viene copiata negli appunti. Non è un segreto; serve a far riconoscere il tuo PC al pannello.";
+    public const string FingerprintStep2Title = "Apri HomeCanvas";
+    public static string FingerprintStep2Detail(string editorUrl) => $"Apri {editorUrl} dal browser di un PC o telefono collegato alla stessa rete privata e inserisci il codice temporaneo mostrato sul pannello. Puoi usare anche il pulsante 'Apri HomeCanvas'.";
+    public const string FingerprintStep3Title = "Incolla l'impronta nel widget e salva";
+    public static string FingerprintStep3Detail(string address) => $"Nel Dashboard scegli il tile PC stats e apri il Widget panel. Controlla che Address sia {address}, incolla l'impronta nel campo Certificate fingerprint (SHA-256) e premi Save to panel. Se l'host richiede un token, incolla anche il Token.";
+    public const string FingerprintRenewNote = "Se rinnovi il certificato server o cambi l'IP del PC, l'impronta cambia: torna qui, copiala di nuovo e aggiorna il widget.";
+    public const string FingerprintLegacyShow = "Pulizia di una vecchia CA sul Raspberry Pi (facoltativa)";
+    public const string FingerprintLegacyHide = "Nascondi pulizia vecchia CA";
+    public const string FingerprintLegacyAccessible = "Solo per installazioni precedenti: rimuove una CA pubblica non più necessaria; il comando non contiene segreti.";
     public const string FingerprintOpenPanelPrefix = "Apri HomeCanvas (http://";
 
     // Pagina 6: Verifica finale / HomeCanvas.
-    public const string NextAction = "Esegui la verifica finale, copia Address, token e impronta senza trascriverli in file o chat, poi segui i passi HomeCanvas. Il riepilogo copiabile non contiene il token.";
-    public const string NextSummaryTitle = "Passi per HomeCanvas e riepilogo";
-    public const string NextVerifyTitle = "Esito verifica finale";
-    public const string NextNoMetadata = "Completare prima l'installazione dell'host dalla pagina 'Installa o aggiorna l'host Windows': qui compariranno Address, l'impronta SHA-256 del certificato, i passi HomeCanvas e il riepilogo finale senza segreti.";
+    public const string NextAction = "Controlla Address, token e impronta, esegui la verifica finale e apri HomeCanvas. Nella pagina successiva trovi la checklist dei passi e il riepilogo senza token.";
+    public const string NextSummaryTitle = "Passi HomeCanvas e riepilogo";
+    public const string NextVerifyTitle = "Verifica finale";
+    public const string NextFinalVerifyDescription = "Esegui la verifica per controllare servizio, firewall, ACL PawnIO, certificato e /v1/health con TLS pinning. Puoi ripeterla quando vuoi.";
+    public const string NextNoMetadata = "Completare prima l'installazione dell'host dalla pagina 'Installa o aggiorna l'host Windows': qui compariranno Address, l'impronta SHA-256 del certificato e la verifica finale; nella pagina successiva la checklist e il riepilogo senza segreti.";
     public const string NextNoConfig = "Nessuna configurazione disponibile: completare prima l'installazione.";
     public const string NextVerifyTitleDialog = "Verifica finale";
 
-    // Pagina 7: Manutenzione.
+    // Pagina 7: Passi HomeCanvas e riepilogo.
+    public const string StepsAction = "Segui i passi nell'ordine e spunta quelli completati: la spunta resta solo in questa sessione e non modifica HomeCanvas. I colori indicano l'importanza: rosso = obbligatorio, blu = consigliato, grigio = opzionale.";
+    public const string StepsChecklistTitle = "Checklist dei passi HomeCanvas";
+    public static string StepsProgress(int done, int total) => $"Passi completati: {done} di {total} (solo in questa sessione)";
+    public const string StepDartTitle = "Attiva i widget Dart sul pannello";
+    public const string StepDartDetail = "Sul pannello fisico tocca Settings (ingranaggio) → Display → Dashboard e attiva \"Widgets written in Dart\". L'editor nel browser non può attivarlo.";
+    public const string StepOpenTitle = "Apri HomeCanvas e accedi";
+    public static string StepOpenDetail(string editorUrl) => $"Apri {editorUrl} nel browser di un PC o telefono sulla stessa rete privata e inserisci il codice temporaneo mostrato sul pannello.";
+    public const string StepInstallTitle = "Installa il widget PC stats";
+    public const string StepInstallDetail = "Nel browser: Add-ons → Third-party libraries → dms1e4/PFMonitor → Add library → Download su PC stats. In alternativa, come fallback locale: Custom widgets → Upload a widget e carica exports/dms1e4_pc_stats_custom.dart.";
+    public const string StepTileTitle = "Aggiungi il tile e inserisci i dati";
+    public static string StepTileDetail(string address) => $"Nel Dashboard aggiungi una pagina di prova e scegli Home lab → PC stats. Nel Widget panel imposta Address = {address}, incolla in Certificate fingerprint (SHA-256) l'impronta copiata dalla pagina Impronta, inserisci il Token se richiesto e premi Save to panel.";
+    public const string StepCheckTitle = "Controlla i valori sul pannello";
+    public const string StepCheckDetail = "Verifica CPU %, GPU % e temperatura GPU. La temperatura CPU è numerica con PawnIO e ACL attiva; senza PawnIO mostra n/d con la nota \"CPU temperature unavailable\", senza falso allarme. Se con PawnIO resta n/d, in Manutenzione trovi Riavvia device PawnIO e servizio.";
+    public const string StepCleanupTitle = "Pulizia facoltativa di una vecchia CA sul Pi";
+    public const string StepCleanupDetail = "Solo se una versione precedente aveva installato una CA pubblica sul Raspberry Pi: il comando di pulizia è nella sezione richiudibile 'Pulizia vecchia CA' della pagina Impronta e in docs/install.md (sezioni 6.2/11.3).";
+    public const string StepSummaryTitle = "Salva una copia del riepilogo senza token";
+    public const string StepSummaryDetail = "Usa 'Copia riepilogo (senza token)' qui sotto per conservare i dati di configurazione. Il token non è incluso e non va salvato in file o chat non sicure.";
+    public const string StepsSummaryCardTitle = "Riepilogo senza token";
+    public const string StepsSummaryShow = "Mostra riepilogo completo senza token";
+    public const string StepsSummaryHide = "Nascondi riepilogo completo senza token";
+    public const string StepsSummaryAccessible = "Il token non è mai incluso nel riepilogo; contenuto sanificato.";
+    public const string StepsNoMetadataSummary = "Completa prima l'installazione dell'host: il riepilogo senza token comparirà qui.";
+
+    // Pagina 8: Manutenzione.
     public const string MaintAction = "Le azioni riusano host\\install.ps1, -Verify, host\\uninstall.ps1 e HomeCanvasPcStats.exe --rotate-token. Il token resta sempre mascherato e non viene scritto in log o file. Il rinnovo esplicito del certificato cambia l'impronta SHA-256 da aggiornare nel tile.";
     public const string MaintNotInstalled = "Host non installato o install.json assente: eseguire prima l'installazione guidata. Le azioni di manutenzione si abilitano dopo l'installazione.";
     public const string MaintVerify = "Verifica (-Verify)";
@@ -553,4 +587,29 @@ internal static class WizardStrings
 
     public static string MaintRenewStatusMessage(string fingerprint)
         => "Certificato server rigenerato: nuova impronta SHA-256 " + fingerprint + ". Aggiornare l'opzione Certificate fingerprint (SHA-256) nel tile e salvare. Verifica post-installazione OK.";
+
+    // Revisione UX #45 (22/12/2026): badge colorati, rete in evidenza, device PawnIO, riepilogo strutturato, nuova pagina Passi.
+    public const string ConfigNetworkHelp = "Il PC deve stare sulla stessa rete privata del pannello. Controlla gli indirizzi rilevati e premi 'Ricontrolla rete e porta' per verificare profilo Private, IP e porta.";
+    public const string ConfigNetworkCheckOkTitle = "Rete e porta verificate";
+    public const string ConfigNetworkCheckOkDetail = "Profilo Private, IP privato attivo e porta libera: puoi procedere.";
+    public const string ConfigNetworkCheckWarnTitle = "Configurazione valida con avvisi";
+    public const string ConfigNetworkCheckErrorTitle = "Configurazione da correggere";
+    public const string FooterNetworkCheckOk = "Rete e porta verificate: OK.";
+    public const string FooterNetworkCheckFailed = "Controllo rete e porta non superato: vedere i messaggi.";
+    public const string PawnIoDeviceNoticeTitle = "Device PawnIO già rilevato su questo PC";
+    public const string PawnIoDeviceNoticeBody = "Non viene installato nulla scegliendo 'Continua senza PawnIO': install.ps1 applicherà/verificherà comunque l'ACL ristretta al solo account del servizio. Se dopo l'installazione cpu.temp resta n/d, in Manutenzione puoi riavviare device e servizio oppure riavviare il PC.";
+    public const string InstallSummaryOperationTitle = "Operazione";
+    public const string InstallSummaryTokenTitle = "Token";
+    public const string InstallSummaryPawnIoTitle = "PawnIO";
+    public const string InstallSummaryChecksTitle = "Verifica automatica";
+    public const string InstallSummaryInvalidTitle = "Configurazione non valida";
+    public const string NextStepsNextButton = "Passi HomeCanvas";
+
+    public static string InstallSummaryOperationValue(string panelIp, string listenAddress, int port, string panelUser, bool generateToken)
+        => $"host\\install.ps1 -PanelIp {panelIp} -ListenAddress {listenAddress} -Port {port} -PanelUser {panelUser}{(generateToken ? " -GenerateToken" : string.Empty)}";
+
+    public static string InstallSummaryTokenValue(bool newToken)
+        => newToken ? "nuovo token generato e mostrato una sola volta nel campo mascherato." : "token esistente conservato, nessun nuovo token mostrato.";
+
+    public static string InstallSummaryPawnIoValue(string description) => description + ".";
 }

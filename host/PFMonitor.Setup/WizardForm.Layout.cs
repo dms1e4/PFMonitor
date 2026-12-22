@@ -67,6 +67,20 @@ internal sealed partial class WizardForm
         return y;
     }
 
+    private int LayoutChecklistRow(ChecklistRow row, int x, int y, int width, int gapAfter = 4)
+    {
+        if (string.IsNullOrEmpty(row.TitleText) && string.IsNullOrEmpty(row.DetailText))
+        {
+            row.Visible = false;
+            row.Bounds = new Rectangle(x, y, width, 0);
+            return y;
+        }
+        row.Visible = true;
+        var height = row.MeasureHeight(width);
+        row.Bounds = new Rectangle(x, y, width, height);
+        return y + height + gapAfter;
+    }
+
     private int LayoutCopyRow(Label label, FieldFrame frame, WizardButton button, int x, int y, int width, int fieldHeight = 38)
     {
         y += PlaceSingle(label, x, y, width);
@@ -118,16 +132,9 @@ internal sealed partial class WizardForm
 
         y += PlaceWrapped(_welcomeIntroLabel, 0, y, width) + gap;
 
-        // Card "Cosa devi fare ora".
-        {
-            var inner = width - pad * 2;
-            var cy = pad;
-            cy += PlaceWrapped(_welcomeActionTitleLabel, pad, cy, inner) + S(6);
-            cy += PlaceWrapped(_welcomeActionBodyLabel, pad, cy, inner);
-            var cardHeight = cy + pad;
-            _welcomeActionCard.Bounds = new Rectangle(0, y, width, cardHeight);
-            y += cardHeight + gap;
-        }
+        var actionHeight = _welcomeActionBanner.MeasureHeight(width);
+        _welcomeActionBanner.Bounds = new Rectangle(0, y, width, actionHeight);
+        y += actionHeight + gap;
 
         // Card stato prerequisiti.
         {
@@ -158,18 +165,7 @@ internal sealed partial class WizardForm
         _prereqLogSection.SetSurfaceBackColor(WizardTheme.WindowBack);
         var logHeight = _prereqLogSection.PreferredHeight;
         _prereqLogSection.Bounds = new Rectangle(0, y, width, logHeight);
-        y += logHeight + gap;
-
-        // Card sicurezza.
-        {
-            var inner = width - pad * 2;
-            var cy = pad;
-            cy += PlaceWrapped(_securityTitleLabel, pad, cy, inner) + S(6);
-            cy += PlaceWrapped(_securityBodyLabel, pad, cy, inner);
-            var cardHeight = cy + pad;
-            _securityCard.Bounds = new Rectangle(0, y, width, cardHeight);
-            y += cardHeight;
-        }
+        y += logHeight;
         return y;
     }
 
@@ -182,16 +178,21 @@ internal sealed partial class WizardForm
         _configActionBanner.Bounds = new Rectangle(0, y, width, actionHeight);
         y += actionHeight + gap;
 
-        // Card esito preflight (sempre visibile in alto).
+        // Card reti private in evidenza con check visivo dell'esito.
         {
             var inner = width - pad * 2;
             var cy = pad;
-            cy += PlaceWrapped(_configStatusTitleLabel, pad, cy, inner) + S(8);
-            var bannerHeight = _configBanner.MeasureHeight(inner);
-            _configBanner.Bounds = new Rectangle(pad, cy, inner, bannerHeight);
-            cy += bannerHeight;
+            cy += PlaceWrapped(_configNetworkTitleLabel, pad, cy, inner) + S(4);
+            cy += PlaceWrapped(_configNetworkHelpLabel, pad, cy, inner) + S(8);
+            cy += PlaceWrapped(_networkSummaryLabel, pad, cy, inner) + S(10);
+            var checkHeight = _networkCheckRow.MeasureHeight(inner);
+            _networkCheckRow.Bounds = new Rectangle(pad, cy, inner, checkHeight);
+            cy += checkHeight + S(12);
+            var buttonWidth = Math.Max(S(180), _checkConfigButton.MeasureContentWidth());
+            PlaceButton(_checkConfigButton, pad, cy, Math.Min(inner, buttonWidth), S(40));
+            cy += S(40);
             var cardHeight = cy + pad;
-            _configStatusCard.Bounds = new Rectangle(0, y, width, cardHeight);
+            _configNetworkCard.Bounds = new Rectangle(0, y, width, cardHeight);
             y += cardHeight + gap;
         }
 
@@ -200,18 +201,21 @@ internal sealed partial class WizardForm
             var inner = width - pad * 2;
             var cy = pad;
             var titleWidth = TextWidth(_configFormTitleLabel.Text, _configFormTitleLabel.Font) + 4;
-            var legendWidth = TextWidth(_configRequiredLegendLabel.Text, _configRequiredLegendLabel.Font) + 4;
-            if (titleWidth + legendWidth + S(16) <= inner)
+            var badgeWidth = _configRequiredBadge.MeasureWidth();
+            var badgeHeight = _configRequiredBadge.MeasureHeight();
+            if (titleWidth + badgeWidth + S(16) <= inner)
             {
                 var titleHeight = PlaceSingle(_configFormTitleLabel, pad, cy, titleWidth);
-                _configRequiredLegendLabel.Visible = true;
-                _configRequiredLegendLabel.Bounds = new Rectangle(pad + inner - legendWidth, cy + S(4), legendWidth, SingleLineHeight(_configRequiredLegendLabel.Font) + 2);
-                cy += titleHeight + S(10);
+                _configRequiredBadge.Visible = true;
+                _configRequiredBadge.Bounds = new Rectangle(pad + inner - badgeWidth, cy + Math.Max(0, (titleHeight - badgeHeight) / 2), badgeWidth, badgeHeight);
+                cy += Math.Max(titleHeight, badgeHeight) + S(10);
             }
             else
             {
-                cy += PlaceSingle(_configFormTitleLabel, pad, cy, inner) + S(2);
-                cy += PlaceSingle(_configRequiredLegendLabel, pad, cy, inner) + S(8);
+                cy += PlaceSingle(_configFormTitleLabel, pad, cy, inner) + S(4);
+                _configRequiredBadge.Visible = true;
+                _configRequiredBadge.Bounds = new Rectangle(pad, cy, badgeWidth, badgeHeight);
+                cy += badgeHeight + S(8);
             }
 
             if (inner >= S(640))
@@ -250,20 +254,6 @@ internal sealed partial class WizardForm
             cy += PlaceWrapped(_tokenChoiceHintLabel, pad, cy, inner);
             var cardHeight = cy + pad;
             _configTokenCard.Bounds = new Rectangle(0, y, width, cardHeight);
-            y += cardHeight + gap;
-        }
-
-        // Card reti rilevate.
-        {
-            var inner = width - pad * 2;
-            var cy = pad;
-            cy += PlaceWrapped(_configNetworkTitleLabel, pad, cy, inner) + S(6);
-            cy += PlaceWrapped(_networkSummaryLabel, pad, cy, inner) + S(10);
-            var buttonWidth = Math.Max(S(160), _checkConfigButton.MeasureContentWidth());
-            PlaceButton(_checkConfigButton, pad, cy, Math.Min(inner, buttonWidth), S(38));
-            cy += S(38);
-            var cardHeight = cy + pad;
-            _configNetworkCard.Bounds = new Rectangle(0, y, width, cardHeight);
             y += cardHeight;
         }
         return y;
@@ -391,9 +381,20 @@ internal sealed partial class WizardForm
             var panelTop = subtitleTop + subtitleHeight + S(12);
 
             var infoHeight = PlaceWrapped(_pawnIoSkippedInfoLabel, 0, 0, inner);
-            _pawnIoSkippedPanel.Bounds = new Rectangle(pad, panelTop, inner, infoHeight);
+            var noticeHeight = _pawnIoDeviceNoticeBanner.MeasureHeight(inner);
+            var panelHeight = infoHeight;
+            if (noticeHeight > 0)
+            {
+                panelHeight += S(10) + noticeHeight;
+                _pawnIoDeviceNoticeBanner.Bounds = new Rectangle(0, infoHeight + S(10), inner, noticeHeight);
+            }
+            else
+            {
+                _pawnIoDeviceNoticeBanner.Bounds = new Rectangle(0, infoHeight, inner, 0);
+            }
+            _pawnIoSkippedPanel.Bounds = new Rectangle(pad, panelTop, inner, panelHeight);
             _pawnIoSkippedPanel.Visible = skippedChosen;
-            var cardHeight = skippedChosen ? panelTop + infoHeight + pad : subtitleTop + subtitleHeight + pad;
+            var cardHeight = skippedChosen ? panelTop + panelHeight + pad : subtitleTop + subtitleHeight + pad;
             _pawnIoSkippedCard.Bounds = new Rectangle(0, y, width, cardHeight);
             _pawnIoSkippedRadio.Bounds = new Rectangle(pad, pad - S(2), inner, radioHeight);
             y += cardHeight + S(12);
@@ -426,8 +427,11 @@ internal sealed partial class WizardForm
         {
             var inner = width - pad * 2;
             var cy = pad;
-            cy += PlaceWrapped(_installSummaryTitleLabel, pad, cy, inner) + S(6);
-            cy += PlaceWrapped(_installSummaryLabel, pad, cy, inner) + S(12);
+            cy += PlaceWrapped(_installSummaryTitleLabel, pad, cy, inner) + S(8);
+            cy = LayoutChecklistRow(_installSummaryOperationRow, pad, cy, inner, S(4));
+            cy = LayoutChecklistRow(_installSummaryTokenRow, pad, cy, inner, S(4));
+            cy = LayoutChecklistRow(_installSummaryPawnIoRow, pad, cy, inner, S(4));
+            cy = LayoutChecklistRow(_installSummaryChecksRow, pad, cy, inner, S(14));
 
             var installWidth = Math.Min(inner, Math.Max(S(180), _runInstallButton.MeasureContentWidth()));
             var verifyWidth = Math.Min(inner, Math.Max(S(170), _runVerifyButton.MeasureContentWidth()));
@@ -498,10 +502,11 @@ internal sealed partial class WizardForm
         _fingerprintActionBanner.Bounds = new Rectangle(0, y, width, actionHeight);
         y += actionHeight + gap;
 
-        // Card informazioni.
+        // Card "Perché serve".
         {
             var inner = width - pad * 2;
             var cy = pad;
+            cy += PlaceWrapped(_fingerprintWhyTitleLabel, pad, cy, inner) + S(6);
             cy += PlaceWrapped(_fingerprintInfoLabel, pad, cy, inner);
             var cardHeight = cy + pad;
             _fingerprintInfoCard.Bounds = new Rectangle(0, y, width, cardHeight);
@@ -512,10 +517,11 @@ internal sealed partial class WizardForm
         {
             var inner = width - pad * 2;
             var cy = pad;
-            cy += PlaceWrapped(_fingerprintTitleLabel, pad, cy, inner) + S(8);
-            var copyWidth = Math.Min(inner, Math.Max(S(130), _copyFingerprintButton.MeasureContentWidth()));
+            cy += PlaceWrapped(_fingerprintTitleLabel, pad, cy, inner) + S(4);
+            cy += PlaceWrapped(_fingerprintSubtitleLabel, pad, cy, inner) + S(10);
+            var copyWidth = Math.Min(inner, Math.Max(S(150), _copyFingerprintButton.MeasureContentWidth()));
             var refreshWidth = Math.Min(inner, Math.Max(S(100), _refreshFingerprintButton.MeasureContentWidth()));
-            var buttonHeight = S(38);
+            var buttonHeight = S(40);
             var frameWidth = inner - copyWidth - refreshWidth - S(20);
             if (frameWidth >= S(200))
             {
@@ -533,27 +539,38 @@ internal sealed partial class WizardForm
                 PlaceButton(_refreshFingerprintButton, pad, cy, refreshWidth, buttonHeight);
                 cy += buttonHeight;
             }
+            cy += S(8);
+            cy += PlaceWrapped(_fingerprintValidityLabel, pad, cy, inner);
             var cardHeight = cy + pad;
             _fingerprintCard.Bounds = new Rectangle(0, y, width, cardHeight);
             y += cardHeight + gap;
         }
 
-        // Card istruzioni.
+        // Card 3 passi.
         {
             var inner = width - pad * 2;
             var cy = pad;
-            cy += PlaceWrapped(_fingerprintInstructionsTitleLabel, pad, cy, inner) + S(8);
-            var boxHeight = S(220);
-            _fingerprintInstructionsFrame.Bounds = new Rectangle(pad, cy, inner, boxHeight);
-            cy += boxHeight;
+            cy += PlaceWrapped(_fingerprintStepsTitleLabel, pad, cy, inner) + S(8);
+            foreach (var row in new[] { _fingerprintStep1Row, _fingerprintStep2Row, _fingerprintStep3Row })
+            {
+                var rowHeight = row.MeasureHeight(inner);
+                row.Bounds = new Rectangle(pad, cy, inner, rowHeight);
+                cy += rowHeight + S(2);
+            }
+            cy += S(8);
+            cy += PlaceWrapped(_fingerprintRenewLabel, pad, cy, inner) + S(12);
+            var openWidth = Math.Min(inner, Math.Max(S(200), _openPanelButtonFingerprint.MeasureContentWidth()));
+            PlaceButton(_openPanelButtonFingerprint, pad, cy, openWidth, S(40));
+            cy += S(40);
             var cardHeight = cy + pad;
-            _fingerprintInstructionsCard.Bounds = new Rectangle(0, y, width, cardHeight);
+            _fingerprintStepsCard.Bounds = new Rectangle(0, y, width, cardHeight);
             y += cardHeight + gap;
         }
 
-        var openWidth = Math.Min(width, Math.Max(S(180), _openPanelButtonFingerprint.MeasureContentWidth()));
-        PlaceButton(_openPanelButtonFingerprint, 0, y, openWidth, S(40));
-        y += S(40);
+        _fingerprintLegacySection.SetSurfaceBackColor(WizardTheme.WindowBack);
+        var legacyHeight = _fingerprintLegacySection.PreferredHeight;
+        _fingerprintLegacySection.Bounds = new Rectangle(0, y, width, legacyHeight);
+        y += legacyHeight;
         return y;
     }
 
@@ -580,31 +597,62 @@ internal sealed partial class WizardForm
             y += cardHeight + gap;
         }
 
-        // Passi HomeCanvas, azioni e riepilogo.
+        // Verifica finale.
         {
             var inner = width - pad * 2;
             var cy = pad;
-            cy += PlaceWrapped(_nextStepsTitleLabel, pad, cy, inner) + S(8);
-            var boxHeight = S(300);
-            _nextStepsFrame.Bounds = new Rectangle(pad, cy, inner, boxHeight);
-            cy += boxHeight + S(12);
-            cy = LayoutFlowButtons(_nextStepsCard, pad, cy, inner, S(38),
-                _finalVerifyButton, _openPanelButtonNext, _copySummaryButton, _goMaintenanceButton) + S(4);
-            var cardHeight = cy + pad;
-            _nextStepsCard.Bounds = new Rectangle(0, y, width, cardHeight);
-            y += cardHeight + gap;
-        }
-
-        // Esito verifica finale.
-        {
-            var inner = width - pad * 2;
-            var cy = pad;
-            cy += PlaceWrapped(_finalVerifyTitleLabel, pad, cy, inner) + S(8);
-            var boxHeight = S(104);
+            cy += PlaceWrapped(_finalVerifyTitleLabel, pad, cy, inner) + S(6);
+            cy += PlaceWrapped(_finalVerifyDescriptionLabel, pad, cy, inner) + S(12);
+            cy = LayoutFlowButtons(_finalVerifyCard, pad, cy, inner, S(40), _finalVerifyButton, _openPanelButtonNext) + S(12);
+            var boxHeight = S(116);
             _finalVerifyFrame.Bounds = new Rectangle(pad, cy, inner, boxHeight);
             cy += boxHeight;
             var cardHeight = cy + pad;
             _finalVerifyCard.Bounds = new Rectangle(0, y, width, cardHeight);
+            y += cardHeight;
+        }
+        return y;
+    }
+
+    private int LayoutStepsPage(int width)
+    {
+        var pad = S(18);
+        var gap = S(14);
+        var y = 0;
+        var actionHeight = _stepsActionBanner.MeasureHeight(width);
+        _stepsActionBanner.Bounds = new Rectangle(0, y, width, actionHeight);
+        y += actionHeight + gap;
+
+        // Checklist cliccabile.
+        {
+            var inner = width - pad * 2;
+            var cy = pad;
+            cy += PlaceWrapped(_stepsChecklistTitleLabel, pad, cy, inner) + S(4);
+            cy += PlaceWrapped(_stepsProgressLabel, pad, cy, inner) + S(10);
+            foreach (var item in _stepItems)
+            {
+                var itemHeight = item.MeasureHeight(inner);
+                item.Bounds = new Rectangle(pad, cy, inner, itemHeight);
+                cy += itemHeight + S(4);
+            }
+            var cardHeight = cy + pad - S(4);
+            _stepsChecklistCard.Bounds = new Rectangle(0, y, width, cardHeight);
+            y += cardHeight + gap;
+        }
+
+        // Riepilogo senza token (richiudibile).
+        {
+            var inner = width - pad * 2;
+            var cy = pad;
+            cy += PlaceWrapped(_stepsSummaryTitleLabel, pad, cy, inner) + S(10);
+            cy = LayoutFlowButtons(_stepsSummaryCard, pad, cy, inner, S(40),
+                _copySummaryButton, _openPanelButtonSteps, _goMaintenanceButton) + S(12);
+            _stepsSummarySection.SetSurfaceBackColor(WizardTheme.Surface);
+            var sectionHeight = _stepsSummarySection.PreferredHeight;
+            _stepsSummarySection.Bounds = new Rectangle(pad, cy, inner, sectionHeight);
+            cy += sectionHeight;
+            var cardHeight = cy + pad;
+            _stepsSummaryCard.Bounds = new Rectangle(0, y, width, cardHeight);
             y += cardHeight;
         }
         return y;

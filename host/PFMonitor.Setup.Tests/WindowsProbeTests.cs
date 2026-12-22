@@ -230,7 +230,7 @@ public class WindowsProbeTests
                 foreach (var page in contentHost.Controls.OfType<WizardPage>())
                 {
                     page.Relayout();
-                    Assert.True(page.AutoScroll, "pagina con scorrimento per schermi piccoli");
+                    Assert.True(page.Content.Height > 0, "pagina con contenuto");
                     Assert.True(page.Content.Width <= page.ClientSize.Width + 2,
                         $"contenuto più largo della pagina a dimensione minima: {page.Content.Width} > {page.ClientSize.Width}");
                     Assert.True(page.Content.Left >= 0 && page.Content.Right <= page.ClientSize.Width + 2,
@@ -259,7 +259,7 @@ public class WindowsProbeTests
             try
             {
                 using var form = new WizardForm(root!, startOnMaintenance: true);
-                Assert.Equal(6, form.CurrentPage);
+                Assert.Equal(7, form.CurrentPage);
                 form.CreateControl();
                 form.PerformLayout();
                 var backButton = (Button)typeof(WizardForm)

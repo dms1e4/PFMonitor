@@ -216,17 +216,22 @@ internal sealed partial class WizardForm
         var warnings = _preflight.Warnings;
         if (_preflight.CanProceed)
         {
-            var body = WizardStrings.ConfigPreflightOkBody;
             if (warnings.Count > 0)
-                body += Environment.NewLine + WizardStrings.ConfigPreflightWarnings + Environment.NewLine + string.Join(Environment.NewLine, warnings.Select(WizardStrings.ConfigWarningLine));
-            _configBanner.Set(BannerKind.Success, WizardStrings.ConfigPreflightOk, body);
+            {
+                var body = WizardStrings.ConfigPreflightWarnings + Environment.NewLine + string.Join(Environment.NewLine, warnings.Select(WizardStrings.ConfigWarningLine));
+                _networkCheckRow.Set(RowState.Warning, WizardStrings.ConfigNetworkCheckWarnTitle, body);
+            }
+            else
+            {
+                _networkCheckRow.Set(RowState.Ok, WizardStrings.ConfigNetworkCheckOkTitle, WizardStrings.ConfigNetworkCheckOkDetail);
+            }
         }
         else
         {
             var body = string.Join(Environment.NewLine, errors.Select(WizardStrings.ConfigErrorLine));
             if (warnings.Count > 0)
                 body += Environment.NewLine + WizardStrings.ConfigPreflightWarnings + Environment.NewLine + string.Join(Environment.NewLine, warnings.Select(WizardStrings.ConfigWarningLine));
-            _configBanner.Set(BannerKind.Error, WizardStrings.ConfigPreflightError, body);
+            _networkCheckRow.Set(RowState.Error, WizardStrings.ConfigNetworkCheckErrorTitle, body);
         }
 
         var errorText = string.Join(" ", errors);
@@ -247,7 +252,7 @@ internal sealed partial class WizardForm
         UpdatePawnIoUi();
         EvaluateConfig(probePort: true);
         UpdateServicePill();
-        SetFooterStatus(WizardStrings.FooterNetworkRefreshed);
+        SetFooterStatus(_preflight?.CanProceed == true ? WizardStrings.FooterNetworkCheckOk : WizardStrings.FooterNetworkCheckFailed);
     }
 
     private void RefreshPrerequisites()
@@ -440,8 +445,8 @@ internal sealed partial class WizardForm
         if (devicePresent != _inspection.PawnIoDevicePresent)
             _inspection = _inspection with { PawnIoDevicePresent = devicePresent };
 
-        _pawnIoSkippedInfoLabel.Text = PawnIoPolicy.BuildWithoutPawnIoText() +
-            (devicePresent ? Environment.NewLine + Environment.NewLine + WizardStrings.PawnIoDevicePresentSkippedNote : string.Empty);
+        _pawnIoSkippedInfoLabel.Text = PawnIoPolicy.BuildWithoutPawnIoText();
+        SetPawnIoDeviceNotice(devicePresent);
 
         _pawnIoDeviceStatusLabel.Text = devicePresent
             ? WizardStrings.PawnIoDevicePresentDetail
@@ -505,6 +510,26 @@ internal sealed partial class WizardForm
         }
 
         RelayoutPage(PagePawnIo);
+    }
+
+    // Aggiorna in modo evidente l'avviso "device PawnIO già rilevato" nella scelta Continua senza PawnIO.
+    private void SetPawnIoDeviceNotice(bool devicePresent)
+    {
+        if (devicePresent)
+        {
+            _pawnIoDeviceNoticeBanner.Set(BannerKind.Success, WizardStrings.PawnIoDeviceNoticeTitle, WizardStrings.PawnIoDeviceNoticeBody);
+            _pawnIoDeviceCard.BackColor = WizardTheme.SuccessBack;
+            _pawnIoDeviceCard.BorderColor = WizardTheme.SuccessBorder;
+            _pawnIoDeviceStatusLabel.ForeColor = WizardTheme.SuccessText;
+        }
+        else
+        {
+            _pawnIoDeviceNoticeBanner.Clear();
+            _pawnIoDeviceCard.BackColor = WizardTheme.Surface;
+            _pawnIoDeviceCard.BorderColor = WizardTheme.CardBorder;
+            _pawnIoDeviceStatusLabel.ForeColor = WizardTheme.TextSecondary;
+        }
+        _pawnIoDeviceCard.Invalidate(true);
     }
 
     private void BrowsePawnIo()
@@ -747,25 +772,25 @@ internal sealed partial class WizardForm
 
     private void UpdateInstallSummaryLabel()
     {
-        if (_installSummaryLabel is null)
+        if (_installSummaryOperationRow is null)
             return;
         var input = ReadInput().Normalized();
         var validation = WizardInputValidator.Validate(input);
         if (!validation.IsValid)
         {
-            _installSummaryLabel.Text = WizardStrings.InstallConfigInvalid;
+            _installSummaryOperationRow.Set(RowState.Error, WizardStrings.InstallSummaryInvalidTitle, WizardStrings.InstallConfigInvalid);
+            _installSummaryTokenRow.Set(RowState.Info, string.Empty, string.Empty);
+            _installSummaryPawnIoRow.Set(RowState.Info, string.Empty, string.Empty);
+            _installSummaryChecksRow.Set(RowState.Info, string.Empty, string.Empty);
             if (_currentPage == PageInstall)
                 RelayoutPage(PageInstall);
             return;
         }
-        var lines = new List<string>
-        {
-            WizardStrings.InstallSummaryOperation(input.PanelIp, input.ListenAddress, input.Port, input.PanelUser, input.GenerateToken),
-            WizardStrings.InstallSummaryToken(input.GenerateToken),
-            WizardStrings.InstallSummaryPawnIo(DescribePawnIoChoice()),
-            WizardStrings.InstallSummaryChecks,
-        };
-        _installSummaryLabel.Text = string.Join(Environment.NewLine, lines);
+        _installSummaryOperationRow.Set(RowState.Info, WizardStrings.InstallSummaryOperationTitle,
+            WizardStrings.InstallSummaryOperationValue(input.PanelIp, input.ListenAddress, input.Port, input.PanelUser, input.GenerateToken));
+        _installSummaryTokenRow.Set(RowState.Info, WizardStrings.InstallSummaryTokenTitle, WizardStrings.InstallSummaryTokenValue(input.GenerateToken));
+        _installSummaryPawnIoRow.Set(RowState.Info, WizardStrings.InstallSummaryPawnIoTitle, WizardStrings.InstallSummaryPawnIoValue(DescribePawnIoChoice()));
+        _installSummaryChecksRow.Set(RowState.Info, WizardStrings.InstallSummaryChecksTitle, WizardStrings.InstallSummaryChecks);
         if (_currentPage == PageInstall)
             RelayoutPage(PageInstall);
     }
@@ -1066,17 +1091,24 @@ internal sealed partial class WizardForm
         if (_fingerprintInfoLabel is null)
             return;
         _fingerprintBox.Text = string.Empty;
-        _fingerprintInstructionsBox.Text = string.Empty;
         _copyFingerprintButton.Enabled = false;
         _openPanelButtonFingerprint.Enabled = false;
         _refreshFingerprintButton.Enabled = !_busy;
+        _fingerprintInfoLabel.ForeColor = WizardTheme.TextPrimary;
+        _fingerprintInfoLabel.Text = WizardStrings.FingerprintWhyText;
+        _fingerprintValidityLabel.ForeColor = WizardTheme.TextSecondary;
+        _fingerprintValidityLabel.Text = string.Empty;
+        _fingerprintStep1Row.Set(RowState.Info, WizardStrings.FingerprintStep1Title, WizardStrings.FingerprintStep1Detail);
 
         var metadata = _metadata;
         if (metadata is null)
         {
-            _fingerprintInfoLabel.ForeColor = WizardTheme.TextSecondary;
-            _fingerprintInfoLabel.Text = WizardStrings.FingerprintNoMetadata;
-            _fingerprintInstructionsBox.Text = HomeCanvasInstructions.BuildLegacyCaCleanupText(null, null);
+            _fingerprintValidityLabel.Text = WizardStrings.FingerprintNoMetadata;
+            _fingerprintStep2Row.Set(RowState.Info, WizardStrings.FingerprintStep2Title, WizardStrings.FingerprintStep2Detail("http://<IP_PI>:8090"));
+            _fingerprintStep3Row.Set(RowState.Info, WizardStrings.FingerprintStep3Title, WizardStrings.FingerprintStep3Detail("https://<IP_PC>:<porta>"));
+            _fingerprintLegacyBox.Text = HomeCanvasInstructions.BuildLegacyCaCleanupText(null, null);
+            _fingerprintLegacyBox.SelectionStart = 0;
+            _fingerprintLegacyBox.ScrollToCaret();
             RelayoutPage(PageFingerprint);
             return;
         }
@@ -1084,44 +1116,34 @@ internal sealed partial class WizardForm
         if (SetupInputRules.IsPrivateIPv4(metadata.PanelIp))
             _openPanelButtonFingerprint.Enabled = !_busy;
         _openPanelButtonFingerprint.Text = WizardStrings.FingerprintOpenPanelPrefix + metadata.PanelIp + ":8090)";
+        var editorUrl = HomeCanvasInstructions.BuildPanelEditorUrl(metadata.PanelIp);
+        var widgetAddress = HomeCanvasInstructions.BuildWidgetAddress(metadata.ListenAddress, metadata.Port);
+        _fingerprintStep2Row.Set(RowState.Info, WizardStrings.FingerprintStep2Title, WizardStrings.FingerprintStep2Detail(editorUrl));
+        _fingerprintStep3Row.Set(RowState.Info, WizardStrings.FingerprintStep3Title, WizardStrings.FingerprintStep3Detail(widgetAddress));
 
         var fingerprint = CertificateFingerprint.Normalize(metadata.CertificateFingerprint)
             ?? CertificateFingerprint.Normalize(_lastCertificateFingerprint);
-        var expires = string.IsNullOrWhiteSpace(metadata.ServerExpiresUtc) ? string.Empty : metadata.ServerExpiresUtc;
+        var expires = string.IsNullOrWhiteSpace(metadata.ServerExpiresUtc) ? string.Empty : metadata.ServerExpiresUtc.Trim();
         if (fingerprint is null)
         {
-            _fingerprintInfoLabel.ForeColor = WizardTheme.Warning;
-            _fingerprintInfoLabel.Text = WizardStrings.FingerprintMissing;
-            _fingerprintBox.Text = string.Empty;
-            _copyFingerprintButton.Enabled = false;
+            _fingerprintValidityLabel.ForeColor = WizardTheme.Warning;
+            _fingerprintValidityLabel.Text = WizardStrings.FingerprintMissing;
         }
         else
         {
-            _fingerprintInfoLabel.ForeColor = WizardTheme.TextSecondary;
-            _fingerprintInfoLabel.Text = HomeCanvasInstructions.BuildFingerprintText(
-                fingerprint,
-                expires,
-                metadata.ListenAddress,
-                metadata.Port,
-                metadata.ExternalCertificate);
             _fingerprintBox.Text = fingerprint;
             _copyFingerprintButton.Enabled = !_busy;
+            _fingerprintValidityLabel.ForeColor = WizardTheme.TextSecondary;
+            _fingerprintValidityLabel.Text = expires.Length == 0
+                ? WizardStrings.FingerprintValidityUnknown
+                : metadata.ExternalCertificate
+                    ? WizardStrings.FingerprintExternalValidity(expires)
+                    : WizardStrings.FingerprintValidity(expires);
         }
 
-        var instructions = new List<string>
-        {
-            WizardStrings.FingerprintInstruction1,
-            string.Format(System.Globalization.CultureInfo.InvariantCulture, WizardStrings.FingerprintInstruction1Address, HomeCanvasInstructions.BuildWidgetAddress(metadata.ListenAddress, metadata.Port)),
-            WizardStrings.FingerprintInstruction1Fingerprint,
-            WizardStrings.FingerprintInstruction1Token,
-            WizardStrings.FingerprintInstruction2,
-            WizardStrings.FingerprintInstruction3,
-            string.Empty,
-            HomeCanvasInstructions.BuildLegacyCaCleanupText(metadata.PanelIp, metadata.PanelUser),
-        };
-        _fingerprintInstructionsBox.Text = string.Join(Environment.NewLine, instructions);
-        _fingerprintInstructionsBox.SelectionStart = 0;
-        _fingerprintInstructionsBox.ScrollToCaret();
+        _fingerprintLegacyBox.Text = HomeCanvasInstructions.BuildLegacyCaCleanupText(metadata.PanelIp, metadata.PanelUser);
+        _fingerprintLegacyBox.SelectionStart = 0;
+        _fingerprintLegacyBox.ScrollToCaret();
         RelayoutPage(PageFingerprint);
     }
 
@@ -1139,9 +1161,18 @@ internal sealed partial class WizardForm
         _nextFingerprintBox.Text = fingerprint ?? string.Empty;
         _copyNextFingerprintButton.Enabled = !_busy && fingerprint is not null;
 
+        var editorUrl = configured is not null ? HomeCanvasInstructions.BuildPanelEditorUrl(configured.PanelIp) : "http://<IP_PI>:8090";
+        var widgetAddress = configured is not null ? HomeCanvasInstructions.BuildWidgetAddress(configured.ListenAddress, configured.Port) : "https://<IP_PC>:<porta>";
+        if (_stepItems.Length >= 4)
+        {
+            _stepItems[1].Configure(StepImportance.Required, WizardStrings.BadgeRequired, WizardStrings.StepOpenTitle, WizardStrings.StepOpenDetail(editorUrl));
+            _stepItems[3].Configure(StepImportance.Required, WizardStrings.BadgeRequired, WizardStrings.StepTileTitle, WizardStrings.StepTileDetail(widgetAddress));
+        }
+        UpdateStepsProgressLabel();
+
         if (configured is null)
         {
-            _nextStepsBox.Text = WizardStrings.NextNoMetadata;
+            _nextStepsBox.Text = WizardStrings.StepsNoMetadataSummary;
         }
         else
         {
@@ -1165,11 +1196,29 @@ internal sealed partial class WizardForm
         _finalVerifyButton.Enabled = !_busy && configured is not null;
         _openPanelButtonNext.Enabled = !_busy && configured is not null;
         _copySummaryButton.Enabled = !_busy && configured is not null;
+        _openPanelButtonSteps.Enabled = !_busy && configured is not null;
         _goMaintenanceButton.Enabled = !_busy;
-        _openPanelButtonNext.Text = configured is not null
+        var openText = configured is not null
             ? WizardStrings.OpenHomeCanvas + " (http://" + configured.PanelIp + ":8090)"
             : WizardStrings.OpenHomeCanvas;
+        _openPanelButtonNext.Text = openText;
+        _openPanelButtonSteps.Text = openText;
         RelayoutPage(PageNext);
+        RelayoutPage(PageSteps);
+    }
+
+    private void UpdateStepsProgressLabel()
+    {
+        if (_stepsProgressLabel is null || _stepItems.Length == 0)
+            return;
+        var done = _stepItems.Count(item => item.Checked);
+        _stepsProgressLabel.Text = WizardStrings.StepsProgress(done, _stepItems.Length);
+    }
+
+    private void OnStepCheckedChanged(object? sender, EventArgs e)
+    {
+        UpdateStepsProgressLabel();
+        RelayoutPage(PageSteps);
     }
 
     private async Task RunFinalPageVerifyAsync()
@@ -1737,6 +1786,7 @@ internal sealed partial class WizardForm
             PageInstall => CanProceedFromInstall(),
             PageFingerprint => true,
             PageNext => true,
+            PageSteps => true,
             PageMaintenance => true,
             _ => false,
         };
@@ -1786,6 +1836,7 @@ internal sealed partial class WizardForm
         UpdateHeader();
         RefreshCurrentPage();
         RelayoutPage(index);
+        _pages[index].ScrollToTop();
         UpdateNavigation();
     }
 
@@ -1816,6 +1867,7 @@ internal sealed partial class WizardForm
                 UpdateServicePill();
                 break;
             case PageNext:
+            case PageSteps:
                 RefreshNextStepsPage();
                 UpdateServicePill();
                 break;
@@ -1837,7 +1889,8 @@ internal sealed partial class WizardForm
         _backButton.Enabled = !_busy && _currentPage > PageWelcome;
         _nextButton.Text = _currentPage switch
         {
-            PageNext => WizardStrings.NextMaintenance,
+            PageNext => WizardStrings.NextStepsNextButton,
+            PageSteps => WizardStrings.NextMaintenance,
             PageMaintenance => WizardStrings.Close,
             _ => WizardStrings.Next,
         };
