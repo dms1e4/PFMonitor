@@ -23,7 +23,7 @@ Example values, no token. On your panel, the tile displays readings from your PC
 
 **You need:** a Windows 10/11 x64 PC, a Raspberry Pi running HomeCanvas 2.1.1+14, and stable private IPv4 addresses on the same local network. Administrator approval is needed to install the Windows service; physical access to the panel is needed to enable Dart widgets.
 
-> **Release note:** The badge shows the latest published GitHub tag, and the release-page link opens that release. The repository may contain newer features—such as the tray indicator and guided PawnIO download—not yet included in that package. Check the release notes for its exact contents.
+> **Release note:** The badge shows the latest published GitHub tag, and the release-page link opens that release. The repository may contain newer changes not yet included in that package. Check the release notes for its exact contents.
 
 1. **Download the complete Windows package** from the [latest GitHub release](https://github.com/dms1e4/PFMonitor/releases/latest). Get the versioned `PFMonitor-<version>-windows-x64.zip` and matching `PFMonitor-<version>-SHA256SUMS.txt`; verify the archive against the checksum asset before extracting. The release page is the source of truth for the current version, asset names and checksum.
 2. **Extract the whole archive** to a new folder and run `PFMonitor.Setup.exe` from inside it. Follow the wizard to install the host and copy the displayed **Certificate fingerprint (SHA-256)**. CPU temperature is optional: choose to install PawnIO with explicit consent and verification, or continue without it.
@@ -64,6 +64,7 @@ More detail is in the [security section of the user guide](docs/install.md#12-se
 - [Installation guide](docs/install.md) — setup, configuration, troubleshooting, maintenance and uninstall.
 - [API contract](docs/api.md) — endpoints and response format.
 - [End-to-end validation](docs/fase-5-e2e-report.md) — real PC and Raspberry Pi test results and limitations.
+- [v0.2.0 release verification report](docs/fase-6-release-0.2.0-report.md) — published assets, fingerprints and clean-package verification; [v0.1.0 report](docs/fase-6-release-report.md) for history.
 - [Development notes](docs/development.md) — implementation and contributor information.
 - [Third-party notices](THIRD-PARTY-NOTICES.md) and [license texts](licenses/).
 
