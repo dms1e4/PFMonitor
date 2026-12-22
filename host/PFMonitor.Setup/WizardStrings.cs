@@ -9,7 +9,7 @@ namespace PFMonitor.Setup;
 internal static class WizardStrings
 {
     public const string AppName = "PFMonitor Setup";
-    public const string WindowTitle = "PFMonitor Setup — Wizard installazione PC stats (0.1.0)";
+    public const string WindowTitle = "PFMonitor Setup — Wizard installazione PC stats (0.2.0)";
     public const string HeaderKicker = "PFMonitor Setup · Installazione guidata host Windows";
 
     public static readonly string[] StepLabels =

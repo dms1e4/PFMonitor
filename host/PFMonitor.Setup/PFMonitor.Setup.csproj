@@ -10,7 +10,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RootNamespace>PFMonitor.Setup</RootNamespace>
     <AssemblyName>PFMonitor.Setup</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyTitle>PFMonitor Setup</AssemblyTitle>
     <Product>PFMonitor Setup Wizard</Product>

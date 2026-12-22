@@ -1,7 +1,7 @@
-# Third-party notices and licenses — PFMonitor 0.1.0
+# Third-party notices and licenses — PFMonitor 0.2.0
 
-This document accompanies PFMonitor 0.1.0 (the public repository `dms1e4/PFMonitor`, the
-release package `PFMonitor-0.1.0-windows-x64.zip` and `PFMonitor-0.1.0-SHA256SUMS.txt`) and describes the third-party components
+This document accompanies PFMonitor 0.2.0 (the public repository `dms1e4/PFMonitor`, the
+release package `PFMonitor-0.2.0-windows-x64.zip` and `PFMonitor-0.2.0-SHA256SUMS.txt`) and describes the third-party components
 distributed or referenced. The PFMonitor source code is released under the
 [MIT License](LICENSE). The full third-party license texts are in the `licenses/` folder.
 
@@ -47,8 +47,8 @@ Notes:
 
 ## 2. Components included in the Windows wizard (`PFMonitor.Setup.exe`) and tray indicator (`PFMonitor.Tray.exe`)
 
-`PFMonitor.Setup.exe` and `PFMonitor.Tray.exe` (current source only, #44; not in the published
-v0.1.0 archive) are self-contained single-file `win-x64` executables based on .NET 10 and Windows
+`PFMonitor.Setup.exe` and `PFMonitor.Tray.exe` (the tray indicator is included from v0.2.0;
+the historical v0.1.0 archive predates it) are self-contained single-file `win-x64` executables based on .NET 10 and Windows
 Forms. They do not reference additional NuGet packages beyond the .NET runtime shared with the
 host; `licenses/MIT.txt` applies to the .NET runtime. The tray indicator uses only local Windows
 service-status APIs and contains no PawnIO artifact or secret.

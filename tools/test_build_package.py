@@ -31,7 +31,7 @@ def run_git(cwd, *args):
         )
 
 
-def make_fixture(base_dir, version="0.1.0", overrides=None, add_tracked=None):
+def make_fixture(base_dir, version="0.2.0", overrides=None, add_tracked=None):
     """Create a small git repository with the package's required sources."""
     root = Path(base_dir) / "repo"
     root.mkdir(parents=True, exist_ok=True)
@@ -107,33 +107,33 @@ class BuildPackageTests(unittest.TestCase):
         result = self.build(root, host, wizard)
         archive = result["archive"]
         self.assertTrue(archive.is_file())
-        self.assertEqual(archive.name, "PFMonitor-0.1.0-windows-x64.zip")
-        self.assertEqual(result["version"], "0.1.0")
+        self.assertEqual(archive.name, "PFMonitor-0.2.0-windows-x64.zip")
+        self.assertEqual(result["version"], "0.2.0")
         self.assertEqual(result["host_sha256"], pkg.sha256_file(host))
         self.assertEqual(result["wizard_sha256"], pkg.sha256_file(wizard))
         self.assertEqual(result["tray_sha256"], pkg.sha256_file(root / pkg.TRAY_EXE_REL))
         release_sums = Path(result["release_sums"])
         self.assertTrue(release_sums.is_file())
-        self.assertEqual(release_sums.name, "PFMonitor-0.1.0-SHA256SUMS.txt")
+        self.assertEqual(release_sums.name, "PFMonitor-0.2.0-SHA256SUMS.txt")
         lines = release_sums.read_text(encoding="utf-8").splitlines()
         self.assertEqual(lines[0], f"{result['archive_sha256']}  {archive.name}")
         self.assertIn(
-            f"{pkg.sha256_file(host)}  PFMonitor-0.1.0/{pkg.HOST_EXE_REL}", lines
+            f"{pkg.sha256_file(host)}  PFMonitor-0.2.0/{pkg.HOST_EXE_REL}", lines
         )
         self.assertIn(
-            f"{pkg.sha256_file(wizard)}  PFMonitor-0.1.0/{pkg.WIZARD_EXE_REL}", lines
+            f"{pkg.sha256_file(wizard)}  PFMonitor-0.2.0/{pkg.WIZARD_EXE_REL}", lines
         )
         self.assertIn(
-            f"{pkg.sha256_file(root / pkg.TRAY_EXE_REL)}  PFMonitor-0.1.0/{pkg.TRAY_EXE_REL}",
+            f"{pkg.sha256_file(root / pkg.TRAY_EXE_REL)}  PFMonitor-0.2.0/{pkg.TRAY_EXE_REL}",
             lines,
         )
         self.assertIn(
-            f"{pkg.sha256_file(root / pkg.CUSTOM_EXPORT_REL)}  PFMonitor-0.1.0/{pkg.CUSTOM_EXPORT_REL}",
+            f"{pkg.sha256_file(root / pkg.CUSTOM_EXPORT_REL)}  PFMonitor-0.2.0/{pkg.CUSTOM_EXPORT_REL}",
             lines,
         )
 
         summary = pkg.verify_package(archive)
-        self.assertEqual(summary["version"], "0.1.0")
+        self.assertEqual(summary["version"], "0.2.0")
         self.assertEqual(summary["archive_sha256"], result["archive_sha256"])
         self.assertEqual(summary["host_sha256"], pkg.sha256_file(host))
         self.assertEqual(summary["wizard_sha256"], pkg.sha256_file(wizard))
@@ -142,11 +142,11 @@ class BuildPackageTests(unittest.TestCase):
 
         extract_dir = self.base / "extract"
         package_root = pkg.extract_package(archive, extract_dir)
-        self.assertEqual(package_root.name, "PFMonitor-0.1.0")
+        self.assertEqual(package_root.name, "PFMonitor-0.2.0")
         self.assertTrue((package_root / "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe").is_file())
         self.assertTrue((package_root / "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe").is_file())
         self.assertTrue((package_root / "host/artifacts/publish/tray-win-x64/PFMonitor.Tray.exe").is_file())
-        self.assertTrue((package_root / "host/artifacts/packages/HomeCanvasPcStats-0.1.0-win-x64.zip").is_file())
+        self.assertTrue((package_root / "host/artifacts/packages/HomeCanvasPcStats-0.2.0-win-x64.zip").is_file())
         self.assertTrue((package_root / "LICENSE").is_file())
         self.assertTrue((package_root / "assets/readme/hero.svg").is_file())
         self.assertTrue((package_root / "widgets/dms1e4_pc_stats/screenshot.png").is_file())
@@ -164,10 +164,10 @@ class BuildPackageTests(unittest.TestCase):
         self.assertIn(pkg.TRAY_EXE_REL, sums)
         self.assertIn("LICENSE", sums)
         self.assertIn(pkg.CUSTOM_EXPORT_REL, sums)
-        self.assertIn("host/artifacts/packages/HomeCanvasPcStats-0.1.0-win-x64.zip", sums)
+        self.assertIn("host/artifacts/packages/HomeCanvasPcStats-0.2.0-win-x64.zip", sums)
         self.assertNotIn("SHA256SUMS.txt", sums)
 
-        host_zip = package_root / "host/artifacts/packages/HomeCanvasPcStats-0.1.0-win-x64.zip"
+        host_zip = package_root / "host/artifacts/packages/HomeCanvasPcStats-0.2.0-win-x64.zip"
         with zipfile.ZipFile(host_zip) as archive_zip:
             names = archive_zip.namelist()
             self.assertEqual(names, ["HomeCanvasPcStats.exe"])
@@ -191,10 +191,10 @@ class BuildPackageTests(unittest.TestCase):
                 ["--out", str(out_dir), "--host-exe", str(host), "--wizard-exe", str(wizard)]
             )
             self.assertEqual(code, 0)
-            archive = out_dir / "PFMonitor-0.1.0-windows-x64.zip"
+            archive = out_dir / "PFMonitor-0.2.0-windows-x64.zip"
             self.assertTrue(archive.is_file())
-            self.assertTrue((out_dir / "PFMonitor-0.1.0-SHA256SUMS.txt").is_file())
-            self.assertFalse((out_dir / "PFMonitor-0.1.0-private.zip").exists())
+            self.assertTrue((out_dir / "PFMonitor-0.2.0-SHA256SUMS.txt").is_file())
+            self.assertFalse((out_dir / "PFMonitor-0.2.0-private.zip").exists())
             stdout = io.StringIO()
             with redirect_stdout(stdout):
                 code = pkg.main(["--verify", str(archive)])
@@ -236,7 +236,7 @@ class BuildPackageTests(unittest.TestCase):
             pkg.verify_package_dir(package_root)
         sums.write_text(original_sums, encoding="utf-8")
 
-        host_zip = package_root / "host/artifacts/packages/HomeCanvasPcStats-0.1.0-win-x64.zip"
+        host_zip = package_root / "host/artifacts/packages/HomeCanvasPcStats-0.2.0-win-x64.zip"
         host_bytes = host.read_bytes()
         pkg.deterministic_zip(host_zip, [("HomeCanvasPcStats.exe", host_bytes + b"x"), ("extra.txt", b"x")])
         # SHA256SUMS detects the modified host zip before the inner check.
@@ -287,7 +287,7 @@ class BuildPackageTests(unittest.TestCase):
             self.base / "short",
             add_tracked={"test-sample.cs": 'var pem = "-----BEGIN PRIVATE KEY-----\\nMIIB\\n-----END PRIVATE KEY-----\\n";\n'},
         )
-        self.assertEqual(self.build(short_root, short_host, short_wizard, out_name="short-out")["version"], "0.1.0")
+        self.assertEqual(self.build(short_root, short_host, short_wizard, out_name="short-out")["version"], "0.2.0")
 
         token_root, token_host, token_wizard = make_fixture(
             self.base / "token",
@@ -351,7 +351,7 @@ class BuildPackageTests(unittest.TestCase):
             self.base / "mismatch",
             overrides={
                 "host/PFMonitor.Setup/PFMonitor.Setup.csproj":
-                    '<Project><PropertyGroup><Version>0.2.0</Version></PropertyGroup></Project>\n'
+                    '<Project><PropertyGroup><Version>9.9.9</Version></PropertyGroup></Project>\n'
             },
         )
         with self.assertRaises(pkg.PackageError) as ctx:
@@ -362,7 +362,7 @@ class BuildPackageTests(unittest.TestCase):
             self.base / "tray-mismatch",
             overrides={
                 "host/PFMonitor.Tray/PFMonitor.Tray.csproj":
-                    '<Project><PropertyGroup><Version>0.2.0</Version></PropertyGroup></Project>\n'
+                    '<Project><PropertyGroup><Version>9.9.9</Version></PropertyGroup></Project>\n'
             },
         )
         with self.assertRaises(pkg.PackageError) as ctx:
@@ -404,26 +404,26 @@ class BuildPackageTests(unittest.TestCase):
         release_sums = Path(result["release_sums"])
         original_sums = release_sums.read_text(encoding="utf-8")
         release_sums.write_text(
-            ("0" * 64) + "  PFMonitor-0.1.0-windows-x64.zip\n"
+            ("0" * 64) + "  PFMonitor-0.2.0-windows-x64.zip\n"
             + "\n".join(original_sums.splitlines()[1:]) + "\n",
             encoding="utf-8",
         )
         with self.assertRaises(pkg.PackageError) as ctx:
             pkg.verify_package(result["archive"])
         self.assertIn("SHA-256 dell'archivio non corrispondente", str(ctx.exception))
-        self.assertIn("PFMonitor-0.1.0-SHA256SUMS.txt", str(ctx.exception))
+        self.assertIn("PFMonitor-0.2.0-SHA256SUMS.txt", str(ctx.exception))
         # Without the separate release checksum file the internal checks still
         # verify the extracted content (provenance must come from the release page).
         release_sums.unlink()
         self.assertFalse(pkg.verify_package(result["archive"])["release_sums_verified"])
-        self.assertEqual(pkg.verify_package(result["archive"])["version"], "0.1.0")
+        self.assertEqual(pkg.verify_package(result["archive"])["version"], "0.2.0")
 
         # A wrong hash for a packaged file listed in the release checksum fails.
         result2 = self.build(root, host, wizard, out_name="out-export-bad")
         bad_sums = Path(result2["release_sums"])
         text = bad_sums.read_text(encoding="utf-8")
         lines = text.splitlines()
-        export_line = next(i for i, line in enumerate(lines) if line.endswith(f"  PFMonitor-0.1.0/{pkg.CUSTOM_EXPORT_REL}"))
+        export_line = next(i for i, line in enumerate(lines) if line.endswith(f"  PFMonitor-0.2.0/{pkg.CUSTOM_EXPORT_REL}"))
         lines[export_line] = ("f" * 64) + lines[export_line][64:]
         bad_sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
         with self.assertRaises(pkg.PackageError) as ctx:
@@ -436,7 +436,7 @@ class BuildPackageTests(unittest.TestCase):
         missing_sums = Path(result3["release_sums"])
         lines = [
             line for line in missing_sums.read_text(encoding="utf-8").splitlines()
-            if not line.endswith(f"  PFMonitor-0.1.0/{pkg.CUSTOM_EXPORT_REL}")
+            if not line.endswith(f"  PFMonitor-0.2.0/{pkg.CUSTOM_EXPORT_REL}")
         ]
         missing_sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
         with self.assertRaises(pkg.PackageError) as ctx:
@@ -461,7 +461,7 @@ class BuildPackageTests(unittest.TestCase):
 class RepositoryMetadataTests(unittest.TestCase):
     def test_version_and_project_versions_match(self):
         version = pkg.read_version_from_file(REPO_ROOT / "VERSION")
-        self.assertEqual(version, "0.1.0")
+        self.assertEqual(version, "0.2.0")
         pkg.check_csproj_versions(REPO_ROOT, version)
 
     def test_notices_and_licenses_cover_third_parties_and_exclude_pawnio(self):
@@ -509,8 +509,8 @@ class RepositoryMetadataTests(unittest.TestCase):
             "automatic update",
             "PawnIO",
             "SHA256SUMS.txt",
-            "PFMonitor-0.1.0-windows-x64.zip",
-            "PFMonitor-0.1.0-SHA256SUMS.txt",
+            "PFMonitor-0.2.0-windows-x64.zip",
+            "PFMonitor-0.2.0-SHA256SUMS.txt",
             "verify-package.ps1",
             "0.5.1",
             "0.5.2",
@@ -533,8 +533,8 @@ class RepositoryMetadataTests(unittest.TestCase):
             "PFMONITOR_PACKAGE_TEST_ROOT",
         ):
             self.assertIn(needle, release_script)
-        self.assertIn("PFMonitor-0.1.0-windows-x64.zip", (REPO_ROOT / "README.md").read_text(encoding="utf-8"))
-        self.assertIn("PFMonitor-0.1.0-SHA256SUMS.txt", (REPO_ROOT / "docs/install.md").read_text(encoding="utf-8"))
+        self.assertIn("PFMonitor-0.2.0-windows-x64.zip", (REPO_ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("PFMonitor-0.2.0-SHA256SUMS.txt", (REPO_ROOT / "docs/install.md").read_text(encoding="utf-8"))
         self.assertIn("tools/build_release.ps1", (REPO_ROOT / "tools/verify-package.ps1").read_text(encoding="utf-8"))
 
 
