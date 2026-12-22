@@ -101,6 +101,7 @@ public static class HomeCanvasInstructions
             lines.Add("Certificato server self-signed: conservato fino a -RenewCertificate o cambio IP del PC; ogni rigenerazione cambia l'impronta e richiede di aggiornare il tile.");
         lines.Add("Token: il valore non è incluso in questo riepilogo; copiarlo dal campo mascherato del wizard. Se perso o non disponibile usare Manutenzione → Ruota token (--rotate-token) e aggiornare subito l'opzione Token del tile.");
         lines.Add("6. Verificare sul pannello CPU %, GPU % e temperatura GPU. La temperatura CPU è numerica se PawnIO è installato e l'ACL del device è attiva; senza PawnIO resta n/d con nota cpu_temp_unavailable, senza falso allarme.");
+        lines.Add("Indicatore tray: PFMonitor.Tray.exe viene installato in C:\\Program Files\\PFMonitor e parte al successivo accesso (avvio automatico per tutti gli utenti). Mostra lo stato del servizio, apre i dettagli, Servizi Windows e questo wizard in Manutenzione; senza icona lo stato si verifica da Servizi Windows, Get-Service HomeCanvasPcStats o Manutenzione → Verifica (-Verify).");
         lines.Add(BuildLegacyCaCleanupText(model.PanelIp, model.PanelUser));
 
         if (!model.TokenAvailable)

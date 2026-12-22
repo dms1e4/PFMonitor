@@ -7,8 +7,9 @@
 #                  add-on contains.
 #   compatibility  builds every add-on into the pinned HomeCanvas app-ref,
 #                  has the analyser read it and runs the add-on tests.
-#   core           builds and tests HomeCanvasPcStats.Core and PFMonitor.Setup.Core
-#                  (including the offline PawnIO downloader tests) on Ubuntu.
+#   core           builds and tests HomeCanvasPcStats.Core, PFMonitor.Setup.Core
+#                  (including the offline PawnIO downloader tests) and
+#                  PFMonitor.Tray.Core on Ubuntu.
 #   host           builds the Windows host (net10.0-windows) and runs its
 #                  tests on Windows.
 #   publish        on main only, after every check passed: writes the index
@@ -122,6 +123,8 @@ jobs:
         run: dotnet test host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj -c Release --nologo
       - name: Test Setup Core (net10.0, offline PawnIO downloader tests)
         run: dotnet test host/PFMonitor.Setup.Core.Tests/PFMonitor.Setup.Core.Tests.csproj -c Release --nologo
+      - name: Test Tray Core (net10.0)
+        run: dotnet test host/PFMonitor.Tray.Core.Tests/PFMonitor.Tray.Core.Tests.csproj -c Release --nologo
 
   host:
     name: Host build and tests (Windows)
@@ -146,10 +149,16 @@ jobs:
         run: dotnet test host/PFMonitor.Setup.Core.Tests/PFMonitor.Setup.Core.Tests.csproj -c Release --nologo
       - name: Test wizard Windows probe
         run: dotnet test host/PFMonitor.Setup.Tests/PFMonitor.Setup.Tests.csproj -c Release --nologo
+      - name: Test Tray Core on Windows
+        run: dotnet test host/PFMonitor.Tray.Core.Tests/PFMonitor.Tray.Core.Tests.csproj -c Release --nologo
+      - name: Test Tray Windows indicator
+        run: dotnet test host/PFMonitor.Tray.Tests/PFMonitor.Tray.Tests.csproj -c Release --nologo
       - name: Publish self-contained single-file host
         run: powershell -NoProfile -ExecutionPolicy Bypass -File host/build.ps1
       - name: Publish self-contained single-file wizard
         run: powershell -NoProfile -ExecutionPolicy Bypass -File host/build-wizard.ps1
+      - name: Publish self-contained single-file tray indicator
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File host/build-tray.ps1
       - name: Check release build script syntax
         shell: pwsh
         run: |
@@ -175,11 +184,13 @@ jobs:
           $root = Join-Path $clean "PFMonitor-0.1.0"
           $hostSha = (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\host\artifacts\publish\win-x64\HomeCanvasPcStats.exe").Hash.ToLowerInvariant()
           $wizardSha = (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe").Hash.ToLowerInvariant()
+          $traySha = (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\host\artifacts\publish\tray-win-x64\PFMonitor.Tray.exe").Hash.ToLowerInvariant()
           $exportSha = (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\exports\dms1e4_pc_stats_custom.dart").Hash.ToLowerInvariant()
           $expectedLines = @(
             "$sha  PFMonitor-0.1.0-windows-x64.zip",
             "$hostSha  PFMonitor-0.1.0/host/artifacts/publish/win-x64/HomeCanvasPcStats.exe",
             "$wizardSha  PFMonitor-0.1.0/host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe",
+            "$traySha  PFMonitor-0.1.0/host/artifacts/publish/tray-win-x64/PFMonitor.Tray.exe",
             "$exportSha  PFMonitor-0.1.0/exports/dms1e4_pc_stats_custom.dart"
           )
           foreach ($line in $expectedLines) {

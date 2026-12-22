@@ -3,12 +3,12 @@
 Verifica il pacchetto di release PFMonitor 0.1.0 estratto (Fase 6, issue #27/#42).
 
 Controlla:
-- VERSION e coerenza delle versioni dei progetti host e wizard;
+- VERSION e coerenza delle versioni dei progetti host, wizard, indicatore tray e core tray;
 - versione e metadati del widget dms1e4_pc_stats 0.5.2 (corrente; 0.5.1 nel pacchetto v0.1.0 pubblicato) e export Custom single-file;
 - SHA256SUMS.txt: impronte di tutti i file, assenza di file mancanti o aggiunti;
-- presenza di host, wizard, ZIP self-contained dell'host, script, widget, README, licenze e documentazione;
+- presenza di host, wizard, indicatore tray, ZIP self-contained dell'host, script, widget, README, licenze e documentazione;
 - assenza di PawnIO, token, chiavi private, certificati, script CA obsoleti e file di build vietati;
-- `HomeCanvasPcStats.exe --version` e versione file del wizard;
+- `HomeCanvasPcStats.exe --version` e versione file di wizard e indicatore tray;
 - corrispondenza tra HomeCanvasPcStats.exe e quello contenuto nello ZIP host.
 
 Uso (dalla cartella estratta del pacchetto):
@@ -61,7 +61,9 @@ try {
 
     foreach ($csprojRelative in @(
         'host\HomeCanvasPcStats\HomeCanvasPcStats.csproj',
-        'host\PFMonitor.Setup\PFMonitor.Setup.csproj'
+        'host\PFMonitor.Setup\PFMonitor.Setup.csproj',
+        'host\PFMonitor.Tray\PFMonitor.Tray.csproj',
+        'host\PFMonitor.Tray.Core\PFMonitor.Tray.Core.csproj'
     )) {
         $csprojPath = Join-Path $PackageRoot $csprojRelative
         if (-not [IO.File]::Exists($csprojPath)) { throw "File di progetto mancante: $csprojRelative" }
@@ -74,6 +76,7 @@ try {
 
     $hostExeRelative = 'host/artifacts/publish/win-x64/HomeCanvasPcStats.exe'
     $wizardExeRelative = 'host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe'
+    $trayExeRelative = 'host/artifacts/publish/tray-win-x64/PFMonitor.Tray.exe'
     $hostZipRelative = "host/artifacts/packages/HomeCanvasPcStats-$version-win-x64.zip"
     $required = @(
         'VERSION',
@@ -100,8 +103,12 @@ try {
         'host/InstallerVerify.ps1',
         'host/build.ps1',
         'host/build-wizard.ps1',
+        'host/build-tray.ps1',
+        'host/PFMonitor.Tray/PFMonitor.Tray.csproj',
+        'host/PFMonitor.Tray.Core/PFMonitor.Tray.Core.csproj',
         $hostExeRelative,
         $wizardExeRelative,
+        $trayExeRelative,
         $hostZipRelative,
         'tools/build_package.py',
         'tools/build_release.ps1',
@@ -145,7 +152,7 @@ try {
         throw 'Export Custom widget contiene riferimenti obsoleti o non sicuri.'
     }
 
-    $allowedArtifacts = @($hostExeRelative, $wizardExeRelative, $hostZipRelative)
+    $allowedArtifacts = @($hostExeRelative, $wizardExeRelative, $trayExeRelative, $hostZipRelative)
     $forbiddenNames = @('token.json', 'config.json', 'install.json', 'ca.key', 'ca.crt', 'server.key', 'server.crt', 'ca.pem', 'server.pem', 'pawnio_setup.exe', 'install-panel-ca.sh', 'test_install_panel_ca.sh')
     $forbiddenDirs = @('.git', '.app', '.venv', '.dart_tool', '.fake-host', '__pycache__', 'bin', 'obj', 'bundle')
     $forbiddenSuffixes = @('.pfx', '.p12', '.snk', '.pdb', '.user', '.tmp', '.log', '.key', '.pem', '.crt', '.cer')
@@ -231,6 +238,12 @@ try {
         throw "Versione file wizard inattesa: '$wizardVersion', attesa '$expectedWizardVersion'."
     }
 
+    $trayExePath = Join-Path $PackageRoot ($trayExeRelative.Replace('/', '\'))
+    $trayVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($trayExePath).FileVersion
+    if ($trayVersion -ne $expectedWizardVersion) {
+        throw "Versione file indicatore tray inattesa: '$trayVersion', attesa '$expectedWizardVersion'."
+    }
+
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $hostZipPath = Join-Path $PackageRoot ($hostZipRelative.Replace('/', '\'))
     $zip = [System.IO.Compression.ZipFile]::OpenRead($hostZipPath)
@@ -252,11 +265,13 @@ try {
     if ($embeddedHash -ne $hostHash) { throw 'HomeCanvasPcStats.exe nello ZIP host non coincide con l''eseguibile del pacchetto.' }
 
     $wizardHash = Get-Sha256Hex -Path $wizardExePath
+    $trayHash = Get-Sha256Hex -Path $trayExePath
     $hostZipHash = Get-Sha256Hex -Path $hostZipPath
     $exportHash = Get-Sha256Hex -Path $exportPath
     Write-Output "Versione: $version"
     Write-Output "Host HomeCanvasPcStats.exe: $hostOutput; versione file $([System.Diagnostics.FileVersionInfo]::GetVersionInfo($hostExePath).FileVersion); SHA-256 $hostHash"
     Write-Output "Wizard PFMonitor.Setup.exe: versione file $wizardVersion; SHA-256 $wizardHash"
+    Write-Output "Indicatore tray PFMonitor.Tray.exe: versione file $trayVersion; SHA-256 $trayHash"
     Write-Output "ZIP self-contained host SHA-256: $hostZipHash"
     Write-Output "Widget dms1e4_pc_stats: versione $($addon.version); export Custom SHA-256 $exportHash"
     Write-Output "File verificati: $($expected.Count + 1)"

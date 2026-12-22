@@ -38,7 +38,7 @@ def make_fixture(base_dir, version="0.1.0", overrides=None, add_tracked=None):
     overrides = overrides or {}
     add_tracked = add_tracked or {}
     for relative in pkg.VERSIONED_FILES:
-        if relative in (pkg.HOST_EXE_REL, pkg.WIZARD_EXE_REL):
+        if relative in (pkg.HOST_EXE_REL, pkg.WIZARD_EXE_REL, pkg.TRAY_EXE_REL):
             continue
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -84,6 +84,9 @@ def make_fixture(base_dir, version="0.1.0", overrides=None, add_tracked=None):
     wizard = binaries / "PFMonitor.Setup.exe"
     host.write_bytes(b"MZ-host-di-prova-" + b"h" * 128)
     wizard.write_bytes(b"MZ-wizard-di-prova-" + b"w" * 128)
+    tray = root / pkg.TRAY_EXE_REL
+    tray.parent.mkdir(parents=True, exist_ok=True)
+    tray.write_bytes(b"MZ-tray-di-prova-" + b"t" * 128)
     return root, host, wizard
 
 
@@ -108,6 +111,7 @@ class BuildPackageTests(unittest.TestCase):
         self.assertEqual(result["version"], "0.1.0")
         self.assertEqual(result["host_sha256"], pkg.sha256_file(host))
         self.assertEqual(result["wizard_sha256"], pkg.sha256_file(wizard))
+        self.assertEqual(result["tray_sha256"], pkg.sha256_file(root / pkg.TRAY_EXE_REL))
         release_sums = Path(result["release_sums"])
         self.assertTrue(release_sums.is_file())
         self.assertEqual(release_sums.name, "PFMonitor-0.1.0-SHA256SUMS.txt")
@@ -120,6 +124,10 @@ class BuildPackageTests(unittest.TestCase):
             f"{pkg.sha256_file(wizard)}  PFMonitor-0.1.0/{pkg.WIZARD_EXE_REL}", lines
         )
         self.assertIn(
+            f"{pkg.sha256_file(root / pkg.TRAY_EXE_REL)}  PFMonitor-0.1.0/{pkg.TRAY_EXE_REL}",
+            lines,
+        )
+        self.assertIn(
             f"{pkg.sha256_file(root / pkg.CUSTOM_EXPORT_REL)}  PFMonitor-0.1.0/{pkg.CUSTOM_EXPORT_REL}",
             lines,
         )
@@ -129,6 +137,7 @@ class BuildPackageTests(unittest.TestCase):
         self.assertEqual(summary["archive_sha256"], result["archive_sha256"])
         self.assertEqual(summary["host_sha256"], pkg.sha256_file(host))
         self.assertEqual(summary["wizard_sha256"], pkg.sha256_file(wizard))
+        self.assertEqual(summary["tray_sha256"], pkg.sha256_file(root / pkg.TRAY_EXE_REL))
         self.assertTrue(summary["release_sums_verified"])
 
         extract_dir = self.base / "extract"
@@ -136,6 +145,7 @@ class BuildPackageTests(unittest.TestCase):
         self.assertEqual(package_root.name, "PFMonitor-0.1.0")
         self.assertTrue((package_root / "host/artifacts/publish/win-x64/HomeCanvasPcStats.exe").is_file())
         self.assertTrue((package_root / "host/artifacts/publish/wizard-win-x64/PFMonitor.Setup.exe").is_file())
+        self.assertTrue((package_root / "host/artifacts/publish/tray-win-x64/PFMonitor.Tray.exe").is_file())
         self.assertTrue((package_root / "host/artifacts/packages/HomeCanvasPcStats-0.1.0-win-x64.zip").is_file())
         self.assertTrue((package_root / "LICENSE").is_file())
         self.assertTrue((package_root / "assets/readme/hero.svg").is_file())
@@ -151,6 +161,7 @@ class BuildPackageTests(unittest.TestCase):
         sums = pkg.parse_sha256sums(package_root)
         self.assertIn(pkg.HOST_EXE_REL, sums)
         self.assertIn(pkg.WIZARD_EXE_REL, sums)
+        self.assertIn(pkg.TRAY_EXE_REL, sums)
         self.assertIn("LICENSE", sums)
         self.assertIn(pkg.CUSTOM_EXPORT_REL, sums)
         self.assertIn("host/artifacts/packages/HomeCanvasPcStats-0.1.0-win-x64.zip", sums)
@@ -332,6 +343,10 @@ class BuildPackageTests(unittest.TestCase):
             pkg.build_package(root, self.base / "miss-out", host_exe=host, wizard_exe=self.base / "assente.exe")
         self.assertIn("wizard", str(ctx.exception))
 
+        with self.assertRaises(pkg.PackageError) as ctx:
+            pkg.build_package(root, self.base / "miss-tray-out", host_exe=host, wizard_exe=wizard, tray_exe=self.base / "assente.exe")
+        self.assertIn("tray", str(ctx.exception))
+
         mismatch_root, mismatch_host, mismatch_wizard = make_fixture(
             self.base / "mismatch",
             overrides={
@@ -341,6 +356,17 @@ class BuildPackageTests(unittest.TestCase):
         )
         with self.assertRaises(pkg.PackageError) as ctx:
             self.build(mismatch_root, mismatch_host, mismatch_wizard, out_name="mis-out")
+        self.assertIn("Versione incoerente", str(ctx.exception))
+
+        tray_mismatch_root, tray_mismatch_host, tray_mismatch_wizard = make_fixture(
+            self.base / "tray-mismatch",
+            overrides={
+                "host/PFMonitor.Tray/PFMonitor.Tray.csproj":
+                    '<Project><PropertyGroup><Version>0.2.0</Version></PropertyGroup></Project>\n'
+            },
+        )
+        with self.assertRaises(pkg.PackageError) as ctx:
+            self.build(tray_mismatch_root, tray_mismatch_host, tray_mismatch_wizard, out_name="tray-mis-out")
         self.assertIn("Versione incoerente", str(ctx.exception))
 
         widget_root, widget_host, widget_wizard = make_fixture(
@@ -466,6 +492,7 @@ class RepositoryMetadataTests(unittest.TestCase):
             "SHA256SUMS.txt",
             "HomeCanvasPcStats.exe",
             "PFMonitor.Setup.exe",
+            "PFMonitor.Tray.exe",
             "OK: pacchetto PFMonitor",
             "PawnIO",
         ):
@@ -488,6 +515,7 @@ class RepositoryMetadataTests(unittest.TestCase):
             "0.5.1",
             "0.5.2",
             "no CA is installed on the Pi",
+            "PFMonitor.Tray.exe",
         ):
             self.assertIn(needle, package_doc)
 
@@ -497,6 +525,7 @@ class RepositoryMetadataTests(unittest.TestCase):
             "tools/verify-package.ps1",
             "host/build.ps1",
             "host/build-wizard.ps1",
+            "host/build-tray.ps1",
             "export_custom_widget.py --check",
             "catalogue.py check --app",
             "PFMonitor-$version-windows-x64.zip",

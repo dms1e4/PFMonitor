@@ -7,6 +7,8 @@ $script:ServiceName = 'HomeCanvasPcStats'
 $script:FirewallRuleName = 'HomeCanvasPcStats HTTPS'
 $script:ServiceAccount = 'NT SERVICE\HomeCanvasPcStats'
 $script:ServiceSddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)'
+$script:TrayRunRegistryPath = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'
+$script:TrayRunValueName = 'PFMonitor.Tray'
 
 . (Join-Path $PSScriptRoot 'InstallerPawnio.ps1')
 
@@ -212,6 +214,77 @@ function Write-RestrictedUtf8FileAtomic {
         Set-RestrictedAcl -Path $TempPath -ServiceSid $sid -ExcludeService:$exclude
     }
     Set-RestrictedAcl -Path $Path -ServiceSid $sid -ExcludeService:$exclude
+}
+
+function Get-TrayStartupCommand {
+    param(
+        [Parameter(Mandatory = $true)][string]$TrayExePath,
+        [Parameter(Mandatory = $true)][string]$PackageRoot
+    )
+    foreach ($value in @($TrayExePath, $PackageRoot)) {
+        if ([string]::IsNullOrWhiteSpace($value)) {
+            throw 'Percorso dell''indicatore tray o radice del pacchetto mancante.'
+        }
+        if ($value.IndexOfAny([char[]]@('"', "`r", "`n", [char]0)) -ge 0) {
+            throw 'Percorso dell''indicatore tray o radice del pacchetto con caratteri non validi.'
+        }
+    }
+    $exe = [IO.Path]::GetFullPath($TrayExePath)
+    $root = [IO.Path]::GetFullPath($PackageRoot)
+    return ('"{0}" --package-root "{1}"' -f $exe, $root)
+}
+
+function Set-TrayStartupEntry {
+    param(
+        [Parameter(Mandatory = $true)][string]$Command,
+        [string]$RegistryPath = $script:TrayRunRegistryPath,
+        [string]$ValueName = $script:TrayRunValueName
+    )
+    if ([string]::IsNullOrWhiteSpace($Command)) { throw 'Comando di avvio tray mancante.' }
+    if (-not (Test-Path -LiteralPath $RegistryPath)) {
+        New-Item -Path $RegistryPath -Force | Out-Null
+    }
+    New-ItemProperty -Path $RegistryPath -Name $ValueName -PropertyType String -Value $Command -Force | Out-Null
+}
+
+function Remove-TrayStartupEntry {
+    param(
+        [string]$RegistryPath = $script:TrayRunRegistryPath,
+        [string]$ValueName = $script:TrayRunValueName
+    )
+    if (-not (Test-Path -LiteralPath $RegistryPath)) { return $false }
+    $existing = Get-ItemProperty -Path $RegistryPath -Name $ValueName -ErrorAction SilentlyContinue
+    if ($null -eq $existing) { return $false }
+    Remove-ItemProperty -Path $RegistryPath -Name $ValueName -ErrorAction Stop
+    return $true
+}
+
+function Stop-TrayIndicatorProcess {
+    param([Parameter(Mandatory = $true)][string]$TrayExePath)
+    if ([string]::IsNullOrWhiteSpace($TrayExePath)) { return 0 }
+    $expected = [IO.Path]::GetFullPath($TrayExePath)
+    $stopped = 0
+    try {
+        $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='PFMonitor.Tray.exe'" -ErrorAction SilentlyContinue)
+        foreach ($process in $processes) {
+            $exe = ''
+            if ($process.PSObject.Properties['ExecutablePath'] -and $null -ne $process.ExecutablePath) {
+                $exe = [string]$process.ExecutablePath
+            }
+            if ([string]::IsNullOrWhiteSpace($exe)) { continue }
+            try {
+                if ([IO.Path]::GetFullPath($exe) -ieq $expected) {
+                    $processId = [int]$process.ProcessId
+                    Stop-Process -Id $processId -Force -ErrorAction Stop
+                    try { Wait-Process -Id $processId -Timeout 5 -ErrorAction SilentlyContinue } catch { }
+                    $stopped++
+                }
+            }
+            catch { }
+        }
+    }
+    catch { }
+    return $stopped
 }
 
 function New-FirewallRuleParameters {

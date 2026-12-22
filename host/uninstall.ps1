@@ -22,6 +22,8 @@ if (-not (Test-IsAdministrator)) {
 $installDir = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'HomeCanvasPcStats')
 $dataDir = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'HomeCanvasPcStats')
 $exeDest = [IO.Path]::Combine($installDir, 'HomeCanvasPcStats.exe')
+$trayDir = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'PFMonitor')
+$trayExeDest = [IO.Path]::Combine($trayDir, 'PFMonitor.Tray.exe')
 
 $serviceInfo = Get-CimInstance -ClassName Win32_Service -Filter "Name='HomeCanvasPcStats'" -ErrorAction SilentlyContinue
 if ($null -ne $serviceInfo) {
@@ -70,6 +72,31 @@ if ($null -ne $serviceInfo) {
 }
 
 Get-NetFirewallRule -Name $script:FirewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+
+$trayStartupRemoved = Remove-TrayStartupEntry
+$trayStopped = Stop-TrayIndicatorProcess -TrayExePath $trayExeDest
+$trayExisted = [IO.File]::Exists($trayExeDest)
+if ($trayExisted) {
+    $trayDeleteDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ([IO.File]::Exists($trayExeDest)) {
+        try {
+            [IO.File]::Delete($trayExeDest)
+        }
+        catch {
+            if ([DateTime]::UtcNow -ge $trayDeleteDeadline) { throw }
+            Start-Sleep -Milliseconds 200
+        }
+    }
+}
+if ([IO.Directory]::Exists($trayDir)) {
+    $remainingTray = @([IO.Directory]::GetFileSystemEntries($trayDir))
+    if ($remainingTray.Count -eq 0) {
+        [IO.Directory]::Delete($trayDir)
+    }
+}
+if ($trayStartupRemoved -or $trayStopped -gt 0 -or $trayExisted) {
+    Write-Output 'Indicatore tray rimosso (eseguibile e voce di avvio automatico); il servizio non viene modificato dall''indicatore.'
+}
 
 if ([IO.File]::Exists($exeDest)) {
     [IO.File]::Delete($exeDest)

@@ -130,6 +130,8 @@ public sealed class SetupPaths
     public static string InstallDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "HomeCanvasPcStats");
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "HomeCanvasPcStats");
     public static string InstalledHostExe => Path.Combine(InstallDirectory, "HomeCanvasPcStats.exe");
+    public static string TrayDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PFMonitor");
+    public static string InstalledTrayExe => Path.Combine(TrayDirectory, "PFMonitor.Tray.exe");
     public static string InstallMetadataPath => Path.Combine(DataDirectory, "install.json");
     public static string TokenFilePath => Path.Combine(DataDirectory, "token.json");
     public static string ServerCertificatePath => Path.Combine(DataDirectory, "server.crt");

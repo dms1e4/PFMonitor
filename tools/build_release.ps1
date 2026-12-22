@@ -7,10 +7,10 @@ without changes; build outputs are ignored). The script:
 - checks the clean git checkout, VERSION and widget metadata (0.5.2);
 - runs export_custom_widget.py --check, catalogue.py check and
   catalogue.py check --app against the HomeCanvas checkout (-AppDir or .app);
-- runs the Python tool tests, the .NET tests (Core, Host, Setup.Core, Setup),
+- runs the Python tool tests, the .NET tests (Core, Host, Setup.Core, Setup, Tray.Core, Tray),
   the installer script tests and the widget compatibility is checked by CI on
   the pinned app-ref;
-- runs host/build.ps1 and host/build-wizard.ps1 and checks the built versions;
+- runs host/build.ps1, host/build-wizard.ps1 and host/build-tray.ps1 and checks the built versions;
 - builds PFMonitor-0.1.0-windows-x64.zip and PFMonitor-0.1.0-SHA256SUMS.txt
   with tools/build_package.py (forbidden files, secrets, PawnIO, legacy CA
   scripts, links and SHA-256 rules are enforced);
@@ -138,7 +138,9 @@ try {
         'host/HomeCanvasPcStats.Tests/HomeCanvasPcStats.Tests.csproj',
         'host/HomeCanvasPcStats.Host.Tests/HomeCanvasPcStats.Host.Tests.csproj',
         'host/PFMonitor.Setup.Core.Tests/PFMonitor.Setup.Core.Tests.csproj',
-        'host/PFMonitor.Setup.Tests/PFMonitor.Setup.Tests.csproj'
+        'host/PFMonitor.Setup.Tests/PFMonitor.Setup.Tests.csproj',
+        'host/PFMonitor.Tray.Core.Tests/PFMonitor.Tray.Core.Tests.csproj',
+        'host/PFMonitor.Tray.Tests/PFMonitor.Tray.Tests.csproj'
     )
     foreach ($project in $dotnetTests) {
         Invoke-Checked "dotnet test $project" { & $dotnet test $project -c Release --nologo }
@@ -153,11 +155,16 @@ try {
     Invoke-Checked 'host/build-wizard.ps1' {
         & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'host\build-wizard.ps1')
     }
+    Invoke-Checked 'host/build-tray.ps1' {
+        & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'host\build-tray.ps1')
+    }
 
     $hostExe = Join-Path $repoRoot 'host\artifacts\publish\win-x64\HomeCanvasPcStats.exe'
     $wizardExe = Join-Path $repoRoot 'host\artifacts\publish\wizard-win-x64\PFMonitor.Setup.exe'
+    $trayExe = Join-Path $repoRoot 'host\artifacts\publish\tray-win-x64\PFMonitor.Tray.exe'
     if (-not [IO.File]::Exists($hostExe)) { throw "Host non pubblicato: $hostExe" }
     if (-not [IO.File]::Exists($wizardExe)) { throw "Wizard non pubblicato: $wizardExe" }
+    if (-not [IO.File]::Exists($trayExe)) { throw "Indicatore tray non pubblicato: $trayExe" }
     $versionOutput = (& $hostExe --version 2>&1 | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw "HomeCanvasPcStats.exe --version non riuscito (exit $LASTEXITCODE)." }
     if ($versionOutput -ne "HomeCanvasPcStats $version") {
@@ -166,6 +173,10 @@ try {
     $wizardVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($wizardExe).FileVersion
     if ($wizardVersion -ne "$version.0") {
         throw "Versione file wizard inattesa: '$wizardVersion', attesa '$version.0'."
+    }
+    $trayVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($trayExe).FileVersion
+    if ($trayVersion -ne "$version.0") {
+        throw "Versione file indicatore tray inattesa: '$trayVersion', attesa '$version.0'."
     }
 
     if (-not [IO.Directory]::Exists($OutDir)) { [void][IO.Directory]::CreateDirectory($OutDir) }

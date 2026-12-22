@@ -23,10 +23,18 @@ internal static class Program
         }
 
         string? explicitRoot = null;
-        for (var i = 0; i < args.Length - 1; i++)
+        var startOnMaintenance = false;
+        for (var i = 0; i < args.Length; i++)
         {
-            if (string.Equals(args[i], "--root", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(args[i], "--root", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            {
                 explicitRoot = args[i + 1];
+                i++;
+            }
+            else if (string.Equals(args[i], "--maintenance", StringComparison.OrdinalIgnoreCase))
+            {
+                startOnMaintenance = true;
+            }
         }
 
         var starts = new List<string> { AppContext.BaseDirectory, Environment.CurrentDirectory };
@@ -48,7 +56,7 @@ internal static class Program
 
         try
         {
-            Application.Run(new WizardForm(packageRoot));
+            Application.Run(new WizardForm(packageRoot, startOnMaintenance));
         }
         catch (Exception ex)
         {
